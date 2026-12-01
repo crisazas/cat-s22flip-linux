@@ -190,8 +190,11 @@ static irqreturn_t chsc5x_irq_handler(int irq, void *dev_id)
 		return IRQ_HANDLED;
 	}
 
-	/* Header bytes 0xfc..0xff denote invalid/non-touch packets */
-	if (buf[0] >= 0xfc)
+	/*
+	 * Header bytes 0xfc..0xfe denote non-touch packets (proximity/ESD/gesture);
+	 * 0xff is a normal touch report (matches stock: (u8)(buf[0] + 4) < 3).
+	 */
+	if (buf[0] >= 0xfc && buf[0] <= 0xfe)
 		return IRQ_HANDLED;
 
 	num_points = buf[1] & 0x0f;
