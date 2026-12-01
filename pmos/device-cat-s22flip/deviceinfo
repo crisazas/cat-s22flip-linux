@@ -12,6 +12,7 @@ deviceinfo_arch="aarch64"
 deviceinfo_drm="true"
 deviceinfo_external_storage="true"
 deviceinfo_getty="ttyMSM0;115200"
+deviceinfo_modules_initfs="msm panel-cat-s22flip-st7701s"
 
 # Bootloader related (lk2nd + extlinux.conf on userdata)
 deviceinfo_flash_method="fastboot"

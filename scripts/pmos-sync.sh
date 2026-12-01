@@ -40,7 +40,7 @@ add_sums() {
 	)
 }
 
-add_sums "$dev_dst" deviceinfo kernel-cmdline.conf 50-cat-s22flip-simpledrm.sh
+add_sums "$dev_dst" deviceinfo kernel-cmdline.conf
 add_sums "$krn_dst" vmlinuz qm215-cat-s22flip.dtb kernel.release modules.tar.gz
 
 echo "OK: packages synced to $pmaports/device/testing/"

@@ -47,6 +47,24 @@ config TOUCHSCREEN_CHIPSEMI_CHSC5X\
 	fi
 fi
 
+panel_src="$root/kernel/drivers/panel-cat-s22flip-st7701s.c"
+panel_dir="$kd/drivers/gpu/drm/panel"
+if [ -f "$panel_src" ]; then
+	cp "$panel_src" "$panel_dir/panel-cat-s22flip-st7701s.c"
+	if ! grep -q 'CONFIG_DRM_PANEL_CAT_S22FLIP_ST7701S' "$panel_dir/Makefile"; then
+		printf 'obj-$(CONFIG_DRM_PANEL_CAT_S22FLIP_ST7701S)\t+= panel-cat-s22flip-st7701s.o\n' >> "$panel_dir/Makefile"
+	fi
+	if ! grep -q 'DRM_PANEL_CAT_S22FLIP_ST7701S' "$panel_dir/Kconfig"; then
+		sed -i '/^endmenu$/i \
+config DRM_PANEL_CAT_S22FLIP_ST7701S\
+\ttristate "Cat S22 Flip ST7701S 480x640 DSI panel"\
+\tdepends on OF && DRM_MIPI_DSI && BACKLIGHT_CLASS_DEVICE\
+\thelp\
+\t  DRM panel driver for the Cat S22 Flip Sitronix ST7701S DSI panel.\
+' "$panel_dir/Kconfig"
+	fi
+fi
+
 cd "$kd"
 export ARCH=arm64
 export CROSS_COMPILE=aarch64-linux-gnu-

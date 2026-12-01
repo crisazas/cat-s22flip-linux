@@ -3,7 +3,7 @@ maintainer="crisazas <114834266+crisazas@users.noreply.github.com>"
 pkgname=device-cat-s22flip
 pkgdesc="Cat S22 Flip"
 pkgver=1
-pkgrel=0
+pkgrel=1
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -12,6 +12,7 @@ depends="
 	firmware-qcom-adreno-a300
 	firmware-qcom-db410c-wcnss-nv
 	linux-postmarketos-cat-s22flip
+	mesa-dri-gallium
 	msm-firmware-loader
 	postmarketos-base
 "
@@ -19,7 +20,6 @@ makedepends="devicepkg-dev"
 source="
 	deviceinfo
 	kernel-cmdline.conf
-	50-cat-s22flip-simpledrm.sh
 "
 
 build() {
@@ -28,9 +28,6 @@ build() {
 
 package() {
 	devicepkg_package $startdir $pkgname
-
-	install -Dm644 "$srcdir"/50-cat-s22flip-simpledrm.sh \
-		"$pkgdir"/etc/profile.d/50-cat-s22flip-simpledrm.sh
 
 	# Fallback WCNSS NV blob (msm-firmware-loader prefers persist if present)
 	mkdir -p "$pkgdir"/usr/lib/firmware/wlan/prima
