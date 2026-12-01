@@ -83,7 +83,30 @@
 - Standardized entire repository, documentation, scripts, and git history to
   English with author `crisazas`.
 
-Pending for next session: enable Wi-Fi (`CONFIG_WCN36XX` + `msm-firmware-loader`
-for `wcnss.mdt`), bring up touchscreen (`chipsemi,chsc_cap_touch` on I2C3
-`0x2e`), write native DSI panel driver (`st7701s_vga`) + backlight + Adreno 306
-GPU, and test audio/battery.
+## 2026-12-01 — Session 6: Kernel Modules, Wi-Fi (`wcn36xx`), and Bluetooth (`btqcomsmd`)
+
+- Verified `msm-firmware-loader` mounts `modem` (`mmcblk0p1`), `dsp` (`p23`),
+  and `persist` (`p26`) automatically and populates `/run/msm-firmware-loader/target`
+  including stock `WCNSS_qcom_wlan_nv.bin` and `wcnss.mdt`.
+- Updated `scripts/build-kernel.sh` to build and strip all `.ko` modules into
+  `out/kernel-modules/` (with config hash caching), updated
+  `pmos/linux-postmarketos-cat-s22flip/APKBUILD` and `scripts/pmos-sync.sh` to
+  package `modules.tar.gz`, and added `scripts/deploy-ssh.sh` for fast live
+  kernel/module deployment over USB SSH.
+- Deployed modules live to `cat@172.16.42.1`, ran `depmod`, and loaded
+  `i2c-dev`, `qcom_wcnss_pil`, `wcnss_ctrl`, `wcn36xx`, and `btqcomsmd`:
+  - **Wi-Fi (`wlan0`) up and working:** `wcnss.mdt` booted (`WCNSS Version 1.5 1.2`,
+    `CNSS-PR-4-0-3-0000314`), MAC `02:00:12:00:24:98`; `nmcli dev wifi list`
+    returned 13 live 2.4 GHz networks at up to 100% signal.
+  - **Bluetooth (`hci0`) up and working:** `bluetoothctl list` reports
+    `Controller 02:00:12:00:24:99 BlueZ 5.88 [default]`.
+  - **`/dev/i2c-0` active:** `0x2e` (touchscreen) does not ACK yet because no
+    driver currently enables `pm8937_l10` (`vdd`) and deasserts reset GPIO64.
+- Confirmed `pm8916_bms_vm.ko` and `pm8916_lbc.ko` compiled cleanly and
+  recorded measured charger/battery limits from `out/dt-live/` (`vddmax=4325 mV`,
+  `ibatsafe=1400 mA`, `max-voltage=4200000 uV`).
+
+Pending for next block: touchscreen driver (`chipsemi,chsc_cap_touch` on I2C3
+`0x2e`, `pid_vid 0x06007306`), native DSI panel (`st7701s_vga` via
+`panel-sitronix-st7701.c` / generated DSI driver) + backlight + Adreno 306 GPU,
+battery/charger (`pm8916_bms_vm` + `pm8916_lbc`), and audio.

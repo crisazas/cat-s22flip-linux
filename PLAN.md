@@ -84,9 +84,10 @@ over USB, physical matrix keypad, hinge switch (`SW_LID`), and touchscreen.
 **In progress (2026-12-01):** postmarketOS (`edge`, `sxmo-de-sway`, `aarch64`)
 installed on `userdata` (`mmcblk0p56`) booting autonomously from `lk2nd` via
 `/extlinux/extlinux.conf`. Working live: `sway` + `sxmo`, USB networking + SSH
-(`cat@172.16.42.1`), full `5×5` physical matrix keypad (`event0`), Power/Vol
+(`cat@172.16.42.1`), **Wi-Fi (`wlan0` via `wcn36xx`)**, **Bluetooth (`hci0` via
+`btqcomsmd` / BlueZ)**, full `5×5` physical matrix keypad (`event0`), Power/Vol
 buttons (`event1`..`event3`), and hinge `SW_LID` (GPIO44). Pending: touchscreen
-driver (`chipsemi,chsc_cap_touch` on I2C3 `0x2e`) and Wi-Fi (`wcn36xx`).
+driver (`chipsemi,chsc_cap_touch` on I2C3 `0x2e`).
 
 ## Phase 6 — Remaining Hardware
 
