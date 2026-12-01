@@ -161,6 +161,25 @@ Phases 4 and 5):
       Mesa Freedreno (`msm_dri.so`) hardware acceleration with zero GPU errors.
   - Updated `pmos/device-cat-s22flip` (removed pixman workaround, added
     `mesa-dri-gallium` and `deviceinfo_modules_initfs`) and synced `pmaports`.
+- **Live visual verification & fixes (Session 7 follow-up):**
+  - Reading live SPMI regmap registers revealed why the main screen initially
+    stayed dark: PM8916 PWM (`0xbc00`) routes output to **`DTEST2`**
+    (`0xbce3 = 0x02`, `0xbce2 = 0x00`), whereas `mpp4` was listening on
+    `DTEST1`. Updated `mpp4` to `qcom,dtest = <2>` and `&pm8937_pwm` to
+    `qcom,dtest = <2 0x2>`.
+  - Fixed `&pm8937_gpios` override to `compatible = "qcom,pm8916-gpio"` (4
+    GPIOs), eliminating `read 0x4 failed` and bringing `disp_vdda_eldo1`
+    (1200 mV) online.
+  - Added DCS `0x0a` (`MIPI_DCS_GET_POWER_MODE`) check to
+    `panel-cat-s22flip-st7701s.c`; confirmed `0x9c` both at boot and after
+    DPMS off/on cycles. Main display confirmed visually showing Sway/Sxmo.
+  - Verified live Chipsemi CHSC5448 touchscreen interrupts (`332` IRQs on
+    GPIO65 `0-002e`) and `Flip Lid` (`SW_LID` on GPIO44, `in high` when open).
+  - Created `pmos/device-cat-s22flip/sxmo_deviceprofile_cat,s22flip.sh`
+    (`DSI-1`, `Chipsemi_CHSC5x_Touchscreen`, `pm8941_pwrkey`, `gpio-keys`,
+    `pm8941_resin`) so `lisgd` and `bonsaid` attach cleanly with no missing
+    profile warning, and added a 0.7 s retry to Sway's `lid:off` wake handler
+    to work around the first-try `wlroots`/MDP5 `power off -> on` commit miss.
 
 Pending for Phase 6: audio (`aw88xxx_smartpa` + `fsa4480` + PM8916 codec),
 external 1.44" display, sensors, cameras, USB-C (`wusb3801`), NFC (`nq@28`),

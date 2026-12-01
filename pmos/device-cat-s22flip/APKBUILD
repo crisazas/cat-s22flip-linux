@@ -20,6 +20,7 @@ makedepends="devicepkg-dev"
 source="
 	deviceinfo
 	kernel-cmdline.conf
+	sxmo_deviceprofile_cat,s22flip.sh
 "
 
 build() {
@@ -28,6 +29,9 @@ build() {
 
 package() {
 	devicepkg_package $startdir $pkgname
+
+	install -Dm755 "$srcdir"/sxmo_deviceprofile_cat,s22flip.sh \
+		"$pkgdir"/usr/bin/sxmo_deviceprofile_cat,s22flip.sh
 
 	# Fallback WCNSS NV blob (msm-firmware-loader prefers persist if present)
 	mkdir -p "$pkgdir"/usr/lib/firmware/wlan/prima

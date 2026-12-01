@@ -231,6 +231,9 @@
 };
 
 &pm8937_gpios {
+	compatible = "qcom,pm8916-gpio", "qcom,spmi-gpio";
+	gpio-ranges = <&pm8937_gpios 0 0 4>;
+
 	disp_vdda_en_default: disp-vdda-en-default-state {
 		pins = "gpio3";
 		function = "normal";
@@ -246,11 +249,12 @@
 		function = "digital";
 		power-source = <PM8916_MPP_VPH>;
 		output-low;
-		qcom,dtest = <1>;
+		qcom,dtest = <2>;
 	};
 };
 
 &pm8937_pwm {
+	qcom,dtest = <2 0x2>;
 	pinctrl-0 = <&pwm_out>;
 	pinctrl-names = "default";
 
@@ -364,8 +368,8 @@
 		};
 
 		pm8937_l17: l17 {
-			regulator-min-microvolt = <2800000>;
-			regulator-max-microvolt = <2900000>;
+			regulator-min-microvolt = <2850000>;
+			regulator-max-microvolt = <3000000>;
 		};
 
 		pm8937_l19: l19 {

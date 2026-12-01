@@ -150,6 +150,7 @@ static int cat_s22flip_st7701s_prepare(struct drm_panel *panel)
 {
 	struct cat_s22flip_st7701s *ctx = to_cat_s22flip_st7701s(panel);
 	struct device *dev = &ctx->dsi->dev;
+	u8 pwr_mode = 0;
 	int ret;
 
 	ret = regulator_bulk_enable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
@@ -167,6 +168,12 @@ static int cat_s22flip_st7701s_prepare(struct drm_panel *panel)
 		regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
 		return ret;
 	}
+
+	ret = mipi_dsi_dcs_read(ctx->dsi, MIPI_DCS_GET_POWER_MODE, &pwr_mode, 1);
+	if (ret < 0)
+		dev_warn(dev, "Failed to read panel power mode (0x0a): %d\n", ret);
+	else
+		dev_info(dev, "ST7701S power mode (0x0a) = 0x%02x\n", pwr_mode);
 
 	return 0;
 }
