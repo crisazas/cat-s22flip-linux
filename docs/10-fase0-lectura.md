@@ -56,5 +56,8 @@ comprueba.
 
 - El `dtb.img` del árbol TWRP **no** es el DT del S22: es la plantilla APQ8016 con
   display `dsi@1a98000` y PHY `28nm-lp`. El hardware real está en el `dtbo`.
+- (Corregido en la fase 1) El panel real es `st7701s_vga`, no `jd9161z`, y el
+  táctil es `chipsemi,chsc_cap_touch` en `0x2e`, no Synaptics. Ver
+  [11-fase1-medido.md](11-fase1-medido.md).
 - El kernel de fábrica es `4.9.227-perf` (clang 10.0.7, 2022-06-08), no 5.x.
 - La wiki de Nura marca `not booting`: no hay ningún arranque previo que copiar.

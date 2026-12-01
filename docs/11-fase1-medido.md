@@ -1,8 +1,8 @@
-# Fase 1: lo medido en el teléfono (sin root)
+# Fase 1: lo medido en el teléfono
 
-Sesión del 2026-12-01, teléfono `S226000921048135` conectado por USB en Android.
-Solo lectura; no se escribió nada. `adb shell` corre como `shell` (uid 2000) y no hay
-`su`.
+Sesión del 2026-12-01, aparato `S226000921048135`. Primero por `adb` en Android
+(sin root, que bloqueó casi todo) y después con TWRP temporal, con root, para los
+dumps y el DT vivo.
 
 ## Estado del arranque
 
@@ -10,61 +10,81 @@ Solo lectura; no se escribió nada. `adb shell` corre como `shell` (uid 2000) y 
 |---|---|---|
 | `ro.boot.verifiedbootstate` | `orange` | `getprop` |
 | `ro.boot.flash.locked` | `0` | `getprop` |
-| `ro.boot.dtb_idx` / `dtbo_idx` | `12` / `27` | `getprop` |
+| `unlocked` (bootloader) | `yes` | `fastboot getvar` |
+| `variant` | `QRD eMMC` | `fastboot getvar` |
+| `ro.boot.dtb_idx` / `dtbo_idx` | `12` / `27` | `getprop` y cmdline |
 | Build | `RKQ1.210416.002` / `LTE_S02113.11_N_S22Flip_0.030.03` | `getprop` |
-| Kernel | `4.9.227-perf` clang 10.0.7, 2022-06-08 | `adb shell cat /proc/version` |
+| Kernel | `4.9.227-perf` clang 10.0.7, 2022-06-08 | `cat /proc/version` |
 
-**El bootloader ya está desbloqueado**: no hace falta desbloquear ni borrar datos.
+Bootloader ya desbloqueado: no se borró nada.
 
-## Particiones
+## Dumps (verificados, en `dumps/`)
 
-`ls -l /dev/block/by-name` devuelve 58 enlaces y coincide con la tabla de la wiki de
-Nura (`boot` p51, `dtbo` p45, `recovery` p52, `super` p55, `userdata` p56).
-`userdata` está al 48 % (4,8 G de 10 G).
+`boot`, `recovery`, `dtbo`, `vbmeta`, `vbmeta_system`, `persist`, `modem`,
+`modemst1`, `modemst2`, `fsg`. Cada uno con `sha256` comparado entre la partición y
+la copia dentro del teléfono, y `SHA256SUMS` local que pasa `sha256sum -c`.
 
-## Entrada (esto corrige la fase 0)
+## GPT
 
-| Nodo | Nombre | Qué es |
-|---|---|---|
-| `/dev/input/event2` | `chsc_cap_touch` | táctil capacitivo, ABS_X 0–480, ABS_Y 0–640, 5 slots |
-| `/dev/input/event3` | `hall_sensor` | bisagra, `SW_LID` |
-| `/dev/input/event1` | `soc:matrix_keypad` | teclado físico (matriz) |
-| `/dev/input/event4` | `soc:gpio_keys` | `KEY_VOLUMEUP` |
-| `/dev/input/event0` | `qpnp_pon` | `KEY_POWER`, `KEY_VOLUMEDOWN` |
+58 entradas (56 usadas). `boot` p51 y `recovery` p52 de 65536 KiB, `dtbo` p45 de
+8192 KiB, `super` p55 de 3905536 KiB, `userdata` p56 de 10654720 KiB. `misc` p27.
+[fuente: `out/gpt.bin.gz`]
 
-[fuente: `getevent -pl`, 2026-12-01]
+## Panel (corrige la fase 0)
 
-Teclas de la matriz: `KEY_0`–`KEY_9`, `KEY_BACKSPACE`, `KEY_ENTER`, flechas, `KEY_BACK`,
-`KEY_PHONE`, `KEY_HOMEPAGE`, `KEY_MICMUTE`, `KEY_NUMERIC_STAR`, `KEY_NUMERIC_POUND`,
-`KEY_NUMERIC_A`, `KEY_NUMERIC_B`, `KEY_APPSELECT`. [fuente: `getevent -pl`]
+El panel real **no es** `jd9161z`: el cmdline de arranque de este equipo pide
+`qcom,mdss_dsi_st7701s_vga_video` y el `dmesg` lo confirma (`mdss_dsi_panel_init:
+Panel Name = st7701s_vga video dsi panel`). `jd9161z` existe en el DT como otra
+opción. [fuente: `out/cmdline-factory.txt.gz` y `out/dmesg-factory.txt.gz`]
 
-## I2C
+Nodo vivo `qcom,mdss_dsi_st7701s_vga_video`:
 
-- `i2c-3`: `3-0014`, `3-0024`, `3-002e`, `3-0038`. En `0x2e` está el táctil con el
-driver **`semi_touch`** (`soc/78b7000.i2c/i2c-3/3-002e`).
-- `i2c-5`: `5-0034` amplificador `aw881xx_smartpa`, `5-0042`, `5-0060` conmutador
-  USB `wusb3801`.
+- 480×640, 60 Hz, vídeo, 24 bpp, 4 carriles, `lane_map_0123`, `burst_mode`.
+- hfp 160, hbp 60, hpw 20, vfp 44, vbp 82, vpw 4.
+- `t-clk-post` 4, `t-clk-pre` 27, timings `8b1f1400 454a1923 23030400`.
+- Reset `1/120ms, 0/120ms, 1/120ms`; comandos on/off completos en el nodo.
+- Brillo 1–4095 por `lcd-backlight` (LED, no PWM), y `disp_vdda_eldo1` como
+  regulador del panel (1,2 V).
+- Reset GPIO60, TE GPIO24. [fuente: `out/dt-live/soc/qcom,mdss_mdp@1a00000/`]
 
-[fuente: `/sys/bus/i2c/devices/*/driver`, 2026-12-01]
+## Táctil (corrige la fase 0 otra vez)
 
-## Config del kernel de fábrica (`/proc/config.gz`)
+El táctil **sí es** de este equipo y el nodo vivo está en I2C3 `0x2e`:
+`compatible = "chipsemi,chsc_cap_touch"`, IRQ GPIO65, reset GPIO64,
+`vdd`/`vio`, resolución 480×640, 5 slots. En el `dmesg` se ve `semi_touch`
+(chipsemi) y también `fts_ts` (FocalTech `0x38`), que falla al leer el chip, y un
+`goodix_ts@14` y `tsc@24` sin driver activo. [fuente: `out/dt-live/soc/i2c@78b7000/`
+y `out/dmesg-factory.txt.gz`]
 
-`CONFIG_TOUCHSCREEN_GOODIX_GT1X=y`, `CONFIG_SENSORS_HALL=y`,
-`CONFIG_INPUT_MATRIXKMAP=y`, `CONFIG_TOUCHSCREEN_SYNAPTICS_DSX*=y`,
-`CONFIG_BACKLIGHT_CLASS_DEVICE` **no**. Nodos de plataforma `soc:hall`,
-`soc:matrix_keypad`, `soc:gpio_keys`, `soc:gpio-flash`.
+## Teclado
 
-## Correcciones a la fase 0
+`soc:matrix_keypad`, filas GPIO126, 127, 45, 97, 62; columnas GPIO96, 99, 90, 89,
+129. Keymap de 8 entradas: `2:0` = 7, `1:6` = 105, `1:7` = 9, `2:1` = 2,
+`2:4:10` = 10, `3:2` = 14, `4:0` = 158, `4:3:13` = 13. [fuente:
+`out/dt-live/soc/matrix_keypad/`]
 
-- El táctil **no es Synaptics**: es Goodix GT1X (`semi_touch`, I2C3 `0x2e`). El DT
-  de fábrica declara synaptics en `0x22`, que aquí no tiene driver; el
-  `dtbo_idx=27` real tampoco es el overlay 00 (ese es un QRD genérico).
-- La bisagra **sí existe** y es `hall_sensor`/`SW_LID` (`CONFIG_SENSORS_HALL`), con
-  nodo `soc:hall`.
-- El teclado es una matriz (`matrix_keypad`), no teclas sueltas.
+`gpio_keys` solo tiene `vol_up` (GPIO91). [fuente: `out/dt-live/soc/gpio_keys/`]
 
-## Lo que no se pudo leer sin root
+## Bisagra
 
-`dmesg`, `/proc/cmdline`, `/proc/partitions`, `/proc/bus/input/devices`,
-`/sys/firmware/devicetree/*`, `/sys/class/leds`, y `dd` sobre cualquier partición
-(devuelve 0 bytes). Sin eso no hay dumps ni GPIO del hall.
+`soc:hall`, `linux,gpio-int` = GPIO44 activo bajo, IRQ 44, `SW_LID`; `dmesg`:
+`duke hall_driver_probe`. [fuente: `out/dt-live/soc/hall/`]
+
+## I2C5
+
+`fsa4480@42` (conmutador de audio), `aw88xxx_smartpa@34` (amplificador),
+`wusb3801@60` (conmutador USB), `nq@28` (NFC). [fuente:
+`out/dt-live/soc/i2c@7af5000/`]
+
+## Flash
+
+`gpio-flash` en GPIO33 (`qcom,leds-gpio-flash`). [fuente:
+`out/dt-live/soc/gpio-flash/`]
+
+## Ficheros de esta fase
+
+- `out/gpt.bin.gz`, `out/partitions.txt.gz`, `out/dt-live.tar.gz`,
+  `out/dmesg-factory.txt.gz`, `out/cmdline-factory.txt.gz`,
+  `out/cmdline-twrp.txt.gz` (ignorados por git; se regeneran con
+  `scripts/dump-partitions.sh` y `scripts/dump-live.sh`).
+- `dumps/*.img` + `dumps/SHA256SUMS`.

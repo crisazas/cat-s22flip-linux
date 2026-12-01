@@ -55,3 +55,15 @@ Fase 0 cerrada. Siguiente: fase 1, que necesita el teléfono conectado.
 
 Siguiente: root (Magisk o `su` de depuración) o, en su defecto, `fastboot fetch`
 con el teléfono en bootloader.
+
+## 2026-12-01 — Sesión 4: fase 1 con TWRP (sin root instalado)
+
+- `fastboot fetch` no existe en este `abl`; se elige el método de la guía: TWRP
+  temporal en `recovery` y vuelta con `recoveryV29` o `fastboot erase misc`.
+- `adb` en TWRP solo aparece tras desactivar MTP en Mount (paso 7 de la guía).
+- Con root de TWRP: 10 dumps verificados por `sha256` (en `dumps/`), GPT, cmdline,
+  `dmesg` y DT vivo (`out/`). Scripts `dump-partitions.sh` y `dump-live.sh`.
+- Corregido: panel `st7701s_vga` (no `jd9161z`) y táctil `chipsemi,chsc_cap_touch`
+  en I2C3 `0x2e` (no Synaptics). Bisagra `soc:hall` GPIO44, teclado matricial
+  GPIO126/127/45/97/62 × 96/99/90/89/129, flash GPIO33.
+- Fase 1 cerrada (ver `docs/11-fase1-medido.md`). El teléfono sigue en TWRP.
