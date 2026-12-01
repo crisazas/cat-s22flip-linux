@@ -102,6 +102,29 @@ config SND_SOC_AW88194\
 	fi
 fi
 
+cover_src="$root/kernel/drivers/cat-s22flip-cover.c"
+cover_dir="$kd/drivers/gpu/drm/tiny"
+if [ -f "$cover_src" ]; then
+	cp "$cover_src" "$cover_dir/cat-s22flip-cover.c"
+	if ! grep -q 'CONFIG_TINYDRM_CAT_S22FLIP_COVER' "$cover_dir/Makefile"; then
+		printf 'obj-$(CONFIG_TINYDRM_CAT_S22FLIP_COVER)\t+= cat-s22flip-cover.o\n' >> "$cover_dir/Makefile"
+	fi
+	if ! grep -q 'TINYDRM_CAT_S22FLIP_COVER' "$cover_dir/Kconfig"; then
+		cat >> "$cover_dir/Kconfig" << 'EOF'
+
+config TINYDRM_CAT_S22FLIP_COVER
+	tristate "Cat S22 Flip 128x128 SPI cover display"
+	depends on DRM && SPI
+	select DRM_CLIENT_SELECTION
+	select DRM_GEM_DMA_HELPER
+	select DRM_KMS_HELPER
+	select DRM_MIPI_DBI
+	help
+	  DRM driver for the Cat S22 Flip 1.44" 128x128 SPI outer cover display.
+EOF
+	fi
+fi
+
 for p in "$root"/kernel/patches/*.patch; do
 	[ -f "$p" ] || continue
 	if ! patch -d "$kd" -p1 -R --dry-run --silent < "$p" >/dev/null 2>&1; then

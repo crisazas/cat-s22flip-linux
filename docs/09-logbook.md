@@ -290,6 +290,38 @@ Phases 4 and 5):
     `speaker-test -D default -c 2 -r 48000 -t sine -f 523 -l 1` streamed cleanly
     through PipeWire -> AW88194 (`Time per period = 5.015542`).
 
-Pending for Phase 6: external 1.44" 128×128 SPI display (`st7789v2` on
-`spi@7af6000`), flashlight LED (GPIO33/34), sensors, cameras, NFC (`nq@28`),
-suspend, and modem.
+## Session 11 — Phase 6 Block 4: 128×128 SPI Outer Cover Display & Flashlight Torch LED
+
+- **External 1.44" 128×128 SPI cover display (`kernel/drivers/cat-s22flip-cover.c`):**
+  - Decoded exact 21-command `qcom,mdss-spi-on-command` and 2-command off
+    sequence from `out/dt-live/soc/qcom,mdss_mdp@1a00000/qcom,mdss_spi_st7789v2_qvga_cmd`
+    (Sitronix ST7735S/ST7789V2 compatible 128×128 RGB565, column offset +2,
+    row offset +3, `MADCTL=0xcc`, reset `1/10ms, 0/20ms, 1/120ms`).
+  - Enabled `&blsp2_spi2` (`7af6000.spi`) with custom `blsp2_spi2_s22_default`
+    (`gpio20..23` `blsp_spi6`, avoiding `gpio47`) and wired
+    `cat,s22flip-cover-display` (`dc-gpios` GPIO68, `reset-gpios` GPIO125,
+    `vdd` `pm8937_l17`, `vddio` `pm8937_l6`, 25 MHz SPI).
+  - Implemented `kernel/drivers/cat-s22flip-cover.c` (`CONFIG_TINYDRM_CAT_S22FLIP_COVER=m`,
+    Linux 7.0 `drm_mipi_dbi`).
+  - Pinned `WLR_DRM_DEVICES=/dev/dri/by-path/platform-1a01000.display-controller-card`
+    in `sxmo_deviceprofile_cat,s22flip.sh` and `/etc/profile.d/50-cat-s22flip-drm.sh`
+    so Sway always targets the main 480×640 Adreno+ST7701S display even when
+    the SPI cover DRM driver probes first (`card0` / `fb0`).
+  - Verified live on hardware: `cat-s22flip-cover spi0.0` registered `128x128`
+    16 bpp RGB565 framebuffer with zero SPI/DRM errors; Sway stayed on `DSI-1`
+    `480x640`; drew 4-quadrant RGBY test pattern onto `/dev/fb0` with
+    `white:ext_backlight=1`.
+- **Flashlight torch LED (`white:torch`):**
+  - Added `led-torch` (`gpio33` `FL_EN`, `default-state = "off"`) to `gpio-leds`
+    based on hardware pin measurement in
+    [source: https://github.com/axelwar716/cat-shit22-kernel (`stock-stable-5`)].
+  - Verified `/sys/class/leds/white:torch/brightness` live on hardware.
+- **Sensors / Cameras / Modem survey (`out/dt-live/`):**
+  - All IMU/prox/light sensors run on the Hexagon ADSP SSC
+    (`qcom,msm-ssc-sensors`, no APPS I2C sensor buses enabled).
+  - Cameras use CCI (`1b0c000`) + CSIPHY (`1b34000`, `1b35000`) + CSID (`1b30000..800`) + 2 camera nodes (`0`, `1`).
+  - Modem uses `qcom,mss@4080000` (`pil-q6v55-mss`) + `smp2p-modem`.
+
+Pending for Phase 6: visual confirmation of cover display + torch LED,
+cameras (`camss`/`cci`), real suspend (`mem`/`s2idle`), and modem (`mpss`
+`4080000.remoteproc`).

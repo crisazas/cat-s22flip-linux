@@ -88,7 +88,7 @@
 
 	gpio-leds {
 		compatible = "gpio-leds";
-		pinctrl-0 = <&kbd_backlight_default &ext_backlight_default>;
+		pinctrl-0 = <&kbd_backlight_default &ext_backlight_default &torch_default>;
 		pinctrl-names = "default";
 
 		led-kbd-backlight {
@@ -104,6 +104,14 @@
 			function = LED_FUNCTION_BACKLIGHT;
 			color = <LED_COLOR_ID_WHITE>;
 			gpios = <&tlmm 12 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+
+		led-torch {
+			label = "white:torch";
+			function = LED_FUNCTION_TORCH;
+			color = <LED_COLOR_ID_WHITE>;
+			gpios = <&tlmm 33 GPIO_ACTIVE_HIGH>;
 			default-state = "off";
 		};
 	};
@@ -242,6 +250,25 @@
 			typec-power-opmode = "default";
 			pd-disable;
 		};
+	};
+};
+
+&blsp2_spi2 {
+	pinctrl-0 = <&blsp2_spi2_s22_default>;
+	pinctrl-1 = <&blsp2_spi2_s22_sleep>;
+	pinctrl-names = "default", "sleep";
+	status = "okay";
+
+	display@0 {
+		compatible = "cat,s22flip-cover-display";
+		reg = <0>;
+		spi-max-frequency = <25000000>;
+		dc-gpios = <&tlmm 68 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&tlmm 125 GPIO_ACTIVE_LOW>;
+		vdd-supply = <&pm8937_l17>;
+		vddio-supply = <&pm8937_l6>;
+		pinctrl-0 = <&cover_disp_default>;
+		pinctrl-names = "default";
 	};
 };
 
@@ -836,6 +863,34 @@
 		pins = "gpio130";
 		function = "gpio";
 		drive-strength = <2>;
+		bias-disable;
+	};
+
+	torch_default: torch-default-state {
+		pins = "gpio33";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	blsp2_spi2_s22_default: blsp2-spi2-s22-default-state {
+		pins = "gpio20", "gpio21", "gpio22", "gpio23";
+		function = "blsp_spi6";
+		drive-strength = <16>;
+		bias-disable;
+	};
+
+	blsp2_spi2_s22_sleep: blsp2-spi2-s22-sleep-state {
+		pins = "gpio20", "gpio21", "gpio22", "gpio23";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	cover_disp_default: cover-disp-default-state {
+		pins = "gpio68", "gpio125";
+		function = "gpio";
+		drive-strength = <8>;
 		bias-disable;
 	};
 
