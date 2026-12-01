@@ -13,6 +13,7 @@ Documentación del port. Orden de lectura para quien llegue nuevo:
 | 07 | [decisiones.md](07-decisiones.md) | Registro de decisiones con fecha y motivo |
 | 08 | [glosario.md](08-glosario.md) | Siglas del port, sin adivinar |
 | 09 | [bitacora.md](09-bitacora.md) | Qué se hizo cada sesión |
+| 10 | [10-fase0-lectura.md](10-fase0-lectura.md) | Fase 0: qué se reutiliza y qué hay que escribir |
 
 Fuera de `docs/`: [`../PLAN.md`](../PLAN.md) (fases y criterios de salida) y
 [`../AGENTS.md`](../AGENTS.md) (cómo trabaja un agente en este repo).

@@ -17,6 +17,9 @@ los commits anclados.
 **Criterio de salida:** `sources.lock` con commits y `sha256`, y la lista de piezas
 por escribir, sin ningún "ya veremos".
 
+**Cerrada el 2026-12-01**: `sources.lock`, `scripts/verify-sources.sh`,
+`scripts/dump-factory-dt.sh` y [`docs/10-fase0-lectura.md`](docs/10-fase0-lectura.md).
+
 ## Fase 1 — Reconocimiento (solo lectura)
 
 Desbloquear el bootloader si hace falta y volver a bloquear no es posible: se decide

@@ -19,6 +19,12 @@ descarta como objetivo, aunque sirva de referencia para sacar GPIO y configuraci
 Nada se flashea hasta tener ficha, particiones, riesgos y vuelta documentados. El
 teléfono está en uso diario.
 
+## 2026-12-01 — El DT de fábrica se lee del `dtbo`, no del `dtb`
+
+El `prebuilt/dtb.img` del árbol TWRP es la plantilla APQ8016; el hardware del S22
+está en los 30 overlays del `dtbo.img`. La fase 0 se hace sobre `out/dt/ovl/`, que
+`scripts/dump-factory-dt.sh` regenera.
+
 ## 2026-12-01 — Identidad de commit local
 
 `Cris <114834266+crisazas@users.noreply.github.com>`, igual que en `linux-x400`,
