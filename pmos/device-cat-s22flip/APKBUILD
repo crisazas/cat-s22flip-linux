@@ -14,7 +14,18 @@ depends="
 	linux-postmarketos-cat-s22flip
 	mesa-dri-gallium
 	msm-firmware-loader
+	msm-modem
+	msm-modem-uim-selection
+	msm-modem-uim-selection-openrc
+	msm-modem-wwan-port
+	msm-modem-wwan-port-openrc
 	postmarketos-base
+	qmi-utils
+	qrtr
+	rmtfs
+	rmtfs-openrc
+	tqftpserv
+	tqftpserv-openrc
 "
 makedepends="devicepkg-dev"
 source="
@@ -23,6 +34,12 @@ source="
 	sxmo_deviceprofile_cat,s22flip.sh
 	cat-s22flip.conf
 	HiFi.conf
+	cat-s22flip-cover-clock.py
+	cat-s22flip-lid-close
+	cat-s22flip-lid-open
+	99-cat-s22flip.rules
+	cat-s22flip-multitap.py
+	cat-s22flip-multitap.initd
 "
 
 build() {
@@ -39,6 +56,19 @@ package() {
 		"$pkgdir"/usr/share/alsa/ucm2/conf.d/cat-s22flip/cat-s22flip.conf
 	install -Dm644 "$srcdir"/HiFi.conf \
 		"$pkgdir"/usr/share/alsa/ucm2/conf.d/cat-s22flip/HiFi.conf
+
+	install -Dm755 "$srcdir"/cat-s22flip-cover-clock.py \
+		"$pkgdir"/usr/local/bin/cat-s22flip-cover-clock
+	install -Dm755 "$srcdir"/cat-s22flip-lid-close \
+		"$pkgdir"/usr/local/bin/cat-s22flip-lid-close
+	install -Dm755 "$srcdir"/cat-s22flip-lid-open \
+		"$pkgdir"/usr/local/bin/cat-s22flip-lid-open
+	install -Dm644 "$srcdir"/99-cat-s22flip.rules \
+		"$pkgdir"/etc/udev/rules.d/99-cat-s22flip.rules
+	install -Dm755 "$srcdir"/cat-s22flip-multitap.py \
+		"$pkgdir"/usr/local/bin/cat-s22flip-multitap
+	install -Dm755 "$srcdir"/cat-s22flip-multitap.initd \
+		"$pkgdir"/etc/init.d/cat-s22flip-multitap
 
 	# Fallback WCNSS NV blob (msm-firmware-loader prefers persist if present)
 	mkdir -p "$pkgdir"/usr/lib/firmware/wlan/prima

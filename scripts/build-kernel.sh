@@ -125,6 +125,27 @@ EOF
 	fi
 fi
 
+gc_src="$root/kernel/drivers/gc5035.c"
+gc_dir="$kd/drivers/media/i2c"
+if [ -f "$gc_src" ]; then
+	cp "$gc_src" "$gc_dir/gc5035.c"
+	if ! grep -q 'CONFIG_VIDEO_GC5035' "$gc_dir/Makefile"; then
+		printf 'obj-$(CONFIG_VIDEO_GC5035)\t+= gc5035.o\n' >> "$gc_dir/Makefile"
+	fi
+	if ! grep -q 'VIDEO_GC5035' "$gc_dir/Kconfig"; then
+		sed -i '/^endmenu$/i \
+config VIDEO_GC5035\
+\ttristate "GalaxyCore GC5035 sensor support"\
+\tdepends on I2C && VIDEO_DEV\
+\tselect MEDIA_CONTROLLER\
+\tselect VIDEO_V4L2_SUBDEV_API\
+\tselect V4L2_FWNODE\
+\thelp\
+\t  Video4Linux2 sensor driver for GalaxyCore GC5035 5MP camera.\
+' "$gc_dir/Kconfig"
+	fi
+fi
+
 for p in "$root"/kernel/patches/*.patch; do
 	[ -f "$p" ] || continue
 	if ! patch -d "$kd" -p1 -R --dry-run --silent < "$p" >/dev/null 2>&1; then

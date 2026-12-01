@@ -1,0 +1,11 @@
+#!/sbin/openrc-run
+supervisor=supervise-daemon
+name="cat-s22flip-multitap"
+description="Cat S22 Flip physical keypad ABC/123 multitap uinput daemon"
+command="/usr/local/bin/cat-s22flip-multitap"
+respawn_delay=1
+
+depend() {
+	after udev-settle
+	before tinydm
+}

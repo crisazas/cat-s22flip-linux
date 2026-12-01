@@ -1,0 +1,145 @@
+From: crisazas <114834266+crisazas@users.noreply.github.com>
+Subject: [PATCH] remoteproc: qcom_q6v5_mss: add QM215 (MSM8917/MDM9607) support
+
+Add support for the Qualcomm QM215 modem subsystem (QDSP6v56 with
+inrush-current memory power-up sequencing and ACC override 0x80800000,
+matching stock DT properties qcom,override-acc-1 and
+qcom,qdsp6v56-1-8-inrush-current).
+
+Ported from msm89x7-mainline/linux (branch barni2000/msm89x7/7.3-develop).
+
+diff --git a/drivers/remoteproc/qcom_q6v5_mss.c b/drivers/remoteproc/qcom_q6v5_mss.c
+index 91940977ca89..70925db47440 100644
+--- a/drivers/remoteproc/qcom_q6v5_mss.c
++++ b/drivers/remoteproc/qcom_q6v5_mss.c
+@@ -124,6 +124,7 @@
+ #define QDSP6v56_CLAMP_QMC_MEM		BIT(22)
+ #define QDSP6SS_XO_CBCR		0x0038
+ #define QDSP6SS_ACC_OVERRIDE_VAL		0x20
++#define QDSP6SS_ACC_OVERRIDE_VAL_9607	0x80800000
+ #define QDSP6v55_BHS_EN_REST_ACK	BIT(0)
+ 
+ /* QDSP6v65 parameters */
+@@ -266,6 +267,7 @@ enum {
+ 	MSS_SC7280,
+ 	MSS_SDM660,
+ 	MSS_SDM845,
++	MSS_QM215,
+ };
+ 
+ static int q6v5_regulator_init(struct device *dev, struct reg_info *regs,
+@@ -746,13 +748,17 @@ static int q6v5proc_reset(struct q6v5 *qproc)
+ 		}
+ 		goto pbl_wait;
+ 	} else if (qproc->version == MSS_MSM8909 ||
++		   qproc->version == MSS_QM215 ||
+ 		   qproc->version == MSS_MSM8953 ||
+ 		   qproc->version == MSS_MSM8996 ||
+ 		   qproc->version == MSS_MSM8998 ||
+ 		   qproc->version == MSS_SDM660) {
+ 
+-		if (qproc->version != MSS_MSM8909 &&
+-		    qproc->version != MSS_MSM8953)
++		if (qproc->version == MSS_QM215)
++			writel(QDSP6SS_ACC_OVERRIDE_VAL_9607,
++			       qproc->reg_base + QDSP6SS_STRAP_ACC);
++		else if (qproc->version != MSS_MSM8909 &&
++			 qproc->version != MSS_MSM8953)
+ 			/* Override the ACC value if required */
+ 			writel(QDSP6SS_ACC_OVERRIDE_VAL,
+ 			       qproc->reg_base + QDSP6SS_STRAP_ACC);
+@@ -799,6 +805,7 @@ static int q6v5proc_reset(struct q6v5 *qproc)
+ 
+ 		if (qproc->version != MSS_MSM8909) {
+ 			int mem_pwr_ctl;
++			int reverse;
+ 
+ 			/* Deassert QDSP6 compiler memory clamp */
+ 			val = readl(qproc->reg_base + QDSP6SS_PWR_CTL_REG);
+@@ -814,13 +821,26 @@ static int q6v5proc_reset(struct q6v5 *qproc)
+ 			    qproc->version == MSS_MSM8996) {
+ 				mem_pwr_ctl = QDSP6SS_MEM_PWR_CTL;
+ 				i = 19;
++				reverse = 0;
++			} else if (qproc->version == MSS_QM215) {
++				mem_pwr_ctl = QDSP6SS_MEM_PWR_CTL;
++				i = 19;
++				/* Set first 6 bits in reverse to avoid inrush current */
++				reverse = 6;
+ 			} else {
+ 				/* MSS_MSM8998, MSS_SDM660 */
+ 				mem_pwr_ctl = QDSP6V6SS_MEM_PWR_CTL;
+ 				i = 28;
++				reverse = 0;
+ 			}
+ 			val = readl(qproc->reg_base + mem_pwr_ctl);
+-			for (; i >= 0; i--) {
++			for (; i >= reverse; i--) {
++				val |= BIT(i);
++				writel(val, qproc->reg_base + mem_pwr_ctl);
++				val = readl(qproc->reg_base + mem_pwr_ctl);
++				udelay(1);
++			}
++			for (i = 0; i < reverse; i++) {
+ 				val |= BIT(i);
+ 				writel(val, qproc->reg_base + mem_pwr_ctl);
+ 				/*
+@@ -828,7 +848,7 @@ static int q6v5proc_reset(struct q6v5 *qproc)
+ 				 * wait for 1us for both memory peripheral and data
+ 				 * array to turn on.
+ 				 */
+-				val |= readl(qproc->reg_base + mem_pwr_ctl);
++				val = readl(qproc->reg_base + mem_pwr_ctl);
+ 				udelay(1);
+ 			}
+ 		} else {
+@@ -2483,6 +2503,41 @@ static const struct rproc_hexagon_res msm8916_mss = {
+ 	.version = MSS_MSM8916,
+ };
+ 
++static const struct rproc_hexagon_res qm215_mss = {
++	.hexagon_mba_image = "mba.mbn",
++	.proxy_supply = (struct qcom_mss_reg_res[]) {
++		{
++			.supply = "pll",
++			.uA = 100000,
++		},
++		{}
++	},
++	.proxy_clk_names = (char*[]){
++		"xo",
++		NULL
++	},
++	.active_clk_names = (char*[]){
++		"iface",
++		"bus",
++		"mem",
++		NULL
++	},
++	.proxy_pd_names = (char*[]){
++		"cx",
++		"mx",
++		NULL
++	},
++	.need_mem_protection = false,
++	.has_alt_reset = false,
++	.has_mba_logs = false,
++	.has_spare_reg = false,
++	.has_qaccept_regs = false,
++	.has_ext_bhs_reg = false,
++	.has_ext_cntl_regs = false,
++	.has_vq6 = false,
++	.version = MSS_QM215,
++};
++
+ static const struct rproc_hexagon_res msm8953_mss = {
+ 	.hexagon_mba_image = "mba.mbn",
+ 	.proxy_supply = (struct qcom_mss_reg_res[]) {
+@@ -2670,6 +2725,7 @@ static const struct of_device_id q6v5_of_match[] = {
+ 	{ .compatible = "qcom,sc7280-mss-pil", .data = &sc7280_mss},
+ 	{ .compatible = "qcom,sdm660-mss-pil", .data = &sdm660_mss},
+ 	{ .compatible = "qcom,sdm845-mss-pil", .data = &sdm845_mss},
++	{ .compatible = "qcom,qm215-mss-pil", .data = &qm215_mss},
+ 	{ },
+ };
+ MODULE_DEVICE_TABLE(of, q6v5_of_match);

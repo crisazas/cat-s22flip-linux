@@ -1,0 +1,3 @@
+# Allow video group (Wayland/Sway user) to control Cat S22 Flip LEDs and cover framebuffer
+SUBSYSTEM=="leds", KERNEL=="white:ext_backlight|white:kbd_backlight|white:torch", RUN+="/bin/chgrp video /sys%p/brightness", RUN+="/bin/chmod 0664 /sys%p/brightness"
+SUBSYSTEM=="graphics", KERNEL=="fb*", GROUP="video", MODE="0660"

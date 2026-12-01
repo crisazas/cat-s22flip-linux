@@ -40,7 +40,9 @@ add_sums() {
 	)
 }
 
-add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat,s22flip.sh cat-s22flip.conf HiFi.conf
+add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat,s22flip.sh cat-s22flip.conf HiFi.conf \
+	cat-s22flip-cover-clock.py cat-s22flip-lid-close cat-s22flip-lid-open 99-cat-s22flip.rules \
+	cat-s22flip-multitap.py cat-s22flip-multitap.initd
 add_sums "$krn_dst" vmlinuz qm215-cat-s22flip.dtb kernel.release modules.tar.gz
 
 echo "OK: packages synced to $pmaports/device/testing/"

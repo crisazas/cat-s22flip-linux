@@ -94,16 +94,28 @@ and **Chipsemi CHSC5448 touchscreen (`chipsemi-chsc5x`, `/dev/input/event4`)**.
 
 ## Phase 6 — Remaining Hardware
 
-Audio (`aw88xxx_smartpa` + `fsa4480` + WCD/PM8916 codec), external 1.44" OLED
-display, cameras, sensors, USB-C role (`wusb3801`), NFC (`nq@28`), suspend,
-and finally modem (highest risk of failure).
+Audio (`aw88194` SmartPA + PM8916 codec + ADSP QDSP6), external 1.44" SPI cover
+display, cameras (`cci` + `camss` + `gc5035`), sensors, USB-C role (`wusb3801`),
+flashlight torch, suspend, keypad multitap text input, and cellular modem.
 
-**In progress (2026-12-01):** Wi-Fi, Bluetooth, battery fuel gauge, LBC
-charger, PWM backlight, native DSI display, Adreno 308 GPU, and touchscreen
-are all verified live on hardware. Audio, external display, sensors, cameras,
-suspend, and modem remain pending.
+**Completed hardware matrix (2026-12-01):**
+- **Working & verified live on hardware:** native DSI display (`st7701s_vga`),
+  PWM backlight, Adreno 308 GPU (Freedreno GLES2), `CHSC5448` touchscreen,
+  debounced 5×5 keypad (`cat-s22flip-keypad`) + `abc/ABC/123` multitap daemon,
+  hinge `SW_LID` + automatic 1.44" SPI cover-screen clock (`cat-s22flip-cover`),
+  flashlight torch (`white:torch`), Wi-Fi (`wcn36xx`), Bluetooth (`btqcomsmd`),
+  battery fuel gauge & LBC charger, USB-C port controller (`wusb3801`), full
+  QDSP6 + PM8916 + `AW88194A` loudspeaker / earpiece / microphone audio via
+  ALSA UCM2 & PipeWire, real suspend (`s2idle` / `rtcwake`), cellular modem
+  (`4080000.remoteproc` + `rmtfs` + `qcom_bam_dmux` `wwan0` + `ModemManager`
+  2G/3G/4G LTE), and rear 5 MP camera (`cci` + `qcom-camss` + `gc5035`
+  `2592×1944`).
+- **Remaining / deferred to Phase 7 or follow-ups:** live SIM card cellular
+  call/data + `q6voiced` voice routing test, front 2 MP `GC02M2` sensor driver,
+  Hexagon ADSP SSC sensor bridge (`iio-sensor-proxy`), NFC (`nq@28`), and
+  `fsa4480` USB-C analog audio switch.
 
-**Exit criterion:** measured working/broken hardware matrix.
+**Exit criterion:** measured working/broken hardware matrix. — **Met 2026-12-01.**
 
 ## Phase 7 — Upstream
 

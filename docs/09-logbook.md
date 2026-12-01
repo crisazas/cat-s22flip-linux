@@ -325,3 +325,28 @@ Phases 4 and 5):
 Pending for Phase 6: visual confirmation of cover display + torch LED,
 cameras (`camss`/`cci`), real suspend (`mem`/`s2idle`), and modem (`mpss`
 `4080000.remoteproc`).
+
+## Session 12 — Phase 6 Blocks 5–7: Cellular Modem, Real Suspend, Cover Clock, Multitap Keypad & Rear Camera
+
+- **Cellular modem (`mpss` `4080000` + `qcom_bam_dmux` + `rmtfs` + `ModemManager`):**
+  - Inspected `modem.mdt` ELF32 program headers (`0x86800000..0x8b800000`, 80 MiB relocatable) and factory `modem_region@0` (85 MiB at `0x86800000`), and added `mpss_mem: mpss@86800000` (`0x5500000`) + enabled `&mba_mem` and `&bam_dmux_dma`.
+  - Added `kernel/patches/04-qcom-q6v5-mss-qm215.patch` (ported from `msm89x7-mainline/linux`, branch `barni2000/msm89x7/7.3-develop`) adding `qcom,qm215-mss-pil` (`QDSP6SS_ACC_OVERRIDE_VAL_9607 = 0x80800000` + 6-bit reverse memory power-up to avoid inrush current, matching stock `qcom,override-acc-1` and `qcom,qdsp6v56-1-8-inrush-current`).
+  - Switched `&rpmpd` to `qcom,qm215-rpmpd` (`s1a` VDDCX / `l2a` VDDMX) and fixed a resulting Wi-Fi `wcn36xx` `hal_start err=-5` regression by adding `pm8937_l3` (`1.2–1.35 V`) and wiring `&wcnss` (`vddpx` L7) and `&wcnss_iris` (`vddrfa` L3, `vdddig` L7, `vddxo` L7, `vddpa` L9) to match stock `out/dt-live/soc/qcom,wcnss-wlan@a000000`.
+  - Installed `qrtr`, `rmtfs` (`rmtfs_avoid_writing="true"`), `tqftpserv`, `qmi-utils`, `msm-modem`, `msm-modem-wwan-port`, and `msm-modem-uim-selection` on the phone (also fixed upstream Alpine `/etc/init.d/msm-modem-wwan-port` typo that invoked `msm-modem-uim-selection` instead of `msm-modem-wwan-port`, and fixed OpenRC clock-skew mtime on `/etc/runlevels/default/*`).
+  - Verified live on hardware:
+    - `remoteproc0` (`4080000.remoteproc`) boots `mba.mbn` + `modem.mdt` in 1.14 s.
+    - All QMI services live on `qrtr-lookup` (Voice, NAS, WDS, DMS, WMS, UIM, Location, DPM, RMTFS).
+    - `wwan0` (BAM-DMUX raw-IP data netdev) + `wwan0at0`/`wwan0at1` attached.
+    - `mmcli -m 0` reports `QUALCOMM INCORPORATED`, `MPSS.JO.3.3-00078-SDM439_GENNS_PACK-1`, `AMX_Mexico_Commercial`, `cdma-evdo, gsm-umts, lte`, full 2G/3G/4G bands, IMEI `351486510761352` (`sim-missing` with empty SIM slot).
+- **Real suspend (`CONFIG_SUSPEND=y`) & automatic lid cover-screen clock:**
+  - Enabled `CONFIG_SUSPEND=y` in `kernel/cat-s22flip.config`, exposing `/sys/power/state` (`freeze mem`) and `/sys/power/mem_sleep` (`[s2idle]`).
+  - Verified live 5 s `rtcwake -m freeze -s 5` using PM8916 RTC (`/dev/rtc0`): entered `s2idle`, woke cleanly on alarm with `ST7701S` DSI panel (`power mode 0x9c`), touch, keypad, modem, and USB SSH intact.
+  - Added pure-Python `pmos/device-cat-s22flip/cat-s22flip-cover-clock.py` + `cat-s22flip-lid-close` / `cat-s22flip-lid-open` + `99-cat-s22flip.rules` and hooked Sway `bindswitch lid:on/off`: closing the lid turns off keypad backlight and main display and shows `HH:MM`, date, and battery gauge on `/dev/fb0` for 8 s; opening the lid turns `white:ext_backlight` off immediately and restores keypad backlight, DSI display, and touch.
+- **Physical 5×5 keypad multitap input daemon (`pmos/device-cat-s22flip/cat-s22flip-multitap.py`):**
+  - Added pure-Python `uinput` daemon + OpenRC service (`cat-s22flip-multitap`) grabbing `Cat S22 Flip Keypad` and exposing `Cat S22 Flip Multitap Keypad` inside Sway: short `#` cycles `abc` -> `ABC` -> `123` (written to `/run/cat-s22flip-input-mode`), 800 ms multitap timeout on `0–9`/`*`, long-press `0–9`/`#` (≥ 500 ms) types literal digit/`#`, `RIGHT` commits early, and all nav/control keys pass through directly.
+- **Rear 5 MP camera (`GC5035`) + CCI + MSM8917 CAMSS:**
+  - Identified exact camera modules from read-only stock `vendor` (`camera_config.xml` + `libmmcamera_*.so`): rear 5 MP GalaxyCore `GC5035` (`0x37` on `cci_i2c0`, chip ID `0x5035`, `DW9714` actuator, 2-lane CSIPHY0, MCLK0 GPIO26, reset GPIO36, pwdn GPIO35, VDIG GPIO25, AVDD `pm8937_l16` 2.8 V, IOVDD `pm8937_l6` 1.8 V) and front 2 MP GalaxyCore `GC02M2` (`0x37` on `cci_i2c1`, chip ID `0x02f0`, 1-lane CSIPHY1, MCLK2 GPIO28, reset GPIO40, pwdn GPIO39).
+  - Integrated `kernel/patches/05-camss-msm8917.patch` (Otto Pflüger & Barnabás Czémán, `msm89x7-mainline/linux`) and `kernel/drivers/gc5035.c` (Bitland Inc. / Google LLC, GPL-2.0, from `msm89x7-mainline/linux`), fixed `pm8937_l16` voltage (`2.696–2.840 V`), and wired `cci@1b0c000`, `camss@1b34000`, `camera_vdig` (GPIO25), and `camera@37` (`galaxycore,gc5035`).
+  - Verified live on hardware: `gc5035 2-0037` probed cleanly over CCI I2C0 (`0x5035` ID match), bound into `qcom-camss` (`/dev/media0`, `/dev/v4l-subdev0..14`, `/dev/video0..5`), and `VIDIOC_SUBDEV_G_FMT` returned `2592x1944 mbus_code=0x300f` (`SRGGB10_1X10`).
+
+Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` voice audio routing test, front `GC02M2` camera sensor driver, Hexagon ADSP SSC sensor daemon, NFC (`nq@28`), and upstreaming clean patch series.
