@@ -1,0 +1,16 @@
+# Artefactos regenerables y voluminosos
+out/
+dumps/
+*.img
+*.img.gz
+*.dtb
+*.dtbo
+*.o
+
+# Toolchains y raíces descargadas
+/toolchain/
+/rootfs/
+
+# Basura de compilación
+__pycache__/
+*.pyc
