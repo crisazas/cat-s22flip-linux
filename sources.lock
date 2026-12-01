@@ -1,0 +1,8 @@
+# Fuentes ancladas del port. Una linea por fuente:
+#   repo <nombre> <commit> [<ruta> <sha256> ...]
+# `scripts/verify-sources.sh` comprueba commit y sha256 contra out/src/<nombre>.
+# Los repos se clonan en out/src/ (ignorado por git) y se quedan en ese commit.
+
+repo lk2nd 09fb57ef012501522968e8c90d9fd5903301a4bb
+repo linux ea3a5c52f8f62f6464b6cdc06b700f0704f1c04a
+repo android_device_cat_S22FLIP 4bd72892c4fb0d8948e91dc308e3bd1cda0cc567 prebuilt/dtb.img 91329f113728fbca0ecc5f7436771e9cfbce43fd28ec79c81c03596655c40235 prebuilt/dtbo.img cff3bebbb06b65d63a77fca2f3097e57bccc116c43e3dd0cbfaae4642217289b prebuilt/kernel 785a6afc231e237034199e9a69f56b0fe71fe7843af1e789f0b10e45eb601512
