@@ -35,8 +35,12 @@ export CROSS_COMPILE=aarch64-linux-gnu-
 cur_sha=$(sha256sum "$cfg_frag" | awk '{print $1}')
 prev_sha=$(cat "$cfg_stamp" 2>/dev/null || true)
 
-if [ "$reconfig" -eq 1 ] || [ ! -f .config ] || [ "$cur_sha" != "$prev_sha" ]; then
+if [ "$reconfig" -eq 1 ] || [ ! -f .config ]; then
 	make msm8916_defconfig
+	./scripts/kconfig/merge_config.sh -m .config "$cfg_frag"
+	make olddefconfig
+	printf '%s\n' "$cur_sha" > "$cfg_stamp"
+elif [ "$cur_sha" != "$prev_sha" ]; then
 	./scripts/kconfig/merge_config.sh -m .config "$cfg_frag"
 	make olddefconfig
 	printf '%s\n' "$cur_sha" > "$cfg_stamp"

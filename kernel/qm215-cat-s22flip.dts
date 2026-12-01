@@ -10,6 +10,7 @@
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/leds/common.h>
+#include <dt-bindings/pinctrl/qcom,pmic-mpp.h>
 #include "msm8917.dtsi"
 #include "pm8937.dtsi"
 
@@ -47,6 +48,40 @@
 				 <&gcc GCC_MDSS_ESC0_CLK>;
 			power-domains = <&gcc MDSS_GDSC>;
 		};
+	};
+
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pm8937_pwm 0 100000>;
+		brightness-levels = <0 255>;
+		num-interpolated-steps = <255>;
+		default-brightness-level = <200>;
+	};
+
+	battery: battery {
+		compatible = "simple-battery";
+		device-chemistry = "lithium-ion-polymer";
+		voltage-min-design-microvolt = <3400000>;
+		voltage-max-design-microvolt = <4350000>;
+		charge-full-design-microamp-hours = <2000000>;
+		constant-charge-voltage-max-microvolt = <4325000>;
+		constant-charge-current-max-microamp = <1400000>;
+		charge-term-current-microamp = <90000>;
+
+		/* 25 C OCV table from stock Q2805-batterydata (out/dt-live) */
+		ocv-capacity-celsius = <25>;
+		ocv-capacity-table-0 =
+			<4318000 100>, <4246000 95>, <4190000 90>,
+			<4136000 85>, <4084000 80>, <4038000 75>,
+			<3982000 70>, <3952000 65>, <3912000 60>,
+			<3866000 55>, <3834000 50>, <3812000 45>,
+			<3795000 40>, <3782000 35>, <3772000 30>,
+			<3763000 25>, <3756000 20>, <3739000 16>,
+			<3732000 13>, <3725000 11>, <3718000 10>,
+			<3686000 9>, <3684000 8>, <3682000 7>,
+			<3676000 6>, <3654000 5>, <3610000 4>,
+			<3549000 3>, <3470000 2>, <3345000 1>,
+			<3000000 0>;
 	};
 
 	gpio-keys {
@@ -182,7 +217,20 @@
 	};
 };
 
+&pm8937_mpps {
+	pwm_out: mpp4-state {
+		pins = "mpp4";
+		function = "digital";
+		power-source = <PM8916_MPP_VPH>;
+		output-low;
+		qcom,dtest = <1>;
+	};
+};
+
 &pm8937_pwm {
+	pinctrl-0 = <&pwm_out>;
+	pinctrl-names = "default";
+
 	status = "okay";
 };
 
@@ -316,11 +364,56 @@
 
 &spmi_bus {
 	pmic@0 {
-		pm8916_usbin: usb-detect@1300 {
-			compatible = "qcom,pm8941-misc";
-			reg = <0x1300>;
-			interrupts = <0x0 0x13 1 IRQ_TYPE_EDGE_BOTH>;
-			interrupt-names = "usb_vbus";
+		pm8916_charger: charger@1000 {
+			compatible = "qcom,pm8916-lbc";
+			reg = <0x1000>, <0x1200>, <0x1300>, <0x1600>;
+			reg-names = "chgr", "bat_if", "usb", "misc";
+
+			interrupts = <0x0 0x10 0 IRQ_TYPE_EDGE_BOTH>,
+				     <0x0 0x10 5 IRQ_TYPE_EDGE_BOTH>,
+				     <0x0 0x10 6 IRQ_TYPE_EDGE_BOTH>,
+				     <0x0 0x10 7 IRQ_TYPE_EDGE_BOTH>,
+				     <0x0 0x12 0 IRQ_TYPE_EDGE_BOTH>,
+				     <0x0 0x12 1 IRQ_TYPE_EDGE_BOTH>,
+				     <0x0 0x13 0 IRQ_TYPE_EDGE_BOTH>,
+				     <0x0 0x13 1 IRQ_TYPE_EDGE_BOTH>,
+				     <0x0 0x13 2 IRQ_TYPE_EDGE_BOTH>,
+				     <0x0 0x13 4 IRQ_TYPE_EDGE_BOTH>;
+			interrupt-names = "vbat_det",
+					  "fast_chg",
+					  "chg_fail",
+					  "chg_done",
+					  "bat_pres",
+					  "temp_ok",
+					  "coarse_det",
+					  "usb_vbus",
+					  "chg_gone",
+					  "overtemp";
+
+			qcom,fast-charge-safe-current = <1400000>;
+			qcom,fast-charge-safe-voltage = <4325000>;
+			monitored-battery = <&battery>;
+			status = "okay";
+		};
+
+		pm8916_bms: battery@4000 {
+			compatible = "qcom,pm8916-bms-vm";
+			reg = <0x4000>;
+			interrupts = <0x0 0x40 0 IRQ_TYPE_EDGE_RISING>,
+				     <0x0 0x40 1 IRQ_TYPE_EDGE_RISING>,
+				     <0x0 0x40 2 IRQ_TYPE_EDGE_RISING>,
+				     <0x0 0x40 3 IRQ_TYPE_EDGE_RISING>,
+				     <0x0 0x40 4 IRQ_TYPE_EDGE_RISING>,
+				     <0x0 0x40 5 IRQ_TYPE_EDGE_RISING>;
+			interrupt-names = "cv_leave",
+					  "cv_enter",
+					  "ocv_good",
+					  "ocv_thr",
+					  "fifo",
+					  "state_chg";
+
+			monitored-battery = <&battery>;
+			power-supplies = <&pm8916_charger>;
 			status = "okay";
 		};
 	};
@@ -328,7 +421,7 @@
 
 &usb {
 	dr_mode = "peripheral";
-	extcon = <&pm8916_usbin>;
+	extcon = <&pm8916_charger>;
 	status = "okay";
 };
 
