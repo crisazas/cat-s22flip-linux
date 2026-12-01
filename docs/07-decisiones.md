@@ -25,6 +25,12 @@ El `prebuilt/dtb.img` del árbol TWRP es la plantilla APQ8016; el hardware del S
 está en los 30 overlays del `dtbo.img`. La fase 0 se hace sobre `out/dt/ovl/`, que
 `scripts/dump-factory-dt.sh` regenera.
 
+## 2026-12-01 — Sin root no se sigue la fase 1
+
+`adb shell` va como `shell` y el aparato no trae `su`: `dmesg`, `/proc/cmdline`, el DT
+vivo y `dd` sobre particiones están denegados. Los dumps y los GPIO del hall exigen
+root; no se inventan. Antes de instalar nada se prueba `fastboot fetch`.
+
 ## 2026-12-01 — Identidad de commit local
 
 `Cris <114834266+crisazas@users.noreply.github.com>`, igual que en `linux-x400`,

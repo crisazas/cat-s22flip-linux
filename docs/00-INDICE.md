@@ -14,6 +14,7 @@ Documentación del port. Orden de lectura para quien llegue nuevo:
 | 08 | [glosario.md](08-glosario.md) | Siglas del port, sin adivinar |
 | 09 | [bitacora.md](09-bitacora.md) | Qué se hizo cada sesión |
 | 10 | [10-fase0-lectura.md](10-fase0-lectura.md) | Fase 0: qué se reutiliza y qué hay que escribir |
+| 11 | [11-fase1-medido.md](11-fase1-medido.md) | Fase 1: lo medido en el teléfono sin root |
 
 Fuera de `docs/`: [`../PLAN.md`](../PLAN.md) (fases y criterios de salida) y
 [`../AGENTS.md`](../AGENTS.md) (cómo trabaja un agente en este repo).

@@ -40,3 +40,18 @@ Pendiente de la siguiente sesión: fase 0 (lectura de fuentes, incluido el
 - Resultado y piezas por escribir: `docs/10-fase0-lectura.md`.
 
 Fase 0 cerrada. Siguiente: fase 1, que necesita el teléfono conectado.
+
+## 2026-12-01 — Sesión 3: fase 1 parcial (sin root)
+
+- Teléfono conectado (`S226000921048135`), bootloader ya **desbloqueado** (`orange`,
+  `flash.locked=0`): no hay que desbloquear ni borrar datos.
+- Medido y en `docs/11-fase1-medido.md`: 58 particiones, táctil **Goodix GT1X**
+  (`semi_touch`, i2c-3 `0x2e`), bisagra `hall_sensor`/`SW_LID`, teclado en matriz,
+  amplificador `aw881xx_smartpa` y `wusb3801`.
+- Corregido de la fase 0: el táctil no es Synaptics y la bisagra sí existe; el
+  `dtbo_idx=27` real no es el overlay 00.
+- Bloqueo: sin root no hay `dmesg`, `/proc/cmdline`, DT vivo ni `dd` sobre
+  particiones (0 bytes). Fase 1 **no cerrada**: faltan dumps y GPIO.
+
+Siguiente: root (Magisk o `su` de depuración) o, en su defecto, `fastboot fetch`
+con el teléfono en bootloader.
