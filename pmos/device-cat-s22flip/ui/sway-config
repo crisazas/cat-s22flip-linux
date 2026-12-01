@@ -1,0 +1,90 @@
+# Cat S22 Flip — Custom Keypad + Touch Sway Shell (480x640, 2.8")
+
+font pango:DejaVu Sans Mono Nerd Font Bold 11
+
+# Single-window mobile stacking (every app fills 480x608 cleanly)
+workspace_layout tabbed
+default_border pixel 2
+default_floating_border pixel 2
+hide_edge_borders smart
+titlebar_padding 4 2
+titlebar_border_thickness 1
+focus_follows_mouse no
+
+# Cat rugged dark + amber palette
+# class                 border    backgr    text      indicator child_border
+client.focused          #ffb300   #161b24   #ffffff   #ffb300   #ffb300
+client.focused_inactive #2a3240   #0d1117   #9aa5b1   #2a3240   #2a3240
+client.unfocused        #1c222d   #0b0e14   #6c7682   #1c222d   #1c222d
+client.urgent           #ef4444   #3b1215   #ffffff   #ef4444   #ef4444
+
+# Solid dark wallpaper
+output DSI-1 bg #0b0e14 solid_color
+
+# Touch & physical keypad setup
+input type:touch {
+    events enabled
+    map_to_output DSI-1
+}
+
+input type:keyboard {
+    repeat_delay 320
+    repeat_rate 22
+}
+
+# Top status bar (Clock, [abc/ABC/123] mode, Torch, Wi-Fi, BT, Vol, Battery)
+bar {
+    id bar-0
+    position top
+    height 30
+    font pango:DejaVu Sans Mono Nerd Font Bold 10
+    workspace_buttons no
+    strip_workspace_numbers yes
+    status_command /usr/local/bin/cat-s22flip-statusbar
+    colors {
+        background #0d1117
+        statusline #f0f4f8
+        separator  #2a3240
+    }
+}
+
+# Keep home launcher always on workspace 1 without titlebar chrome
+for_window [app_id="cat-s22flip-home"] border none
+for_window [app_id="cat-s22flip-settings"] border none
+for_window [app_id="cat-s22flip-camera"] border none
+for_window [app_id="cat-s22flip-dialer"] border none
+for_window [app_id="wvkbd-mobintl"] floating enable, sticky enable, border none
+
+# Physical hardware buttons
+bindsym --locked XF86AudioRaiseVolume exec /usr/local/bin/cat-s22flip-osd vol-up
+bindsym --locked XF86AudioLowerVolume exec /usr/local/bin/cat-s22flip-osd vol-down
+
+# Home button -> jump straight to Home launcher
+bindsym XF86HomePage exec /usr/local/bin/cat-s22flip-osd home
+
+# Back button -> close current app and return to Home (never kills Home)
+bindsym XF86Back exec /usr/local/bin/cat-s22flip-osd back
+
+# App-select button (KEY_APPSELECT = 580 -> XKB 588) & Left softkey (KEY_NUMERIC_A = 524 -> XKB 532) -> Quick Settings
+bindcode 588 exec /usr/local/bin/cat-s22flip-osd settings
+bindcode 532 exec /usr/local/bin/cat-s22flip-osd settings
+
+# Right softkey (KEY_NUMERIC_B = 525 -> XKB 533) -> toggle on-screen touch keyboard
+bindcode 533 exec /usr/local/bin/cat-s22flip-osd osk
+
+# Green call key (KEY_PHONE = 169 -> XKB 177) -> Phone / Dialer
+bindcode 177 exec /usr/local/bin/cat-s22flip-osd dialer
+
+# Side PTT / MicMute button -> instant flashlight torch toggle
+bindsym --locked XF86AudioMicMute exec /usr/local/bin/cat-s22flip-osd torch
+
+# Short-press Power button -> toggle display blank/wake
+bindsym --locked XF86PowerOff exec /usr/local/bin/cat-s22flip-osd power-toggle
+
+# Flip lid open/close handlers (cover clock + DSI panel + touch + keypad light)
+bindswitch --locked lid:on exec /usr/local/bin/cat-s22flip-lid-close
+bindswitch --locked lid:off exec /usr/local/bin/cat-s22flip-lid-open
+
+# Start notification/OSD daemon and Home screen inside Sway (with WAYLAND_DISPLAY + DBUS)
+exec dunst -conf /etc/cat-s22flip/dunstrc
+exec /usr/local/bin/cat-s22flip-home

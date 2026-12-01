@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Cat S22 Flip Shell
+Comment=Keypad and touch mobile shell for Cat S22 Flip
+Exec=/usr/local/bin/cat-s22flip-session
+Terminal=false
+Type=Application

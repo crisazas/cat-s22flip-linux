@@ -1,0 +1,44 @@
+[global]
+    monitor = 0
+    follow = none
+    width = 440
+    height = (0, 120)
+    origin = top-center
+    offset = (0, 38)
+    notification_limit = 2
+    progress_bar = true
+    progress_bar_height = 12
+    progress_bar_frame_width = 1
+    progress_bar_min_width = 360
+    progress_bar_max_width = 400
+    progress_bar_corner_radius = 4
+    padding = 10
+    horizontal_padding = 14
+    frame_width = 2
+    frame_color = "#ffb300"
+    corner_radius = 8
+    font = DejaVu Sans Mono Nerd Font Bold 11
+    format = "<b>%s</b>\n%b"
+    alignment = center
+    vertical_alignment = center
+    show_age_threshold = -1
+    ignore_newline = no
+    stack_duplicates = true
+    hide_duplicate_count = true
+    highlight = "#ffb300"
+
+[urgency_low]
+    background = "#161b24"
+    foreground = "#e2e8f0"
+    timeout = 2
+
+[urgency_normal]
+    background = "#161b24"
+    foreground = "#ffffff"
+    timeout = 2
+
+[urgency_critical]
+    background = "#3b1215"
+    foreground = "#ffffff"
+    frame_color = "#ef4444"
+    timeout = 5

@@ -350,3 +350,45 @@ cameras (`camss`/`cci`), real suspend (`mem`/`s2idle`), and modem (`mpss`
   - Verified live on hardware: `gc5035 2-0037` probed cleanly over CCI I2C0 (`0x5035` ID match), bound into `qcom-camss` (`/dev/media0`, `/dev/v4l-subdev0..14`, `/dev/video0..5`), and `VIDIOC_SUBDEV_G_FMT` returned `2592x1944 mbus_code=0x300f` (`SRGGB10_1X10`).
 
 Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` voice audio routing test, front `GC02M2` camera sensor driver, Hexagon ADSP SSC sensor daemon, NFC (`nq@28`), and upstreaming clean patch series.
+
+## Session 13 — Custom Cat S22 Flip Keypad-First Sway UI & Live GC5035 Camera Capture
+
+- **CAMSS VFE/ISPIF fix & live GC5035 frame capture:**
+  - Added `kernel/patches/06-camss-ispif-vfe-fix.patch` and
+    `kernel/patches/07-camss-vfe-clk-rates.patch` (ported from
+    `msm89x7-mainline/linux`, Yassine Oudjana & Barnabás Czémán) plus
+    `vdda-supply = <&pm8937_l2>` on `camss@1b34000`, fixing a NULL pointer
+    dereference in `vfe_pm_domain_off` (`device_link_del`) during `STREAMON`.
+  - Verified live capture from rear 5 MP `gc5035 2-0037` via `media-ctl` +
+    `v4l2-ctl` (`1296x972` `V4L2_PIX_FMT_SRGGB10P`, stride `1624 B`, 3 frames =
+    `4,735,584 B`, non-zero live pixels `min=14 max=251 avg=52.0`) and
+    `libcamera` `cam -l` (`'gc5035'`).
+  - Wrote static `aarch64` V4L2 MPLANE capture & MIPI RAW10 -> 90° CW rotated
+    RGB24 demosaicer (`pmos/device-cat-s22flip/ui/cat-s22flip-camcap.c`, with
+    grey-world AWB, auto-exposure, and sRGB gamma LUT), verified live at
+    `0.23 s/frame` (`944,784 B` = `486x648` RGB24).
+- **Custom Cat S22 Flip Wayland Shell (`pmos/device-cat-s22flip/ui/`):**
+  - Replaced Sxmo/lisgd/hkdm with a dedicated keypad + touch Sway shell
+    (`cat-s22flip-session` wrapped in `dbus-run-session`, `sway-config`,
+    `cat-s22flip-statusbar.py`, `cat-s22flip-osd.sh`, `dunstrc`, `foot.ini`)
+    with full hardware button mapping (`Vol+/-` real PipeWire volume + `dunst`
+    OSD bar, `Home`, `Back`, `AppSelect`/`Softkey A` -> Settings, `Softkey B`
+    -> touch OSK `wvkbd-mobintl`, `Phone` -> Dialer, `MicMute` -> Flashlight
+    torch, `Power` -> screen toggle, `Lid` -> cover clock).
+  - Installed `py3-gobject3`, `py3-cairo`, `netsurf`, `galculator`, `pcmanfm`,
+    and `libcamera-tools`, and added four native GTK3 mobile apps tailored to
+    `480x640` (2.8") with full D-pad + touch support:
+    - `cat-s22flip-home.py`: 3×3 app grid + hero clock + live torch badge +
+      1–9 direct launch shortcuts.
+    - `cat-s22flip-settings.py`: brightness, volume, Speaker/Earpiece/Headset
+      routing, torch, keypad light, Wi-Fi scan/connect (`nmcli`), Bluetooth,
+      cover clock preview, and Suspend/Reboot/Power Off.
+    - `cat-s22flip-camera.py`: live `GC5035` viewfinder, `OK`/shutter JPEG
+      capture to `~/Pictures/`, flash toggle, and Gallery launcher (`imv-wayland`).
+    - `cat-s22flip-dialer.py`: flip-phone dialpad + live `mmcli -m any` status.
+  - Replaced blocking OpenRC `msm-modem-wwan-port` (`qmicli -p`) with
+    non-blocking `/etc/local.d/50-cat-s22flip-modem.start`, and added
+    `/etc/elogind/logind.conf.d/50-cat-s22flip.conf` + backlight udev rule.
+  - Verified live on hardware: Sway shell, `dunst`, `cat-s22flip-statusbar`,
+    `cat-s22flip-home`, `cat-s22flip-multitap`, `wlan0`, `wwan0`, `ModemManager`,
+    and `cat-s22flip-camcap` all running cleanly together.

@@ -11,15 +11,16 @@ options="!check !archcheck"
 depends="
 	firmware-qcom-adreno-a300
 	firmware-qcom-db410c-wcnss-nv
+	galculator
+	libcamera-tools
 	linux-postmarketos-cat-s22flip
 	mesa-dri-gallium
 	msm-firmware-loader
-	msm-modem
-	msm-modem-uim-selection
-	msm-modem-uim-selection-openrc
-	msm-modem-wwan-port
-	msm-modem-wwan-port-openrc
+	netsurf
+	pcmanfm
 	postmarketos-base
+	py3-cairo
+	py3-gobject3
 	qmi-utils
 	qrtr
 	rmtfs

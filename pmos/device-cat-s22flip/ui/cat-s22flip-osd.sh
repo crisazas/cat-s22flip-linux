@@ -1,0 +1,104 @@
+#!/bin/sh
+# Cat S22 Flip hardware button & OSD action dispatcher.
+
+TORCH="/sys/class/leds/white:torch/brightness"
+KBD_BL="/sys/class/leds/white:kbd_backlight/brightness"
+
+osd() {
+	# $1=tag $2=title $3=percent(optional)
+	if [ -n "${3:-}" ]; then
+		dunstify -t 1400 -h string:x-dunst-stack-tag:"$1" -h int:value:"$3" "$2" >/dev/null 2>&1 || true
+	else
+		dunstify -t 1400 -h string:x-dunst-stack-tag:"$1" "$2" >/dev/null 2>&1 || true
+	fi
+}
+
+get_vol_pct() {
+	wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{printf "%d", $2 * 100 + 0.5}'
+}
+
+focus_or_launch() {
+	# $1=app_id $2=command
+	if swaymsg -t get_tree 2>/dev/null | grep -q "\"app_id\": \"$1\""; then
+		swaymsg "[app_id=\"$1\"] focus" >/dev/null 2>&1
+	else
+		nohup "$2" >/dev/null 2>&1 &
+	fi
+}
+
+case "${1:-}" in
+	vol-up)
+		wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
+		wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ >/dev/null 2>&1 || true
+		pct=$(get_vol_pct)
+		osd vol "Volume ${pct}%" "$pct"
+		;;
+	vol-down)
+		wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- >/dev/null 2>&1 || true
+		pct=$(get_vol_pct)
+		osd vol "Volume ${pct}%" "$pct"
+		;;
+	torch)
+		cur=$(cat "$TORCH" 2>/dev/null || echo 0)
+		if [ "$cur" = "0" ]; then
+			echo 1 > "$TORCH" 2>/dev/null || true
+			osd torch "Flashlight: ON"
+		else
+			echo 0 > "$TORCH" 2>/dev/null || true
+			osd torch "Flashlight: OFF"
+		fi
+		;;
+	home)
+		pkill -x wvkbd-mobintl 2>/dev/null || true
+		focus_or_launch "cat-s22flip-home" "/usr/local/bin/cat-s22flip-home"
+		;;
+	back)
+		# Close on-screen keyboard first if open
+		if pkill -x wvkbd-mobintl 2>/dev/null; then
+			exit 0
+		fi
+		focused=$(swaymsg -t get_tree 2>/dev/null | python3 -c '
+import json, sys
+def find(n):
+    if n.get("focused"):
+        return n.get("app_id") or n.get("window_properties", {}).get("class") or ""
+    for c in n.get("nodes", []) + n.get("floating_nodes", []):
+        r = find(c)
+        if r is not None:
+            return r
+    return None
+try:
+    print(find(json.load(sys.stdin)) or "")
+except Exception:
+    print("")
+')
+		if [ -n "$focused" ] && [ "$focused" != "cat-s22flip-home" ]; then
+			swaymsg kill >/dev/null 2>&1
+		fi
+		;;
+	settings)
+		focus_or_launch "cat-s22flip-settings" "/usr/local/bin/cat-s22flip-settings"
+		;;
+	dialer)
+		focus_or_launch "cat-s22flip-dialer" "/usr/local/bin/cat-s22flip-dialer"
+		;;
+	camera)
+		focus_or_launch "cat-s22flip-camera" "/usr/local/bin/cat-s22flip-camera"
+		;;
+	osk)
+		if ! pkill -x wvkbd-mobintl 2>/dev/null; then
+			nohup wvkbd-mobintl -L 220 --bg 11161f --fg 1e2633 --fg-sp 2a3444 --press ffb300 --text ffffff --text-sp ffb300 >/dev/null 2>&1 &
+		fi
+		;;
+	power-toggle)
+		state=$(wlopm 2>/dev/null | awk '/DSI-1/{print $2}')
+		if [ "$state" = "off" ]; then
+			echo 1 > "$KBD_BL" 2>/dev/null || true
+			wlopm --on DSI-1 >/dev/null 2>&1 || true
+			swaymsg input type:touch events enabled >/dev/null 2>&1 || true
+		else
+			echo 0 > "$KBD_BL" 2>/dev/null || true
+			wlopm --off DSI-1 >/dev/null 2>&1 || true
+		fi
+		;;
+esac

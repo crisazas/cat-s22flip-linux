@@ -465,6 +465,7 @@
 			      "vfe1_ahb",
 			      "vfe1_axi";
 		iommus = <&apps_iommu 0x14>;
+		vdda-supply = <&pm8937_l2>;
 		status = "okay";
 
 		ports {

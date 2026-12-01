@@ -1,0 +1,50 @@
+From 2fe6d2149d476179e32e60cbb85164bc0fe233e3 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Barnab=C3=A1s=20Cz=C3=A9m=C3=A1n?=
+ <barnabas.czeman@mainlining.org>
+Date: Sun, 2 Nov 2025 23:33:07 +0100
+Subject: [PATCH] media: qcom: camss: Adjust VFE clock rates
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Signed-off-by: Barnabás Czémán <barnabas.czeman@mainlining.org>
+---
+ drivers/media/platform/qcom/camss/camss-vfe.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-vfe.c b/drivers/media/platform/qcom/camss/camss-vfe.c
+index 6425261015257a..25d46f71bc8d63 100644
+--- a/drivers/media/platform/qcom/camss/camss-vfe.c
++++ b/drivers/media/platform/qcom/camss/camss-vfe.c
+@@ -969,13 +969,14 @@ static int vfe_set_clock_rates(struct vfe_device *vfe)
+ 
+ 				if (j == VFE_LINE_PIX) {
+ 					tmp = pixel_clock[j];
++					tmp /= 2;
+ 				} else {
+ 					struct vfe_line *l = &vfe->line[j];
+ 
+ 					bpp = camss_format_get_bpp(l->formats,
+ 								   l->nformats,
+ 								   l->fmt[MSM_VFE_PAD_SINK].code);
+-					tmp = pixel_clock[j] * bpp / 64;
++					tmp = pixel_clock[j] * bpp * 3 / 128;
+ 				}
+ 
+ 				if (min_rate < tmp)
+@@ -1050,13 +1051,14 @@ static int vfe_check_clock_rates(struct vfe_device *vfe)
+ 
+ 				if (j == VFE_LINE_PIX) {
+ 					tmp = pixel_clock[j];
++					tmp /= 2;
+ 				} else {
+ 					struct vfe_line *l = &vfe->line[j];
+ 
+ 					bpp = camss_format_get_bpp(l->formats,
+ 								   l->nformats,
+ 								   l->fmt[MSM_VFE_PAD_SINK].code);
+-					tmp = pixel_clock[j] * bpp / 64;
++					tmp = pixel_clock[j] * bpp * 3 / 128;
+ 				}
+ 
+ 				if (min_rate < tmp)

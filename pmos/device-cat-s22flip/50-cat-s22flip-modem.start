@@ -1,0 +1,17 @@
+#!/bin/sh
+# Non-blocking background modem WWAN port opener for Cat S22 Flip.
+# Avoids qmicli -p (qmi-proxy) holding OpenRC stdout open during boot.
+(
+	i=0
+	while [ "$i" -lt 30 ]; do
+		if qmicli -d qrtr://0 --dms-get-ids >/dev/null 2>&1; then
+			qmicli -d qrtr://0 --dpm-open-port=hw-data-ep-type=bam-dmux,hw-data-ep-iface-number=1,hw-data-rx-id=1,hw-data-tx-id=1 >/dev/null 2>&1 || true
+			sleep 1
+			rc-service polkit start >/dev/null 2>&1 || true
+			rc-service modemmanager restart >/dev/null 2>&1 || true
+			exit 0
+		fi
+		sleep 1
+		i=$((i + 1))
+	done
+) >/dev/null 2>&1 &
