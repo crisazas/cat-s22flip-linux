@@ -70,9 +70,11 @@ backlight control.
 **Exit criterion:** stable image on the main display. If two sessions fail to
 produce a stable display, freeze the port ([risks](docs/05-risks.md)).
 
-**In progress (2026-12-01):** `simpledrm` (`fb0`, `480×640`, `r8g8b8` at
-`0x90001000`) is stable and running `sway` + `sxmo`. Native `st7701s_vga` DSI
-panel driver, backlight control, and Adreno 306/308 GPU remain pending.
+**Closed 2026-12-01:** Native `drm/msm` MDP5 v1.15 + 2-lane MIPI DSI driver
+`kernel/drivers/panel-cat-s22flip-st7701s.c` (`480×640 @ 60 Hz`, `card0-DSI-1`
+connected), PM8916 MPP4 PWM backlight (`/sys/class/backlight/backlight`), and
+Adreno 306.32 / 308 GPU (`/dev/dri/renderD128` + `a300_pfp.fw`/`a300_pm4.fw` +
+Mesa Freedreno GLES2 running `sway` without `pixman` fallback) verified live.
 
 ## Phase 5 — Rootfs & Input
 
@@ -81,18 +83,25 @@ over USB, physical matrix keypad, hinge switch (`SW_LID`), and touchscreen.
 
 **Exit criterion:** session usable directly on the phone.
 
-**In progress (2026-12-01):** postmarketOS (`edge`, `sxmo-de-sway`, `aarch64`)
+**Closed 2026-12-01:** postmarketOS (`edge`, `sxmo-de-sway`, `aarch64`)
 installed on `userdata` (`mmcblk0p56`) booting autonomously from `lk2nd` via
-`/extlinux/extlinux.conf`. Working live: `sway` + `sxmo`, USB networking + SSH
-(`cat@172.16.42.1`), **Wi-Fi (`wlan0` via `wcn36xx`)**, **Bluetooth (`hci0` via
-`btqcomsmd` / BlueZ)**, full `5×5` physical matrix keypad (`event0`), Power/Vol
-buttons (`event1`..`event3`), and hinge `SW_LID` (GPIO44). Pending: touchscreen
-driver (`chipsemi,chsc_cap_touch` on I2C3 `0x2e`).
+`/extlinux/extlinux.conf`. Working live: hardware-accelerated `sway` + `sxmo`,
+USB networking + SSH (`cat@172.16.42.1`), **Wi-Fi (`wlan0` via `wcn36xx`)**,
+**Bluetooth (`hci0` via `btqcomsmd` / BlueZ)**, **battery & charger
+(`pm8916-bms-vm` + `pm8916-lbc-chgr`)**, full `5×5` physical matrix keypad
+(`event0`), Power/Vol buttons (`event1`..`event3`), hinge `SW_LID` (GPIO44),
+and **Chipsemi CHSC5448 touchscreen (`chipsemi-chsc5x`, `/dev/input/event4`)**.
 
 ## Phase 6 — Remaining Hardware
 
-Wi-Fi/Bluetooth (WCNSS), audio (`aw88xxx_smartpa` + `fsa4480`), battery/charger,
-cameras, sensors, suspend, and finally modem (highest risk of failure).
+Audio (`aw88xxx_smartpa` + `fsa4480` + WCD/PM8916 codec), external 1.44" OLED
+display, cameras, sensors, USB-C role (`wusb3801`), NFC (`nq@28`), suspend,
+and finally modem (highest risk of failure).
+
+**In progress (2026-12-01):** Wi-Fi, Bluetooth, battery fuel gauge, LBC
+charger, PWM backlight, native DSI display, Adreno 308 GPU, and touchscreen
+are all verified live on hardware. Audio, external display, sensors, cameras,
+suspend, and modem remain pending.
 
 **Exit criterion:** measured working/broken hardware matrix.
 

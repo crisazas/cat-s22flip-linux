@@ -110,3 +110,58 @@ Pending for next block: touchscreen driver (`chipsemi,chsc_cap_touch` on I2C3
 `0x2e`, `pid_vid 0x06007306`), native DSI panel (`st7701s_vga` via
 `panel-sitronix-st7701.c` / generated DSI driver) + backlight + Adreno 306 GPU,
 battery/charger (`pm8916_bms_vm` + `pm8916_lbc`), and audio.
+
+## 2026-12-01 — Session 7: Battery/Charger, Chipsemi CHSC5448 Touchscreen, Native ST7701S DSI Panel & Adreno 308 GPU
+
+Completed all three hardware bringup blocks live on the Cat S22 Flip (closing
+Phases 4 and 5):
+
+- **Block 2 — PM8916 Battery, LBC Charger & MPP4 PWM Backlight (commit `b58eb89`):**
+  - Enabled `CONFIG_CHARGER_PM8916_LBC=y` and `CONFIG_BATTERY_PM8916_BMS_VM=y`.
+  - Added `simple-battery` node with the exact 31-point 25 °C OCV table from
+    stock `qcom,Q2805-batterydata`, `pm8916_charger` (`qcom,pm8916-lbc`, also
+    providing USB VBUS `extcon`), `pm8916_bms` (`qcom,pm8916-bms-vm`), and
+    `pwm-backlight` on PM8916 MPP4 (`&pm8937_pwm 0 100000`, `qcom,dtest = <1>`).
+  - Verified live on kernel `#5`: `pm8916-bms-vm` (`Battery`, `Charging`,
+    `56%` → `61%`, `3.843 V`), `pm8916-lbc-chgr` (`USB`, `online=1`), and
+    `/sys/class/backlight/backlight` (`200/255`).
+- **Block 1 — Chipsemi CHSC5448 I2C Touchscreen (commit `343b2e3`):**
+  - Disassembled `out/stock-vmlinux.bin` (`semi_touch_read_bytes`,
+    `i2c_read_bytes`, `semi_touch_start_up_check`, `semi_touch_reset`,
+    `semi_touch_irq_init`, and touch report parser at `0x8f8b68`): confirmed
+    32-bit big-endian register address sent as two separate 1-msg I2C transfers
+    (STOP between write and read), startup signature `"CHSC"` (`0x43534843` LE)
+    at `0x20000014 + 4` (requiring post-reset polling), chip info at
+    `0x20000080`, and 28-byte touch reports at `0x2000002c` (5× 5-byte slots,
+    falling-edge IRQ on GPIO65).
+  - Implemented `kernel/drivers/chipsemi-chsc5x.c` (`CONFIG_TOUCHSCREEN_CHIPSEMI_CHSC5X=m`)
+    and wired it in `scripts/build-kernel.sh` and `kernel/qm215-cat-s22flip.dts`.
+  - Verified live on hardware:
+    `chipsemi-chsc5x 0-002e: CHSC5448: boot=0x8020 cfg=0x06 vid_pid=0x06007306 (vid=6 pid=115)`,
+    registered as `/dev/input/event4`.
+- **Block 3 — Native Sitronix ST7701S 2-Lane MIPI DSI Panel & Adreno 308 GPU:**
+  - Extracted exact 45-command LP init sequence, 2-command HS off sequence,
+    2-lane configuration (`lane-0-state`, `lane-1-state`), `480×640 @ 60 Hz`
+    (`33264 kHz`, `43×58 mm`), reset sequence (`1/120ms, 0/120ms, 1/120ms`),
+    and regulator mapping (`pm8937_l6` 1.8 V, `pm8937_l17` 2.85 V) from
+    `out/dt-live/soc/qcom,mdss_mdp@1a00000/qcom,mdss_dsi_st7701s_vga_video` and
+    `out/dt-live/soc/qcom,mdss_dsi@0`.
+  - Implemented `kernel/drivers/panel-cat-s22flip-st7701s.c`
+    (`CONFIG_DRM_PANEL_CAT_S22FLIP_ST7701S=m`), removed `simple-framebuffer`
+    from `chosen`, and enabled `&mdss`, `&mdss_dsi0`, `&mdss_dsi0_phy`, and
+    `&gpu` (`qcom,adreno-306.32`, `chipid 0x3000620`).
+  - Verified live on kernel `#7`:
+    - `drm/msm 1.13.0` (MDP5 v1.15) bound `1a94000.dsi` + `1c00000.gpu`,
+      `card0-DSI-1` `connected` (`480x640`), `fb0: msmdrmfb`, backlight linked
+      (`200/255`, `bl_power=0`).
+    - Adreno 308 loaded `qcom/a300_pm4.fw` and `qcom/a300_pfp.fw`, exposing
+      `/dev/dri/renderD128`.
+    - Removed `/etc/profile.d/50-cat-s22flip-simpledrm.sh` (`WLR_RENDERER=pixman`)
+      on device and restarted `tinydm`; `sway` + `sxmo` started cleanly on
+      Mesa Freedreno (`msm_dri.so`) hardware acceleration with zero GPU errors.
+  - Updated `pmos/device-cat-s22flip` (removed pixman workaround, added
+    `mesa-dri-gallium` and `deviceinfo_modules_initfs`) and synced `pmaports`.
+
+Pending for Phase 6: audio (`aw88xxx_smartpa` + `fsa4480` + PM8916 codec),
+external 1.44" display, sensors, cameras, USB-C (`wusb3801`), NFC (`nq@28`),
+suspend, and modem.
