@@ -65,6 +65,25 @@ config DRM_PANEL_CAT_S22FLIP_ST7701S\
 	fi
 fi
 
+kbd_src="$root/kernel/drivers/cat-s22flip-keypad.c"
+kbd_dir="$kd/drivers/input/keyboard"
+if [ -f "$kbd_src" ]; then
+	cp "$kbd_src" "$kbd_dir/cat-s22flip-keypad.c"
+	if ! grep -q 'CONFIG_KEYBOARD_CAT_S22FLIP' "$kbd_dir/Makefile"; then
+		printf 'obj-$(CONFIG_KEYBOARD_CAT_S22FLIP)\t+= cat-s22flip-keypad.o\n' >> "$kbd_dir/Makefile"
+	fi
+	if ! grep -q 'KEYBOARD_CAT_S22FLIP' "$kbd_dir/Kconfig"; then
+		sed -i '/^endif$/i \
+config KEYBOARD_CAT_S22FLIP\
+\ttristate "Cat S22 Flip debounced GPIO matrix keypad"\
+\tdepends on OF && GPIOLIB\
+\tselect INPUT_MATRIXKMAP\
+\thelp\
+\t  Debounced GPIO matrix keypad driver for the Cat S22 Flip.\
+' "$kbd_dir/Kconfig"
+	fi
+fi
+
 for p in "$root"/kernel/patches/*.patch; do
 	[ -f "$p" ] || continue
 	if ! patch -d "$kd" -p1 -R --dry-run --silent < "$p" >/dev/null 2>&1; then

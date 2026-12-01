@@ -215,6 +215,51 @@ Phases 4 and 5):
     via `msm-firmware-loader` in 308 ms) and APR registered `q6core` (`4:3`),
     `q6afe` (`4:4`), `q6asm` (`4:7`), and `q6adm` (`4:8`).
 
-Pending for Phase 6: ALSA soundcard (`pm8916_codec` + `lpass_codec` +
-`aw881xx@34` speaker amp), physical keypad matrix verification, external 1.44"
-SPI display (`st7789v2`), sensors, cameras, NFC (`nq@28`), suspend, and modem.
+## Session 9 — Phase 6 Block 2: Debounced S22 Keypad Driver & QDSP6 ALSA Audio
+
+- **Debounced 5×5 matrix keypad driver (`kernel/drivers/cat-s22flip-keypad.c`):**
+  - Ported the Cat S22 Flip `matrix_keypad` rework from
+    [source: https://github.com/axelwar716/cat-shit22-kernel (`stock-stable-5`,
+    `Copyright (C) 2026 cat-s22`, GPL-2.0)] to mainline Linux 7.0 (`gpiod`,
+    `hrtimer_setup`, `sched_set_fifo`, `DEFINE_SIMPLE_DEV_PM_OPS`).
+  - Features: `SCHED_FIFO` scan kthread + `hrtimer` (1 ms settle / 5 ms hold),
+    accumulated-contact press confirmation (`6 ms`) and release hysteresis
+    (`30 ms`), vendor column follow-low check (`high & ~still_high`) with
+    all-columns anti-ghost discard, and direct TLMM `GPIO_CFG`/`GPIO_IN_OUT`
+    row bias control + 1 µs active row discharge (restoring pull-down in
+    suspend).
+  - Measured live on hardware: with `row_pull=0` (floating) idle `irq_no_key`
+    drifted at ~8.5 IRQs/s; switching default to `row_pull=2` (TLMM keeper)
+    dropped idle interrupts to **0 across all 5 rows** (`irq_no_key = 0`) while
+    avoiding the stock pull-down divider penalty on worn domes.
+  - Tunables exposed in `/sys/module/cat_s22flip_keypad/parameters/`.
+- **QDSP6 ALSA audio (`pm8916_codec` + `lpass_codec` + `sound@c051000`):**
+  - Enabled `lpass_codec` (`0x0c0f0000`, `qcom,msm8916-wcd-digital-codec`),
+    `pm8916_codec` (`pmic@1` `0xf000`, `qcom,pm8916-wcd-analog-codec`,
+    `PMIC REV: 1 CODEC Version: 1`), `cdc_pdm_default`/`cdc_pdm_sleep`
+    (`gpio69..74`), and `sound@c051000` (`qcom,msm8916-qdsp6-sndcard`).
+  - Measured that QM215 ADSP returns `error = 0x3` (`ADSP_EUNSUPPORTED`) on
+    `0x100f4` (`LPASS_HW_DCODEC_VOTE`), so `lpass_codec` uses `ahbix-clk = <&xo_board>`
+    and `mclk = <&q6afecc LPASS_CLK_ID_INTERNAL_DIGITAL_CODEC_CORE>` assigned to
+    `9.6 MHz`.
+  - Diagnosed `-EIO` playback timeout (`wait_for_avail` 1.1 s): mainline `q6afe`
+    used the legacy v1 MI2S clock API whereas QM215 ADSP requires v2
+    (`AFE_PARAM_ID_CLOCK_SET`). Integrated the 3 upstream-style patches from
+    Otto Pflüger [source: https://github.com/msm89x7-mainline/linux]:
+    - `kernel/patches/01-q6core-adsp-version.patch`
+    - `kernel/patches/02-q6afe-clock-api-version.patch`
+    - `kernel/patches/03-apq8016-sbc-quinary-mi2s.patch`
+  - Verified live on hardware:
+    - `card 0: cats22flip [cat-s22flip]`: `MultiMedia1` (RX), `MultiMedia2` (TX),
+      `MultiMedia3` (RX), plus `cat-s22flip Headset Jack` (`input6`).
+    - Playback: `speaker-test -D hw:0,0 -c 2 -r 48000 -t sine -f 660 -l 1`
+      routed via `PRI_MI2S_RX` -> `RX1` -> `EAR_S` completed cleanly (`rc=0`,
+      zero dmesg errors).
+    - Capture: `arecord -D hw:0,1 -f S16_LE -r 48000 -c 1 -d 1 /tmp/mic2.wav`
+      routed via `TERT_MI2S_TX` -> `DEC1` -> `ADC1` captured `48000` live PCM
+      frames (`96044` bytes, `min=-343 max=299 rms=52.8`).
+
+Pending for Phase 6: Awinic `aw88194` (`aw881xx@34` on `i2c-1` + `QUINARY_MI2S_RX`)
+loudspeaker amp + ALSA UCM2 profile for PipeWire/Sxmo, external 1.44" 128×128
+SPI display (`st7789v2`), flashlight GPIO33/34, sensors, cameras, NFC (`nq@28`),
+suspend, and modem.
