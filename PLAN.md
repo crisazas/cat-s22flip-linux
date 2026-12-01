@@ -8,9 +8,11 @@ cerrada. El contexto está en [`docs/00-INDICE.md`](docs/00-INDICE.md).
 
 ## Fase 0 — Lectura, sin teléfono
 
-Leer el `qm215-mtp.dts` de lk2nd, el intento del SM-T380, `msm8917.dtsi` y el
-`devices.md` de lk2nd. Salida: lista de lo que se reutiliza y de lo que hay que
-escribir desde cero, y `sources.lock` con los commits anclados.
+Leer el `qm215-mtp.dts` de lk2nd, el intento del SM-T380, `msm8917.dtsi`, el
+`devices.md` de lk2nd y el árbol TWRP `twrpdtgen/android_device_cat_S22FLIP`
+(sobre todo su `prebuilt/dtb.img`, para sacar GPIO y periféricos). Salida: lista de
+lo que se reutiliza y de lo que hay que escribir desde cero, y `sources.lock` con
+los commits anclados.
 
 **Criterio de salida:** `sources.lock` con commits y `sha256`, y la lista de piezas
 por escribir, sin ningún "ya veremos".

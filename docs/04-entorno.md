@@ -14,6 +14,8 @@ Objetivo: que cualquiera reconstruya el mismo resultado en una máquina limpia.
 - Kernel: `msm8916-mainline/linux`, rama `master`, commit anotado en
   `sources.lock` (por crear). Nada de "última versión".
 - `lk2nd`: `msm8916-mainline/lk2nd`, commit anclado igual.
+- DT de fábrica: `twrpdtgen/android_device_cat_S22FLIP` (`prebuilt/dtb.img`), commit
+  anclado; solo lectura de referencia.
 - Rootfs: la que decida la fase 5 (pmOS o Debian arm64 mínima).
 
 ## Reglas

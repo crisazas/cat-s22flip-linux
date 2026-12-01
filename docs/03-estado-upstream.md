@@ -30,14 +30,30 @@ parece, pero no poco.
 - `lk2nd` usa el objetivo `msm8952` (rama LA.UM) para MSM8917. [fuente:
   `Documentation/targets.md`, 2026-12-01]
 
-## postmarketOS
+## Árbol de dispositivo Android (TWRP)
+
+`twrpdtgen/android_device_cat_S22FLIP` es un árbol generado por twrpdtgen (2024) a
+partir del propio aparato. Aporta, sin tocar el teléfono:
+
+- `recovery.fstab` con los puntos de montaje y las particiones reales.
+- `BoardConfig.mk` con plataforma, tamaños de `boot`/`recovery`/`super`, offsets y
+  el cmdline de fábrica.
+- `prebuilt/kernel` (9,4 MB), `prebuilt/dtb.img` (6,3 MB) y `prebuilt/dtbo.img`
+  (2,1 MB): el DT de fábrica completo, del que se sacan GPIO y configuración.
+- `init.recovery.qcom.rc` con el brillo (`panel0-backlight`) y el manejo de USB.
+
+[fuente: árbol citado, 2026-12-01]. Los binarios son de fábrica, no libres: sirven
+de referencia, no se reutilizan en el kernel de Linux.
+
+## postmarketOS y Nura
 
 - Existe página de dispositivo y paquete de kernel
   `linux-postmarketos-qcom-msm8917` ("Mainline kernel fork for Qualcomm
   QM215/MSM8917 devices"), versión 6.4_rc4_git20230719 en v25.06. [fuente:
   pkgs.postmarketos.org y Repology, 2026-12-01]
-- La página marca mainline como **no** para el aparato y el paquete figura sin
-  mantenedor: el port está a medias y estancado. [fuente: wiki pmOS, 2026-12-01]
+- La wiki de Nura marca el aparato como **"not booting"** y mainline como **no**; el
+  paquete figura sin mantenedor: el port está a medias y estancado. [fuente:
+  wikis de Nura y pmOS, 2026-12-01]
 - Existe un intento externo de port a un MSM8917 (SM-T380) que documenta los
   problemas de TrustZone y de reparto de memoria del SoC; sirve de lectura previa.
   [fuente: `sapphicdisaster/t380-linux`, 2026-12-01]

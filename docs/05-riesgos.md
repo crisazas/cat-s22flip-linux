@@ -12,6 +12,7 @@
 | Sin UART accesible | Depurar a ciegas | Marcador de píxeles en framebuffer y `pstore`/`ramoops` |
 | Modem no arranca | Sin llamadas ni datos | Aceptar de entrada que el módem puede quedar roto |
 | Sin mantenedor upstream | El port se pudre | Commits pequeños, enviables a la lista de Linux |
+| Tocar particiones lógicas de `super` | Sin arranque ni `fastbootd` | No borrar `recovery`; escribir `super` solo desde `fastbootd` |
 
 ## Vuelta a Android
 
