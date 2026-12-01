@@ -1,76 +1,103 @@
 # Plan
 
-Estado: **plan y documentación. El teléfono no se ha tocado.**
+Status: **Mainline Linux 7.0.0 (`arm64`) + postmarketOS (`sxmo-de-sway`) booting autonomously via `lk2nd` + `extlinux.conf`.**
 
-Cada fase es una sesión, tiene un criterio de salida y termina con el teléfono
-arrancando Android o con la vuelta aplicada. Ninguna fase empieza sin la anterior
-cerrada. El contexto está en [`docs/00-INDICE.md`](docs/00-INDICE.md).
+Each phase has a clear exit criterion. Full context lives in
+[`docs/00-INDEX.md`](docs/00-INDEX.md).
 
-## Fase 0 — Lectura, sin teléfono
+## Phase 0 — Source Reading (No Phone)
 
-Leer el `qm215-mtp.dts` de lk2nd, el intento del SM-T380, `msm8917.dtsi`, el
-`devices.md` de lk2nd y el árbol TWRP `twrpdtgen/android_device_cat_S22FLIP`
-(sobre todo su `prebuilt/dtb.img`, para sacar GPIO y periféricos). Salida: lista de
-lo que se reutiliza y de lo que hay que escribir desde cero, y `sources.lock` con
-los commits anclados.
+Inspect `lk2nd`'s `qm215-mtp.dts`, the SM-T380 bringup notes, `msm8917.dtsi`,
+`lk2nd`'s `devices.md`, and the TWRP tree `twrpdtgen/android_device_cat_S22FLIP`
+(especially `prebuilt/dtb.img` and `prebuilt/dtbo.img`). Output: list of reusable
+components vs. components to write from scratch, and `sources.lock` pinning
+commits and hashes.
 
-**Criterio de salida:** `sources.lock` con commits y `sha256`, y la lista de piezas
-por escribir, sin ningún "ya veremos".
+**Exit criterion:** `sources.lock` with pinned commits and `sha256`, plus a
+concrete list of missing pieces.
 
-**Cerrada el 2026-12-01**: `sources.lock`, `scripts/verify-sources.sh`,
-`scripts/dump-factory-dt.sh` y [`docs/10-fase0-lectura.md`](docs/10-fase0-lectura.md).
+**Closed 2026-12-01:** `sources.lock`, `scripts/verify-sources.sh`,
+`scripts/dump-factory-dt.sh`, and [`docs/10-phase0-reading.md`](docs/10-phase0-reading.md).
 
-## Fase 1 — Reconocimiento (solo lectura)
+## Phase 1 — On-Device Reconnaissance (Read-Only)
 
-Desbloquear el bootloader si hace falta y volver a bloquear no es posible: se decide
-aquí. Con el teléfono conectado: identidad (`getprop`), particiones
-(`/dev/block/by-name`), DT de fábrica, GPIO y chips por `dmesg` e `i2c`. Dump
-verificado de `boot`, `dtbo`, `vbmeta` y `persist` con `sha256` versionado.
+Verify bootloader unlock state, capture device identity (`getprop`), GPT and
+partition list, stock DT, GPIOs, and I2C chips via `dmesg` and live sysfs. Take
+verified dumps of `boot`, `dtbo`, `vbmeta`, `persist`, and modem partitions with
+versioned `sha256` checksums.
 
-**Criterio de salida:** `dumps/SHA256SUMS` commiteado y la ficha de
-[`docs/01-dispositivo.md`](docs/01-dispositivo.md) completada con datos medidos.
+**Exit criterion:** `dumps/SHA256SUMS` verified and hardware measurements recorded
+in [`docs/11-phase1-measured.md`](docs/11-phase1-measured.md).
 
-## Fase 2 — Ensayo de vuelta
+**Closed 2026-12-01:** 10 verified dumps in `dumps/` (`sha256sum -c` OK), live
+DT, `dmesg`, GPT, and corrected panel/touch/keypad/hinge hardware map in
+[`docs/11-phase1-measured.md`](docs/11-phase1-measured.md).
 
-Escribir el `boot.img` de fábrica sobre sí mismo y comprobar que arranca; luego
-`lk2nd` en `boot` por `fastboot` y arrancar Android desde su menú.
+## Phase 2 — Secondary Bootloader (`lk2nd`) & Recovery Check
 
-**Criterio de salida:** ida y vuelta hechas dos veces sin brick.
+Verify stock `boot.img` write/boot round-trip, then boot `lk2nd` from `boot` so
+we gain `fastboot boot` (RAM boot), `ramoops`, and `extlinux.conf` support.
 
-## Fase 3 — DT del aparato
+**Exit criterion:** reliable `lk2nd` boot with recovery path verified.
 
-Escribir `qm215-cat-s22flip.dts` partiendo de `msm8917-xiaomi-riva.dts` y de los
-datos de la fase 1: panel BOE `jd9161z`, táctil, teclas y bisagra, batería, sensores,
-Wi-Fi. Primero solo lo necesario para arrancar a consola.
+**Closed 2026-12-01:** `lk2nd` boots cleanly when packaged as Android Boot Image
+Header v2 with stock `DTB[12]` (`scripts/mk-lk2nd-v2.sh`), reporting
+`ARM64: available`, continuous splash at `0x90001000`, `fastboot boot`, and
+`ramoops`. User opted out of Android dual-boot (see
+[`docs/07-decisions.md`](docs/07-decisions.md) and
+[`docs/12-phase2-lk2nd.md`](docs/12-phase2-lk2nd.md)).
 
-**Criterio de salida:** el DT compila (`make dtbs`) y arranca en `lk2nd` con consola
-por USB, sin driver de display todavía.
+## Phase 3 — Board Device Tree & Mainline Boot
 
-## Fase 4 — Pantalla
+Write `kernel/qm215-cat-s22flip.dts` and `kernel/cat-s22flip.config` from Phase 1
+measurements and boot mainline Linux `arm64` via `lk2nd` to a live USB console.
 
-`simple-framebuffer` con el framebuffer que deje `lk2nd`; después driver de panel DSI
-generado con `linux-mdss-dsi-panel-driver-generator`.
+**Exit criterion:** DT compiles (`make dtbs` / `dtc`) and boots via `lk2nd` with
+interactive USB console.
 
-**Criterio de salida:** imagen estable en la pantalla principal. Si tras dos sesiones
-no hay imagen, se congela el port ([criterio de abandono](docs/05-riesgos.md)).
+**Closed 2026-12-01:** Linux 7.0.0 mainline `arm64` boots via `lk2nd`
+(`scripts/build-kernel.sh`, `scripts/mk-initramfs-debug.sh`,
+`scripts/mk-lk2nd-boot.sh`) with bidirectional USB serial (`/dev/ttyACM0`) and
+`simpledrm` framebuffer console on screen
+([`docs/13-phase3-mainline-boot.md`](docs/13-phase3-mainline-boot.md)).
 
-## Fase 5 — Rootfs y entrada
+## Phase 4 — Display
 
-Rootfs arm64 mínima en microSD (no toca `userdata`), consola, después táctil y teclado
-físico (driver propio) y bisagra.
+Bring up `simple-framebuffer` (`simpledrm`) from `lk2nd`'s continuous splash;
+then write/generate the native MIPI DSI panel driver (`st7701s_vga`) and
+backlight control.
 
-**Criterio de salida:** sesión usable a mano en el teléfono.
+**Exit criterion:** stable image on the main display. If two sessions fail to
+produce a stable display, freeze the port ([risks](docs/05-risks.md)).
 
-## Fase 6 — Resto de hardware
+**In progress (2026-12-01):** `simpledrm` (`fb0`, `480×640`, `r8g8b8` at
+`0x90001000`) is stable and running `sway` + `sxmo`. Native `st7701s_vga` DSI
+panel driver, backlight control, and Adreno 306/308 GPU remain pending.
 
-Audio, cámaras, sensores, suspend y, si se puede, módem. En ese orden; el módem al
-final porque es el que más puede fallar.
+## Phase 5 — Rootfs & Input
 
-**Criterio de salida:** lista de lo que funciona y lo que no, medida, no supuesta.
+Install a real `arm64` rootfs (postmarketOS `sxmo-de-sway` on `userdata`), SSH
+over USB, physical matrix keypad, hinge switch (`SW_LID`), and touchscreen.
 
-## Fase 7 — Upstream
+**Exit criterion:** session usable directly on the phone.
 
-Partir los cambios en commits enviables y mandarlos a la lista de Linux y a `lk2nd`
-(quitar el FIXME).
+**In progress (2026-12-01):** postmarketOS (`edge`, `sxmo-de-sway`, `aarch64`)
+installed on `userdata` (`mmcblk0p56`) booting autonomously from `lk2nd` via
+`/extlinux/extlinux.conf`. Working live: `sway` + `sxmo`, USB networking + SSH
+(`cat@172.16.42.1`), full `5×5` physical matrix keypad (`event0`), Power/Vol
+buttons (`event1`..`event3`), and hinge `SW_LID` (GPIO44). Pending: touchscreen
+driver (`chipsemi,chsc_cap_touch` on I2C3 `0x2e`) and Wi-Fi (`wcn36xx`).
 
-**Criterio de salida:** parches enviados y enlazados en la bitácora.
+## Phase 6 — Remaining Hardware
+
+Wi-Fi/Bluetooth (WCNSS), audio (`aw88xxx_smartpa` + `fsa4480`), battery/charger,
+cameras, sensors, suspend, and finally modem (highest risk of failure).
+
+**Exit criterion:** measured working/broken hardware matrix.
+
+## Phase 7 — Upstream
+
+Split changes into clean patch series and submit to Linux mainline, `lk2nd`
+(remove the FIXME), and postmarketOS `pmaports`.
+
+**Exit criterion:** patches/MRs submitted and linked in the logbook.

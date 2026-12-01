@@ -1,4 +1,4 @@
-# Artefactos regenerables y voluminosos
+# Regenerable and large build artifacts
 out/
 dumps/
 *.img
@@ -7,10 +7,11 @@ dumps/
 *.dtbo
 *.o
 
-# Toolchains y raíces descargadas
+# Downloaded toolchains and rootfs images
 /toolchain/
 /rootfs/
 
-# Basura de compilación
+# Build and editor clutter
 __pycache__/
 *.pyc
+*.log

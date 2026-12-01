@@ -1,7 +1,7 @@
-# Fuentes ancladas del port. Una linea por fuente:
-#   repo <nombre> <commit> [<ruta> <sha256> ...]
-# `scripts/verify-sources.sh` comprueba commit y sha256 contra out/src/<nombre>.
-# Los repos se clonan en out/src/ (ignorado por git) y se quedan en ese commit.
+# Pinned upstream sources for the port. One line per source:
+#   repo <name> <commit> [<path> <sha256> ...]
+# `scripts/verify-sources.sh` checks commit and sha256 against out/src/<name>.
+# Repositories are cloned into out/src/ (ignored by git) at these exact commits.
 
 repo lk2nd 09fb57ef012501522968e8c90d9fd5903301a4bb
 repo linux ea3a5c52f8f62f6464b6cdc06b700f0704f1c04a

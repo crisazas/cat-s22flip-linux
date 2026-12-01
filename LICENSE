@@ -1,7 +1,7 @@
-Documentación de este repositorio: Creative Commons BY-SA 4.0.
+Documentation in this repository: Creative Commons BY-SA 4.0.
 
-Los scripts que se añadan al repositorio: GPL-2.0-only, la misma licencia que el
-kernel al que sirven.
+Scripts and kernel files in this repository: GPL-2.0-only, matching the Linux
+kernel they target. postmarketOS packaging files under pmos/: MIT where noted.
 
-Texto de CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/legalcode
-Texto de GPL-2.0-only: https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
+CC BY-SA 4.0 text: https://creativecommons.org/licenses/by-sa/4.0/legalcode
+GPL-2.0-only text: https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt

@@ -1,3 +1,3 @@
-# Los scripts se ejecutan tal cual en Linux: nada de CRLF.
+# Scripts and DTS files must always use LF line endings.
 *.sh text eol=lf
 *.dts text eol=lf
