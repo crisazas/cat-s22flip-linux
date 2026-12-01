@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Flashlight
+Comment=Toggle Rear Camera LED Torch
+Exec=/usr/local/bin/cat-s22flip-osd torch
+Icon=cat-s22flip-torch
+Terminal=false
+Type=Application
+Categories=Utility;

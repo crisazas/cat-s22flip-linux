@@ -392,3 +392,56 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
   - Verified live on hardware: Sway shell, `dunst`, `cat-s22flip-statusbar`,
     `cat-s22flip-home`, `cat-s22flip-multitap`, `wlan0`, `wwan0`, `ModemManager`,
     and `cat-s22flip-camcap` all running cleanly together.
+
+## Session 14 — Dual Camera Bring-Up (GC5035 ISP Fix + Front GC02M2) & Catacomb Mobile Shell
+
+- **Rear 5 MP `GC5035` color/orientation & reliability fixes:**
+  - Fixed `pm8937_l16` AVDD voltage to exact stock `2.80 V` (`2800000 uV`, matching
+    `out/dt-live/soc/qcom,cci@1b0c000/qcom,camera@1` `0x2ab980`) and increased
+    power-on settle delays in `kernel/drivers/gc5035.c` (`gc5035_runtime_resume`),
+    eliminating intermittent `-ENXIO` I2C NACKs on cold stream start.
+  - Verified `GC5035` native Bayer phase (`RGGB`) directly from hardware color
+    bars (`v4l2-ctl -c test_pattern=1`, `1296x972` `SRGGB10P`). Root-caused the
+    color cast in `cat-s22flip-camcap.c`: AWB gains were multiplied *before*
+    subtracting the sensor black-level pedestal (`16` in top 8 bits, `0x40` in
+    10-bit). Fixed `cat-s22flip-camcap.c` to subtract black level first, apply
+    grey-world AWB on non-saturated pixels, run a 3×3 fixed-point sRGB CCM, and
+    apply a true sRGB transfer LUT with linear toe.
+  - Fixed 180° inverted preview orientation by switching `GC5035` rotation from
+    90° CW to 90° CCW (`MountAngle=90`).
+- **Front 2 MP `GC02M2` camera bring-up (`kernel/drivers/gc02m2.c`):**
+  - Ported the GPL-2.0 GalaxyCore `GC02M2` driver (Copyright 2020 Rockchip
+    Electronics Co., Ltd., `cringeops/gc02m2`) to Linux 7.0 V4L2 subdev API
+    (`v4l2_subdev_state_get_format`, `init_state`, `get_frame_interval`,
+    `module_i2c_driver`), moving register-array programming into
+    `__gc02m2_start_stream()` so `qcom_camss` works without legacy `s_power()`.
+  - Wired `camera@37` (`galaxycore,gc02m2`) on `cci_i2c1` (`MCLK2` GPIO28,
+    `reset` GPIO40 active-low, `powerdown` GPIO39 active-low, `dovdd` L6 1.8 V,
+    `avdd` L16 2.8 V, `dvdd` `camera_vdig` GPIO25 1.2 V, 1 data lane `<0>`,
+    336 MHz link frequency) and `camss/ports/port@1` (`csiphy1_ep`) in
+    `kernel/qm215-cat-s22flip.dts`, enabled `CONFIG_VIDEO_GC02M2=m`.
+  - Verified live on hardware: `gc02m2 3-0037: Detected GC02f0 sensor`, streaming
+    `1280x720` `SRGGB10P` (`1,152,000 B` frames). Discovered that routing both
+    `msm_csiphy0` (rear) and `msm_csiphy1` (front) through `msm_csid1 -> msm_ispif0 -> msm_vfe0_rdi0`
+    (`/dev/video0`) avoids an MSM8917 `ISPIF for VFE0 reset timeout` when
+    switching cameras; verified 6 consecutive Rear ↔ Front live captures with
+    zero errors.
+  - Upgraded `cat-s22flip-camcap.c` and `cat-s22flip-camera.py` to support live
+    Rear (`486x648`) ↔ Front (`360x640`, selfie-mirrored) switching and JPEG
+    capture to `~/Pictures/`.
+- **Catacomb Rust Wayland Mobile Shell (`pmos/device-cat-s22flip/catacomb/`):**
+  - Installed `catacomb` 1.7.1, `epitaph` 1.5.0, `tzompantli` 1.2.0, `gorm`
+    1.2.2, `tabula` 1.0.2, `tremor` 1.1.0, `squeekboard`, and `feedbackd`.
+  - Added udev rule in `99-cat-s22flip.rules` tagging `cat-s22flip-cover`
+    (`card0`, 128×128 SPI cover screen) off `seat0` (`ID_SEAT="cover", TAG-="seat"`)
+    so Catacomb/Smithay binds exclusively to `msm` `DSI-1` (`card1`, 480×640,
+    281.44 PPI, Adreno 308 GPU) while keeping `/dev/fb0` cover clock working.
+  - Configured POSIX `/etc/catacomb/initrc` (`scale 1.25`, portrait lock,
+    `tabula` wallpaper, `epitaph` status bar & quick settings, `dunst` OSD,
+    `wvkbd-mobintl` OSK, `swayidle`, hardware `Power`/`Vol+/-`/`MicMute` torch/
+    `Home` -> `tzompantli`, and `cat-s22flip-lid-watch` Hall-switch daemon for
+    the outer SPI cover clock), plus custom vector `.svg` icons and `.desktop`
+    launchers for `tzompantli`.
+  - Verified live via `grim` screenshots on hardware: `catacomb`, `epitaph`,
+    `tabula`, `tzompantli` (all crisp SVG icons), and dual-camera app running
+    cleanly on `DSI-1`.

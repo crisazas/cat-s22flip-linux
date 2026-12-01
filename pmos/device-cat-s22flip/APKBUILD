@@ -9,15 +9,20 @@ license="MIT"
 arch="aarch64"
 options="!check !archcheck"
 depends="
+	catacomb
+	epitaph
 	firmware-qcom-adreno-a300
 	firmware-qcom-db410c-wcnss-nv
 	galculator
+	gorm
+	grim
 	libcamera-tools
 	linux-postmarketos-cat-s22flip
 	mesa-dri-gallium
 	msm-firmware-loader
 	netsurf
 	pcmanfm
+	postmarketos-artwork-wallpapers
 	postmarketos-base
 	py3-cairo
 	py3-gobject3
@@ -25,8 +30,13 @@ depends="
 	qrtr
 	rmtfs
 	rmtfs-openrc
+	squeekboard
+	swayidle
+	tabula
 	tqftpserv
 	tqftpserv-openrc
+	tremor
+	tzompantli
 "
 makedepends="devicepkg-dev"
 source="

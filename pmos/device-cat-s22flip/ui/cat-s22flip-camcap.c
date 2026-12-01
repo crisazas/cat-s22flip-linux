@@ -1,9 +1,15 @@
 /*
- * Cat S22 Flip live V4L2 MPLANE capture & MIPI RAW10 -> RGB24 demosaicer
- * for the GalaxyCore GC5035 5MP rear camera (1296x972 SRGGB10P -> 486x648 RGB24
- * rotated 90 deg CW to match MountAngle=90 and the 480x640 portrait screen).
+ * Cat S22 Flip live V4L2 MPLANE capture & MIPI RAW10 -> RGB24 ISP demosaicer
+ * for both cameras:
+ *   - rear:  GalaxyCore GC5035 5MP (1296x972 SRGGB10P -> 486x648 RGB24,
+ *            rotated 90 deg CCW to match MountAngle=90 portrait orientation)
+ *   - front: GalaxyCore GC02M2 2MP (1280x720 SRGGB10P -> 360x640 RGB24,
+ *            rotated 90 deg CW + horizontally mirrored for selfie preview)
  *
- * Streams raw RGB24 frames (486 * 648 * 3 = 944784 bytes each) to stdout.
+ * Usage:
+ *   cat-s22flip-camcap <rear|front> [video_dev] [subdev]
+ *
+ * Streams raw RGB24 frames to stdout.
  */
 
 #include <errno.h>
@@ -19,13 +25,8 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#define SRC_W 1296
-#define SRC_H 972
-#define BIN_W (SRC_W / 2) /* 648 */
-#define BIN_H (SRC_H / 2) /* 486 */
-#define OUT_W BIN_H       /* 486 (rotated 90 deg CW) */
-#define OUT_H BIN_W       /* 648 */
 #define NBUFS 4
+#define BLACK_LEVEL 16
 
 static volatile sig_atomic_t g_stop = 0;
 
@@ -66,14 +67,47 @@ static int write_all(int fd, const uint8_t *buf, size_t len)
 	return 0;
 }
 
+static inline int clamp255(int v)
+{
+	if (v < 0)
+		return 0;
+	if (v > 255)
+		return 255;
+	return v;
+}
+
 int main(int argc, char **argv)
 {
-	const char *vdev = (argc > 1) ? argv[1] : "/dev/video0";
-	const char *sdev = (argc > 2) ? argv[2] : "/dev/v4l-subdev14";
+	int is_front = 0;
+	const char *vdev = "/dev/video0";
+	const char *sdev = "/dev/v4l-subdev14";
 
+	if (argc > 1 && strcmp(argv[1], "front") == 0) {
+		is_front = 1;
+		sdev = "/dev/v4l-subdev15";
+	} else if (argc > 1 && strcmp(argv[1], "rear") != 0 && argv[1][0] == '/') {
+		/* Backwards-compatible positional args: <vdev> <sdev> */
+		vdev = argv[1];
+		if (argc > 2)
+			sdev = argv[2];
+		goto args_done;
+	}
+	if (argc > 2)
+		vdev = argv[2];
+	if (argc > 3)
+		sdev = argv[3];
+
+args_done:
 	signal(SIGINT, on_sig);
 	signal(SIGTERM, on_sig);
 	signal(SIGPIPE, on_sig);
+
+	const int src_w = is_front ? 1280 : 1296;
+	const int src_h = is_front ? 720 : 972;
+	const int bin_w = src_w / 2;
+	const int bin_h = src_h / 2;
+	const int out_w = bin_h; /* 486 rear, 360 front */
+	const int out_h = bin_w; /* 648 rear, 640 front */
 
 	int vfd = open(vdev, O_RDWR);
 	if (vfd < 0) {
@@ -82,17 +116,24 @@ int main(int argc, char **argv)
 	}
 	int sfd = open(sdev, O_RDWR);
 
-	/* Start with reasonable indoor exposure & moderate analogue gain */
-	int exposure = 900;
-	int again = 6;
+	/* Exposure & analogue gain limits per sensor */
+	int exposure = is_front ? 800 : 900;
+	int exp_min = 40;
+	int exp_max = is_front ? 1220 : 1900;
+	int exp_step = is_front ? 120 : 180;
+	int again = is_front ? 180 : 6;
+	int gain_min = is_front ? 64 : 0;
+	int gain_max = is_front ? 640 : 18;
+	int gain_step = is_front ? 48 : 2;
+
 	set_ctrl(sfd, V4L2_CID_EXPOSURE, exposure);
 	set_ctrl(sfd, V4L2_CID_ANALOGUE_GAIN, again);
 
 	struct v4l2_format fmt;
 	memset(&fmt, 0, sizeof(fmt));
 	fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
-	fmt.fmt.pix_mp.width = SRC_W;
-	fmt.fmt.pix_mp.height = SRC_H;
+	fmt.fmt.pix_mp.width = (uint32_t)src_w;
+	fmt.fmt.pix_mp.height = (uint32_t)src_h;
 	fmt.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_SRGGB10P;
 	fmt.fmt.pix_mp.field = V4L2_FIELD_NONE;
 	fmt.fmt.pix_mp.num_planes = 1;
@@ -102,8 +143,8 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	uint32_t stride = fmt.fmt.pix_mp.plane_fmt[0].bytesperline;
-	if (stride < (SRC_W * 5) / 4)
-		stride = (SRC_W * 5) / 4;
+	if (stride < (uint32_t)((src_w * 5) / 4))
+		stride = (uint32_t)((src_w * 5) / 4);
 
 	struct v4l2_requestbuffers req;
 	memset(&req, 0, sizeof(req));
@@ -146,19 +187,23 @@ int main(int argc, char **argv)
 		}
 	}
 
-	/* Build sRGB gamma LUT (black level subtracted, 0..255 -> 0..255) */
-	uint8_t gamma_lut[256];
+	/* True sRGB transfer LUT (linear 0..255 -> sRGB 0..255, with linear toe) */
+	uint8_t srgb_lut[256];
 	for (int i = 0; i < 256; i++) {
-		double v = (i > 12) ? ((double)(i - 12) / (255.0 - 12.0)) : 0.0;
-		double g = pow(v, 1.0 / 2.2) * 255.0;
-		if (g > 255.0)
-			g = 255.0;
-		gamma_lut[i] = (uint8_t)(g + 0.5);
+		double v = (double)i / 255.0;
+		double s;
+		if (v <= 0.0031308)
+			s = 12.92 * v;
+		else
+			s = 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+		int q = (int)(s * 255.0 + 0.5);
+		srgb_lut[i] = (uint8_t)clamp255(q);
 	}
 
-	uint8_t *out = malloc((size_t)OUT_W * OUT_H * 3);
-	uint8_t *row0 = malloc(SRC_W);
-	uint8_t *row1 = malloc(SRC_W);
+	const size_t frame_bytes = (size_t)out_w * (size_t)out_h * 3;
+	uint8_t *out = malloc(frame_bytes);
+	uint8_t *row0 = malloc((size_t)src_w);
+	uint8_t *row1 = malloc((size_t)src_w);
 	if (!out || !row0 || !row1)
 		return 1;
 
@@ -168,7 +213,8 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	double gain_r = 1.35, gain_g = 1.0, gain_b = 1.45;
+	/* Initial daylight AWB gains (applied AFTER black-level subtraction) */
+	double gain_r = 1.32, gain_b = 1.48;
 	int frame_no = 0;
 
 	while (!g_stop) {
@@ -188,19 +234,25 @@ int main(int argc, char **argv)
 		}
 
 		const uint8_t *src = maps[buf.index];
-		uint64_t sum_r = 0, sum_g = 0, sum_b = 0;
+		uint64_t sum_r = 0, sum_g = 0, sum_b = 0, awb_cnt = 0;
+		uint64_t luma_sum = 0;
+
+		const int gr_fp = (int)(gain_r * 256.0 + 0.5);
+		const int gb_fp = (int)(gain_b * 256.0 + 0.5);
 
 		/*
 		 * Unpack top 8 bits of MIPI RAW10 (5 bytes -> 4 pixels) in pairs
-		 * of Bayer rows (R G / G B) and write 90 deg CW rotated RGB24:
-		 *   (bx, by) -> out_x = (BIN_H - 1 - by), out_y = bx
+		 * of RGGB Bayer rows, subtract black level (16) BEFORE AWB and
+		 * CCM, then rotate into portrait orientation:
+		 *   rear  (MountAngle=90, 90 deg CCW):      ox = by, oy = bin_w - 1 - bx
+		 *   front (MountAngle=270, 90 CW + mirror): ox = by, oy = bx
 		 */
-		for (int by = 0; by < BIN_H; by++) {
+		for (int by = 0; by < bin_h; by++) {
 			const uint8_t *p0 = src + (size_t)(by * 2) * stride;
 			const uint8_t *p1 = src + (size_t)(by * 2 + 1) * stride;
-			int ox = BIN_H - 1 - by;
+			int ox = by;
 
-			for (int g = 0, x = 0; x < SRC_W; g += 5, x += 4) {
+			for (int g = 0, x = 0; x < src_w; g += 5, x += 4) {
 				row0[x]     = p0[g];
 				row0[x + 1] = p0[g + 1];
 				row0[x + 2] = p0[g + 2];
@@ -211,74 +263,88 @@ int main(int argc, char **argv)
 				row1[x + 3] = p1[g + 3];
 			}
 
-			for (int bx = 0; bx < BIN_W; bx++) {
-				int r0 = row0[bx * 2];
-				int g0 = ((int)row0[bx * 2 + 1] + (int)row1[bx * 2]) >> 1;
-				int b0 = row1[bx * 2 + 1];
+			for (int bx = 0; bx < bin_w; bx++) {
+				int r0 = (int)row0[bx * 2] - BLACK_LEVEL;
+				int g0 = (((int)row0[bx * 2 + 1] + (int)row1[bx * 2]) >> 1) - BLACK_LEVEL;
+				int b0 = (int)row1[bx * 2 + 1] - BLACK_LEVEL;
 
-				sum_r += (uint64_t)r0;
-				sum_g += (uint64_t)g0;
-				sum_b += (uint64_t)b0;
+				if (r0 < 0) r0 = 0;
+				if (g0 < 0) g0 = 0;
+				if (b0 < 0) b0 = 0;
 
-				int r = (int)(r0 * gain_r);
-				int gr = (int)(g0 * gain_g);
-				int b = (int)(b0 * gain_b);
-				if (r > 255) r = 255;
-				if (gr > 255) gr = 255;
-				if (b > 255) b = 255;
+				luma_sum += (uint64_t)g0;
+				if (g0 > 6 && g0 < 215 && r0 < 215 && b0 < 215) {
+					sum_r += (uint64_t)r0;
+					sum_g += (uint64_t)g0;
+					sum_b += (uint64_t)b0;
+					awb_cnt++;
+				}
 
-				size_t oidx = ((size_t)bx * OUT_W + (size_t)ox) * 3;
-				out[oidx]     = gamma_lut[r];
-				out[oidx + 1] = gamma_lut[gr];
-				out[oidx + 2] = gamma_lut[b];
+				/* Scale linear 0..(255-16) and apply AWB gains */
+				int rw = (r0 * gr_fp) >> 8;
+				int gw = g0;
+				int bw = (b0 * gb_fp) >> 8;
+
+				/* Mild sRGB Color Correction Matrix (fixed-point /256) */
+				int cr = clamp255((320 * rw - 38 * gw - 26 * bw) >> 8);
+				int cg = clamp255((-26 * rw + 308 * gw - 26 * bw) >> 8);
+				int cb = clamp255((-13 * rw - 51 * gw + 320 * bw) >> 8);
+
+				int oy = is_front ? bx : (bin_w - 1 - bx);
+				size_t oidx = ((size_t)oy * (size_t)out_w + (size_t)ox) * 3;
+				out[oidx]     = srgb_lut[cr];
+				out[oidx + 1] = srgb_lut[cg];
+				out[oidx + 2] = srgb_lut[cb];
 			}
 		}
 
 		xioctl(vfd, VIDIOC_QBUF, &buf);
 
-		/* Smooth Grey-World AWB + simple Auto-Exposure every 3 frames */
+		/* Smooth Grey-World AWB + Auto-Exposure every 3 frames */
 		frame_no++;
 		if ((frame_no % 3) == 0) {
-			double npix = (double)(BIN_W * BIN_H);
-			double mr = (double)sum_r / npix;
-			double mg = (double)sum_g / npix;
-			double mb = (double)sum_b / npix;
+			if (awb_cnt > 2000) {
+				double mr = (double)sum_r / (double)awb_cnt;
+				double mg = (double)sum_g / (double)awb_cnt;
+				double mb = (double)sum_b / (double)awb_cnt;
 
-			if (mr > 8.0 && mg > 8.0 && mb > 8.0) {
-				double tr = mg / mr;
-				double tb = mg / mb;
-				if (tr < 0.8) tr = 0.8;
-				if (tr > 2.2) tr = 2.2;
-				if (tb < 0.8) tb = 0.8;
-				if (tb > 2.4) tb = 2.4;
-				gain_r = gain_r * 0.7 + tr * 0.3;
-				gain_b = gain_b * 0.7 + tb * 0.3;
+				if (mr > 4.0 && mg > 4.0 && mb > 4.0) {
+					double tr = mg / mr;
+					double tb = mg / mb;
+					if (tr < 0.85) tr = 0.85;
+					if (tr > 2.00) tr = 2.00;
+					if (tb < 0.85) tb = 0.85;
+					if (tb > 2.20) tb = 2.20;
+					gain_r = gain_r * 0.72 + tr * 0.28;
+					gain_b = gain_b * 0.72 + tb * 0.28;
+				}
 			}
 
-			double luma = mg;
-			if (luma < 58.0) {
-				if (exposure < 1800) {
-					exposure += 180;
-					if (exposure > 1900) exposure = 1900;
+			double luma = (double)luma_sum / (double)(bin_w * bin_h);
+			if (luma < 42.0) {
+				if (exposure < exp_max) {
+					exposure += exp_step;
+					if (exposure > exp_max) exposure = exp_max;
 					set_ctrl(sfd, V4L2_CID_EXPOSURE, exposure);
-				} else if (again < 16) {
-					again += 2;
+				} else if (again < gain_max) {
+					again += gain_step;
+					if (again > gain_max) again = gain_max;
 					set_ctrl(sfd, V4L2_CID_ANALOGUE_GAIN, again);
 				}
-			} else if (luma > 125.0) {
-				if (again > 0) {
-					again -= 2;
-					if (again < 0) again = 0;
+			} else if (luma > 105.0) {
+				if (again > gain_min) {
+					again -= gain_step;
+					if (again < gain_min) again = gain_min;
 					set_ctrl(sfd, V4L2_CID_ANALOGUE_GAIN, again);
-				} else if (exposure > 60) {
+				} else if (exposure > exp_min) {
 					exposure = (exposure * 3) / 4;
-					if (exposure < 40) exposure = 40;
+					if (exposure < exp_min) exposure = exp_min;
 					set_ctrl(sfd, V4L2_CID_EXPOSURE, exposure);
 				}
 			}
 		}
 
-		if (write_all(STDOUT_FILENO, out, (size_t)OUT_W * OUT_H * 3) < 0)
+		if (write_all(STDOUT_FILENO, out, frame_bytes) < 0)
 			break;
 	}
 

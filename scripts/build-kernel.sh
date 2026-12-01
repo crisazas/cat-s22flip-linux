@@ -146,10 +146,30 @@ config VIDEO_GC5035\
 	fi
 fi
 
+gc2_src="$root/kernel/drivers/gc02m2.c"
+if [ -f "$gc2_src" ]; then
+	cp "$gc2_src" "$gc_dir/gc02m2.c"
+	if ! grep -q 'CONFIG_VIDEO_GC02M2' "$gc_dir/Makefile"; then
+		printf 'obj-$(CONFIG_VIDEO_GC02M2)\t+= gc02m2.o\n' >> "$gc_dir/Makefile"
+	fi
+	if ! grep -q 'VIDEO_GC02M2' "$gc_dir/Kconfig"; then
+		sed -i '/^endmenu$/i \
+config VIDEO_GC02M2\
+\ttristate "GalaxyCore GC02M2 sensor support"\
+\tdepends on I2C && VIDEO_DEV\
+\tselect MEDIA_CONTROLLER\
+\tselect VIDEO_V4L2_SUBDEV_API\
+\tselect V4L2_FWNODE\
+\thelp\
+\t  Video4Linux2 sensor driver for GalaxyCore GC02M2 2MP front camera.\
+' "$gc_dir/Kconfig"
+	fi
+fi
+
 for p in "$root"/kernel/patches/*.patch; do
 	[ -f "$p" ] || continue
-	if ! patch -d "$kd" -p1 -R --dry-run --silent < "$p" >/dev/null 2>&1; then
-		patch -d "$kd" -p1 < "$p"
+	if patch -d "$kd" -p1 -N --dry-run --silent < "$p" >/dev/null 2>&1; then
+		patch -d "$kd" -p1 -N < "$p"
 	fi
 done
 

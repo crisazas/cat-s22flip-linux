@@ -1326,33 +1326,48 @@ static int gc5035_enum_frame_sizes(struct v4l2_subdev *sd,
 
 static int __gc5035_start_stream(struct gc5035 *gc5035)
 {
+	struct device *dev = &gc5035->client->dev;
 	int ret;
 
 	ret = gc5035_write_array(gc5035, gc5035_global_regs,
 				 ARRAY_SIZE(gc5035_global_regs));
-	if (ret)
+	if (ret) {
+		dev_err(dev, "failed to write global regs: %d\n", ret);
 		return ret;
+	}
 
 	ret = gc5035_set_otp_config(gc5035);
-	if (ret)
+	if (ret) {
+		dev_err(dev, "failed to apply otp config: %d\n", ret);
 		return ret;
+	}
 
 	ret = gc5035_write_array(gc5035, gc5035->cur_mode->reg_list,
 				 gc5035->cur_mode->num_regs);
-	if (ret)
+	if (ret) {
+		dev_err(dev, "failed to write mode regs: %d\n", ret);
 		return ret;
+	}
 
 	/* In case these controls are set before streaming */
 	ret = __v4l2_ctrl_handler_setup(&gc5035->ctrl_handler);
-	if (ret)
+	if (ret) {
+		dev_err(dev, "failed to setup controls: %d\n", ret);
 		return ret;
+	}
 
-	gc5035_write_reg(gc5035, GC5035_PAGE_REG, 0);
-	if (ret)
+	ret = gc5035_write_reg(gc5035, GC5035_PAGE_REG, 0);
+	if (ret) {
+		dev_err(dev, "failed to select page 0: %d\n", ret);
 		return ret;
+	}
 
-	return gc5035_write_reg(gc5035, GC5035_REG_CTRL_MODE,
-				GC5035_MODE_STREAMING);
+	ret = gc5035_write_reg(gc5035, GC5035_REG_CTRL_MODE,
+			       GC5035_MODE_STREAMING);
+	if (ret)
+		dev_err(dev, "failed to enable streaming: %d\n", ret);
+
+	return ret;
 }
 
 static int __gc5035_stop_stream(struct gc5035 *gc5035)
@@ -1419,8 +1434,8 @@ static int gc5035_runtime_resume(struct device *dev)
 		return ret;
 	}
 
-	/* Wait at least 50 us between IOVDD and AVDD/DVDD. */
-	usleep_range(50, 150);
+	/* Wait between IOVDD and AVDD/DVDD. */
+	usleep_range(500, 1000);
 
 	ret = regulator_bulk_enable(ARRAY_SIZE(gc5035_supplies),
 				    gc5035->supplies);
@@ -1429,8 +1444,8 @@ static int gc5035_runtime_resume(struct device *dev)
 		goto disable_iovdd;
 	}
 
-	gpiod_set_value_cansleep(gc5035->resetb_gpio, 0);
-	gpiod_set_value_cansleep(gc5035->pwdn_gpio, 0);
+	/* Allow AVDD (2.8V) and DVDD (1.2V) rails to settle before MCLK/GPIOs. */
+	usleep_range(2000, 3000);
 
 	ret = clk_prepare_enable(gc5035->mclk);
 	if (ret < 0) {
@@ -1438,9 +1453,15 @@ static int gc5035_runtime_resume(struct device *dev)
 		goto enable_pwdn;
 	}
 
-	/* min. 1200 MCLK cycles required before first I2C transaction. */
-	delay = DIV_ROUND_UP(1200UL * USEC_PER_SEC, gc5035->mclk_rate);
-	usleep_range(delay, delay + 200);
+	usleep_range(1000, 2000);
+	gpiod_set_value_cansleep(gc5035->pwdn_gpio, 0);
+	usleep_range(1000, 2000);
+	gpiod_set_value_cansleep(gc5035->resetb_gpio, 0);
+
+	/* Allow internal POR and at least 1200 MCLK cycles before I2C. */
+	delay = max_t(unsigned long, 3000UL,
+		      DIV_ROUND_UP(1200UL * USEC_PER_SEC, gc5035->mclk_rate));
+	usleep_range(delay, delay + 1000);
 
 	return 0;
 
