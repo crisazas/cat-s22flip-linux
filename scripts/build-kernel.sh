@@ -28,6 +28,25 @@ if ! grep -q 'qm215-cat-s22flip.dtb' "$qcom_mk"; then
 	sed -i '/msm8917-xiaomi-riva.dtb/a dtb-$(CONFIG_ARCH_QCOM) += qm215-cat-s22flip.dtb' "$qcom_mk"
 fi
 
+# Out-of-tree drivers versioned in kernel/drivers/
+ts_src="$root/kernel/drivers/chipsemi-chsc5x.c"
+ts_dir="$kd/drivers/input/touchscreen"
+if [ -f "$ts_src" ]; then
+	cp "$ts_src" "$ts_dir/chipsemi-chsc5x.c"
+	if ! grep -q 'CONFIG_TOUCHSCREEN_CHIPSEMI_CHSC5X' "$ts_dir/Makefile"; then
+		printf 'obj-$(CONFIG_TOUCHSCREEN_CHIPSEMI_CHSC5X)\t+= chipsemi-chsc5x.o\n' >> "$ts_dir/Makefile"
+	fi
+	if ! grep -q 'TOUCHSCREEN_CHIPSEMI_CHSC5X' "$ts_dir/Kconfig"; then
+		sed -i '/^endif$/i \
+config TOUCHSCREEN_CHIPSEMI_CHSC5X\
+\ttristate "Chipsemi CHSC5x I2C touchscreen"\
+\tdepends on I2C\
+\thelp\
+\t  Driver for Chipsemi CHSC5x capacitive touchscreens.\
+' "$ts_dir/Kconfig"
+	fi
+fi
+
 cd "$kd"
 export ARCH=arm64
 export CROSS_COMPILE=aarch64-linux-gnu-

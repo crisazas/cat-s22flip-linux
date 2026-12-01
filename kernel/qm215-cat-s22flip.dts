@@ -192,12 +192,11 @@
 	status = "okay";
 
 	touchscreen@2e {
-		compatible = "chipsemi,chsc_cap_touch";
+		compatible = "chipsemi,chsc5x", "chipsemi,chsc_cap_touch";
 		reg = <0x2e>;
 		interrupt-parent = <&tlmm>;
-		interrupts = <65 IRQ_TYPE_LEVEL_LOW>;
-		chipsemi,int-gpio = <&tlmm 65 GPIO_ACTIVE_LOW>;
-		chipsemi,rst-gpio = <&tlmm 64 GPIO_ACTIVE_LOW>;
+		interrupts = <65 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 64 GPIO_ACTIVE_LOW>;
 		pinctrl-0 = <&ts_int_default &ts_rst_default>;
 		pinctrl-names = "default";
 		vdd-supply = <&pm8937_l10>;
