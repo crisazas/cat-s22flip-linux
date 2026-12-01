@@ -65,6 +65,13 @@ config DRM_PANEL_CAT_S22FLIP_ST7701S\
 	fi
 fi
 
+for p in "$root"/kernel/patches/*.patch; do
+	[ -f "$p" ] || continue
+	if ! patch -d "$kd" -p1 -R --dry-run --silent < "$p" >/dev/null 2>&1; then
+		patch -d "$kd" -p1 < "$p"
+	fi
+done
+
 cd "$kd"
 export ARCH=arm64
 export CROSS_COMPILE=aarch64-linux-gnu-

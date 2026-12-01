@@ -1,0 +1,18 @@
+diff --git a/drivers/remoteproc/qcom_q6v5_pas.c b/drivers/remoteproc/qcom_q6v5_pas.c
+index 46204da046fa..9721765021e9 100644
+--- a/drivers/remoteproc/qcom_q6v5_pas.c
++++ b/drivers/remoteproc/qcom_q6v5_pas.c
+@@ -634,10 +634,10 @@ static int qcom_pas_alloc_memory_region(struct qcom_pas *pas)
+ 
+ 	pas->mem_phys = pas->mem_reloc = res.start;
+ 	pas->mem_size = resource_size(&res);
+-	pas->mem_region = devm_ioremap_resource_wc(pas->dev, &res);
+-	if (IS_ERR(pas->mem_region)) {
++	pas->mem_region = devm_ioremap_wc(pas->dev, pas->mem_phys, pas->mem_size);
++	if (!pas->mem_region) {
+ 		dev_err(pas->dev, "unable to map memory region: %pR\n", &res);
+-		return PTR_ERR(pas->mem_region);
++		return -EBUSY;
+ 	}
+ 
+ 	if (!pas->dtb_pas_id)

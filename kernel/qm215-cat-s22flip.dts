@@ -11,6 +11,9 @@
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/leds/common.h>
 #include <dt-bindings/pinctrl/qcom,pmic-mpp.h>
+#include <dt-bindings/soc/qcom,apr.h>
+#include <dt-bindings/sound/qcom,q6afe.h>
+#include <dt-bindings/sound/qcom,q6asm.h>
 #include "msm8917.dtsi"
 #include "pm8937.dtsi"
 
@@ -107,7 +110,7 @@
 
 	keypad {
 		compatible = "gpio-matrix-keypad";
-		pinctrl-0 = <&keypad_default>;
+		pinctrl-0 = <&keypad_rows_default &keypad_cols_default>;
 		pinctrl-names = "default";
 		row-gpios = <&tlmm 126 GPIO_ACTIVE_HIGH>,
 			    <&tlmm 127 GPIO_ACTIVE_HIGH>,
@@ -187,6 +190,10 @@
 	};
 };
 
+&adsp_mem {
+	status = "okay";
+};
+
 &blsp1_i2c3 {
 	status = "okay";
 
@@ -202,6 +209,149 @@
 		vio-supply = <&pm8937_l5>;
 		touchscreen-size-x = <480>;
 		touchscreen-size-y = <640>;
+	};
+};
+
+&blsp2_i2c1 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	typec@60 {
+		compatible = "willsemi,wusb3801";
+		reg = <0x60>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <17 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-0 = <&wusb3801_int_default>;
+		pinctrl-names = "default";
+
+		connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			power-role = "dual";
+			try-power-role = "sink";
+			data-role = "dual";
+			typec-power-opmode = "default";
+			pd-disable;
+		};
+	};
+};
+
+&soc {
+	lpass: remoteproc@c200000 {
+		compatible = "qcom,msm8953-adsp-pil";
+		reg = <0x0c200000 0x100>;
+
+		interrupts-extended = <&intc GIC_SPI 293 IRQ_TYPE_EDGE_RISING>,
+				      <&adsp_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
+				      <&adsp_smp2p_in 1 IRQ_TYPE_EDGE_RISING>,
+				      <&adsp_smp2p_in 2 IRQ_TYPE_EDGE_RISING>,
+				      <&adsp_smp2p_in 3 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "wdog", "fatal", "ready",
+				  "handover", "stop-ack";
+
+		clocks = <&rpmcc RPM_SMD_XO_CLK_SRC>;
+		clock-names = "xo";
+
+		power-domains = <&rpmpd RPMPD_VDDCX>;
+		power-domain-names = "cx";
+
+		memory-region = <&adsp_mem>;
+
+		qcom,smem-states = <&adsp_smp2p_out 0>;
+		qcom,smem-state-names = "stop";
+
+		status = "okay";
+
+		smd-edge {
+			interrupts = <GIC_SPI 289 IRQ_TYPE_EDGE_RISING>;
+
+			label = "lpass";
+			mboxes = <&apcs 8>;
+			qcom,smd-edge = <1>;
+			qcom,remote-pid = <2>;
+
+			apr {
+				compatible = "qcom,apr-v2";
+				qcom,smd-channels = "apr_audio_svc";
+				qcom,domain = <APR_DOMAIN_ADSP>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				q6core: service@3 {
+					reg = <APR_SVC_ADSP_CORE>;
+					compatible = "qcom,q6core";
+				};
+
+				q6afe: service@4 {
+					compatible = "qcom,q6afe";
+					reg = <APR_SVC_AFE>;
+
+					q6afedai: dais {
+						compatible = "qcom,q6afe-dais";
+						#address-cells = <1>;
+						#size-cells = <0>;
+						#sound-dai-cells = <1>;
+
+						dai@16 {
+							reg = <PRIMARY_MI2S_RX>;
+							qcom,sd-lines = <0 1>;
+						};
+
+						dai@20 {
+							reg = <TERTIARY_MI2S_TX>;
+							qcom,sd-lines = <0 1>;
+						};
+
+						dai@127 {
+							reg = <QUINARY_MI2S_RX>;
+							qcom,sd-lines = <0>;
+						};
+					};
+
+					q6afecc: clock-controller {
+						compatible = "qcom,q6afe-clocks";
+						#clock-cells = <2>;
+					};
+				};
+
+				q6asm: service@7 {
+					compatible = "qcom,q6asm";
+					reg = <APR_SVC_ASM>;
+
+					q6asmdai: dais {
+						compatible = "qcom,q6asm-dais";
+						#address-cells = <1>;
+						#size-cells = <0>;
+						#sound-dai-cells = <1>;
+
+						dai@0 {
+							reg = <MSM_FRONTEND_DAI_MULTIMEDIA1>;
+							direction = <Q6ASM_DAI_RX>;
+						};
+
+						dai@1 {
+							reg = <MSM_FRONTEND_DAI_MULTIMEDIA2>;
+							direction = <Q6ASM_DAI_TX>;
+						};
+
+						dai@2 {
+							reg = <MSM_FRONTEND_DAI_MULTIMEDIA3>;
+							direction = <Q6ASM_DAI_RX>;
+						};
+					};
+				};
+
+				q6adm: service@8 {
+					compatible = "qcom,q6adm";
+					reg = <APR_SVC_ADM>;
+
+					q6routing: routing {
+						compatible = "qcom,q6adm-routing";
+						#sound-dai-cells = <0>;
+					};
+				};
+			};
+		};
 	};
 };
 
@@ -540,10 +690,22 @@
 		bias-disable;
 	};
 
-	keypad_default: keypad-default-state {
-		pins = "gpio45", "gpio62", "gpio89", "gpio90",
-		       "gpio96", "gpio97", "gpio99", "gpio126",
-		       "gpio127", "gpio129";
+	keypad_rows_default: keypad-rows-default-state {
+		pins = "gpio45", "gpio62", "gpio97", "gpio126", "gpio127";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	keypad_cols_default: keypad-cols-default-state {
+		pins = "gpio89", "gpio90", "gpio96", "gpio99", "gpio129";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	wusb3801_int_default: wusb3801-int-default-state {
+		pins = "gpio17";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-pull-up;

@@ -184,6 +184,37 @@ Phases 4 and 5):
     `white:ext_backlight` on GPIO12 default OFF to silence the uninitialized
     external screen) and `pm8916_vib` (`vibrator@c000`, `pm8xxx_vib_ffmemless`).
 
-Pending for Phase 6: audio (`aw88xxx_smartpa` + `fsa4480` + PM8916 codec),
-external 1.44" display, sensors, cameras, USB-C (`wusb3801`), NFC (`nq@28`),
-suspend, and modem.
+## Session 8 — Phase 6 Block 1: Keypad Pinctrl, I2C5 + WUSB3801 USB-C, and Hexagon ADSP
+
+- **5×5 physical keypad (`gpio-matrix-keypad`):**
+  - Root-caused 0 interrupts on the matrix keypad: `keypad_default` applied
+    `bias-pull-up` to both row and column pins while `matrix-keypad` drove
+    `GPIO_ACTIVE_HIGH` columns, leaving rows constantly high.
+  - Split into `keypad_rows_default` (`gpio45, 62, 97, 126, 127` with
+    `bias-pull-down`) and `keypad_cols_default` (`gpio89, 90, 96, 99, 129`
+    with `bias-disable`).
+  - Verified live via `/sys/kernel/debug/gpio` (`rows = in low pull down`,
+    `cols = out high no pull`) and `/proc/interrupts` (`gpio97`, `gpio127`,
+    `gpio62` firing edge interrupts and quiet when idle). Physical keymap
+    verification on device is pending.
+- **BLSP2 I2C1 (`7af5000.i2c`) & Willsemi WUSB3801 USB-C CC controller:**
+  - Enabled `&blsp2_i2c1` (`clock-frequency = <400000>`, `gpio18/19`) with
+    `typec@60` (`willsemi,wusb3801`, IRQ GPIO17) and added `CONFIG_TYPEC=m`,
+    `CONFIG_TYPEC_WUSB3801=m`.
+  - Verified live: `i2c-1` bound `0x60` (`UU`) and exposed
+    `/sys/class/typec/port0` + `port0-partner`.
+- **Hexagon ADSP (`remoteproc@c200000`) & APR audio DSP services:**
+  - Enabled `&adsp_mem` (`0x8d700000`, 17 MiB) and added `lpass: remoteproc@c200000`
+    (`qcom,msm8953-adsp-pil`, `smd-edge`, `apr`, `q6core`, `q6afe`, `q6asm`,
+    `q6adm`) with `CONFIG_QCOM_Q6V5_PAS=m`.
+  - Diagnosed `-EBUSY` on `0x8d700000-0x8e7fffff` (`devm_ioremap_resource_wc()`
+    collides with `no-map` reserved memory in `/proc/iomem`). Versioned patch
+    `kernel/patches/qcom_q6v5_pas-ioremap-wc.patch` (`devm_ioremap_wc()`,
+    matching `qcom_wcnss.c`) in `scripts/build-kernel.sh`.
+  - Verified live: `remoteproc1: remote processor adsp is now up` (`adsp.mdt`
+    via `msm-firmware-loader` in 308 ms) and APR registered `q6core` (`4:3`),
+    `q6afe` (`4:4`), `q6asm` (`4:7`), and `q6adm` (`4:8`).
+
+Pending for Phase 6: ALSA soundcard (`pm8916_codec` + `lpass_codec` +
+`aw881xx@34` speaker amp), physical keypad matrix verification, external 1.44"
+SPI display (`st7789v2`), sensors, cameras, NFC (`nq@28`), suspend, and modem.
