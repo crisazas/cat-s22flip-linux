@@ -178,8 +178,11 @@ Phases 4 and 5):
   - Created `pmos/device-cat-s22flip/sxmo_deviceprofile_cat,s22flip.sh`
     (`DSI-1`, `Chipsemi_CHSC5x_Touchscreen`, `pm8941_pwrkey`, `gpio-keys`,
     `pm8941_resin`) so `lisgd` and `bonsaid` attach cleanly with no missing
-    profile warning, and added a 0.7 s retry to Sway's `lid:off` wake handler
-    to work around the first-try `wlroots`/MDP5 `power off -> on` commit miss.
+    profile warning, and fixed Sway's `lid:off` wake handler via
+    `/usr/local/bin/cat-s22flip-lid-open` (0.7 s retry).
+  - Enabled `gpio-leds` (`white:kbd_backlight` on GPIO130 default ON,
+    `white:ext_backlight` on GPIO12 default OFF to silence the uninitialized
+    external screen) and `pm8916_vib` (`vibrator@c000`, `pm8xxx_vib_ffmemless`).
 
 Pending for Phase 6: audio (`aw88xxx_smartpa` + `fsa4480` + PM8916 codec),
 external 1.44" display, sensors, cameras, USB-C (`wusb3801`), NFC (`nq@28`),

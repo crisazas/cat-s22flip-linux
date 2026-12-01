@@ -83,6 +83,28 @@
 		};
 	};
 
+	gpio-leds {
+		compatible = "gpio-leds";
+		pinctrl-0 = <&kbd_backlight_default &ext_backlight_default>;
+		pinctrl-names = "default";
+
+		led-kbd-backlight {
+			label = "white:kbd_backlight";
+			function = LED_FUNCTION_KBD_BACKLIGHT;
+			color = <LED_COLOR_ID_WHITE>;
+			gpios = <&tlmm 130 GPIO_ACTIVE_HIGH>;
+			default-state = "on";
+		};
+
+		led-ext-backlight {
+			label = "white:ext_backlight";
+			function = LED_FUNCTION_BACKLIGHT;
+			color = <LED_COLOR_ID_WHITE>;
+			gpios = <&tlmm 12 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+	};
+
 	keypad {
 		compatible = "gpio-matrix-keypad";
 		pinctrl-0 = <&keypad_default>;
@@ -444,6 +466,14 @@
 			status = "okay";
 		};
 	};
+
+	pmic@1 {
+		pm8916_vib: vibrator@c000 {
+			compatible = "qcom,pm8916-vib";
+			reg = <0xc000>;
+			status = "okay";
+		};
+	};
 };
 
 &usb {
@@ -494,6 +524,20 @@
 		function = "gpio";
 		drive-strength = <2>;
 		bias-pull-up;
+	};
+
+	ext_backlight_default: ext-backlight-default-state {
+		pins = "gpio12";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	kbd_backlight_default: kbd-backlight-default-state {
+		pins = "gpio130";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
 	};
 
 	keypad_default: keypad-default-state {
