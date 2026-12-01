@@ -259,7 +259,37 @@ Phases 4 and 5):
       routed via `TERT_MI2S_TX` -> `DEC1` -> `ADC1` captured `48000` live PCM
       frames (`96044` bytes, `min=-343 max=299 rms=52.8`).
 
-Pending for Phase 6: Awinic `aw88194` (`aw881xx@34` on `i2c-1` + `QUINARY_MI2S_RX`)
-loudspeaker amp + ALSA UCM2 profile for PipeWire/Sxmo, external 1.44" 128×128
-SPI display (`st7789v2`), flashlight GPIO33/34, sensors, cameras, NFC (`nq@28`),
+## Session 10 — Phase 6 Block 3: Awinic AW88194A Speaker Amp & ALSA UCM2
+
+- **Awinic AW88194 / AW88194A SmartPA (`kernel/drivers/aw88194.c`):**
+  - Mounted stock `vendor` read-only from `super` (offset `1048576` bytes) to
+    extract `/vendor/firmware/aw881xx*` (including `aw881xx_acf.bin`, 6352 B)
+    to `/lib/firmware/` and verify routing in `/vendor/etc/mixer_paths_mtp.xml`
+    (`QUIN_MI2S_RX` -> `aw881xx`, `PRI_MI2S_RX` -> `handset`/`headphones`,
+    `TERT_MI2S_TX` -> `adc1`/`adc2`/`adc3`).
+  - Wrote Linux 7.0 ASoC I2C codec driver `kernel/drivers/aw88194.c`
+    (`CONFIG_SND_SOC_AW88194=m`), implementing the ACF v1.0.0.0 `aw88194`/`aw88194A`
+    dataset filtering and first-start DSP PID (`0x1f80`) check with I2S running
+    documented in [source: https://github.com/axelwar716/cat-shit22-kernel
+    (`stock-stable-5`, `Copyright (C) 2026 cat-s22`, GPL-2.0)].
+  - Wired `aw88194@34` (`reset-gpios = <&tlmm 66 GPIO_ACTIVE_LOW>`) on
+    `&blsp2_i2c1` (`7af5000.i2c`) and `backend2-dai-link` (`QUINARY_MI2S_RX`,
+    `quin-iomux = 0x0c052000`, `pri_mi2s` GPIO85–88) in `qm215-cat-s22flip.dts`.
+  - Verified live on hardware:
+    - `aw88194 1-0034: Awinic AW88194 detected: chipid=0x1806 pid=0x03 (aw88194A)`
+    - `ACF [aw88194A]: reg=140B fw=2040B cfg=924B`, `DSP PID=0x6e90 -> pid=0x03`
+    - `speaker amp started (SYSST=0x4395 WDT=0x0065)` — DSP watchdog running on
+      first attempt with zero reloads.
+- **ALSA UCM2 & PipeWire integration (`pmos/device-cat-s22flip/{cat-s22flip,HiFi}.conf`):**
+  - Added UCM2 profile exposing `Main Speaker` (`hw:0,0` `MultiMedia1` ->
+    `QUIN_MI2S_RX`), `Earpiece` & `Headphones` (`hw:0,2` `MultiMedia3` ->
+    `PRI_MI2S_RX`), and `Internal Microphone` / `Headset Microphone` (`hw:0,1`
+    `MultiMedia2` -> `TERT_MI2S_TX`).
+  - Verified live: `wpctl status` exposes `Built-in Audio Main Speaker` and
+    `Built-in Audio Internal Microphone` as default PipeWire sink/source;
+    `speaker-test -D default -c 2 -r 48000 -t sine -f 523 -l 1` streamed cleanly
+    through PipeWire -> AW88194 (`Time per period = 5.015542`).
+
+Pending for Phase 6: external 1.44" 128×128 SPI display (`st7789v2` on
+`spi@7af6000`), flashlight LED (GPIO33/34), sensors, cameras, NFC (`nq@28`),
 suspend, and modem.

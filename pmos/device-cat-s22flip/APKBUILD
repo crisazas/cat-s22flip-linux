@@ -21,6 +21,8 @@ source="
 	deviceinfo
 	kernel-cmdline.conf
 	sxmo_deviceprofile_cat,s22flip.sh
+	cat-s22flip.conf
+	HiFi.conf
 "
 
 build() {
@@ -32,6 +34,11 @@ package() {
 
 	install -Dm755 "$srcdir"/sxmo_deviceprofile_cat,s22flip.sh \
 		"$pkgdir"/usr/bin/sxmo_deviceprofile_cat,s22flip.sh
+
+	install -Dm644 "$srcdir"/cat-s22flip.conf \
+		"$pkgdir"/usr/share/alsa/ucm2/conf.d/cat-s22flip/cat-s22flip.conf
+	install -Dm644 "$srcdir"/HiFi.conf \
+		"$pkgdir"/usr/share/alsa/ucm2/conf.d/cat-s22flip/HiFi.conf
 
 	# Fallback WCNSS NV blob (msm-firmware-loader prefers persist if present)
 	mkdir -p "$pkgdir"/usr/lib/firmware/wlan/prima

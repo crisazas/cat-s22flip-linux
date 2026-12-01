@@ -84,6 +84,24 @@ config KEYBOARD_CAT_S22FLIP\
 	fi
 fi
 
+pa_src="$root/kernel/drivers/aw88194.c"
+pa_dir="$kd/sound/soc/codecs"
+if [ -f "$pa_src" ]; then
+	cp "$pa_src" "$pa_dir/aw88194.c"
+	if ! grep -q 'CONFIG_SND_SOC_AW88194' "$pa_dir/Makefile"; then
+		printf 'snd-soc-aw88194-y := aw88194.o\nobj-$(CONFIG_SND_SOC_AW88194)\t+= snd-soc-aw88194.o\n' >> "$pa_dir/Makefile"
+	fi
+	if ! grep -q 'SND_SOC_AW88194' "$pa_dir/Kconfig"; then
+		sed -i '/^endmenu$/i \
+config SND_SOC_AW88194\
+\ttristate "Awinic AW88194/AW88194A SmartPA speaker amplifier"\
+\tdepends on I2C\
+\thelp\
+\t  ASoC codec driver for the Awinic AW88194/AW88194A SmartPA.\
+' "$pa_dir/Kconfig"
+	fi
+fi
+
 for p in "$root"/kernel/patches/*.patch; do
 	[ -f "$p" ] || continue
 	if ! patch -d "$kd" -p1 -R --dry-run --silent < "$p" >/dev/null 2>&1; then
