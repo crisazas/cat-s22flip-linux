@@ -1,10 +1,11 @@
 #!/bin/sh
 # Sync versioned postmarketOS packages (pmos/) and compiled kernel artifacts
-# (out/src/linux) into the local pmaports tree and generate sha512sums.
+# (out/src/linux + out/kernel-modules) into local pmaports and generate sha512sums.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 kd="$root/out/src/linux"
+mod_out="$root/out/kernel-modules/lib/modules"
 pmaports="$root/out/src/pmaports"
 dev_dst="$pmaports/device/testing/device-cat-s22flip"
 krn_dst="$pmaports/device/testing/linux-postmarketos-cat-s22flip"
@@ -13,6 +14,7 @@ krn_dst="$pmaports/device/testing/linux-postmarketos-cat-s22flip"
 [ -f "$kd/arch/arm64/boot/Image.gz" ] || { echo "missing Image.gz (run scripts/build-kernel.sh)" >&2; exit 1; }
 [ -f "$kd/arch/arm64/boot/dts/qcom/qm215-cat-s22flip.dtb" ] || { echo "missing qm215-cat-s22flip.dtb" >&2; exit 1; }
 [ -f "$kd/include/config/kernel.release" ] || { echo "missing kernel.release" >&2; exit 1; }
+[ -d "$mod_out" ] || { echo "missing $mod_out (run scripts/build-kernel.sh)" >&2; exit 1; }
 
 rm -rf "$dev_dst" "$krn_dst"
 mkdir -p "$dev_dst" "$krn_dst"
@@ -23,13 +25,7 @@ cp -a "$root/pmos/linux-postmarketos-cat-s22flip/"* "$krn_dst/"
 cp "$kd/arch/arm64/boot/Image.gz" "$krn_dst/vmlinuz"
 cp "$kd/arch/arm64/boot/dts/qcom/qm215-cat-s22flip.dtb" "$krn_dst/qm215-cat-s22flip.dtb"
 cp "$kd/include/config/kernel.release" "$krn_dst/kernel.release"
-cp "$kd/modules.builtin" "$krn_dst/modules.builtin"
-cp "$kd/modules.builtin.modinfo" "$krn_dst/modules.builtin.modinfo"
-if [ -f "$kd/modules.order" ]; then
-	cp "$kd/modules.order" "$krn_dst/modules.order"
-else
-	: > "$krn_dst/modules.order"
-fi
+tar -C "$mod_out" -czf "$krn_dst/modules.tar.gz" .
 
 # Append sha512sums directly to local APKBUILDs (no chroot required)
 add_sums() {
@@ -45,6 +41,6 @@ add_sums() {
 }
 
 add_sums "$dev_dst" deviceinfo kernel-cmdline.conf 50-cat-s22flip-simpledrm.sh
-add_sums "$krn_dst" vmlinuz qm215-cat-s22flip.dtb kernel.release modules.builtin modules.builtin.modinfo modules.order
+add_sums "$krn_dst" vmlinuz qm215-cat-s22flip.dtb kernel.release modules.tar.gz
 
 echo "OK: packages synced to $pmaports/device/testing/"

@@ -1,6 +1,8 @@
 #!/bin/sh
 # Apply the versioned DTS and kernel config fragment from kernel/ onto
-# out/src/linux, build Image.gz and qm215-cat-s22flip.dtb, and verify the DTB.
+# out/src/linux, build Image.gz, qm215-cat-s22flip.dtb, and stripped modules,
+# and verify the DTB with dtc.
+# Pass --reconfig to force regenerating .config from msm8916_defconfig.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -9,6 +11,13 @@ dts_src="$root/kernel/qm215-cat-s22flip.dts"
 cfg_frag="$root/kernel/cat-s22flip.config"
 dts_dst="$kd/arch/arm64/boot/dts/qcom/qm215-cat-s22flip.dts"
 qcom_mk="$kd/arch/arm64/boot/dts/qcom/Makefile"
+mod_out="$root/out/kernel-modules"
+cfg_stamp="$root/out/.kernel-config.sha256"
+
+reconfig=0
+if [ "${1:-}" = "--reconfig" ]; then
+	reconfig=1
+fi
 
 [ -d "$kd" ] || { echo "missing $kd" >&2; exit 1; }
 [ -f "$dts_src" ] || { echo "missing $dts_src" >&2; exit 1; }
@@ -23,14 +32,24 @@ cd "$kd"
 export ARCH=arm64
 export CROSS_COMPILE=aarch64-linux-gnu-
 
-# Deterministic .config: msm8916_defconfig + kernel/cat-s22flip.config
-make msm8916_defconfig
-./scripts/kconfig/merge_config.sh -m .config "$cfg_frag"
-make olddefconfig
+cur_sha=$(sha256sum "$cfg_frag" | awk '{print $1}')
+prev_sha=$(cat "$cfg_stamp" 2>/dev/null || true)
 
-make -j"$(nproc)" Image.gz qcom/qm215-cat-s22flip.dtb
+if [ "$reconfig" -eq 1 ] || [ ! -f .config ] || [ "$cur_sha" != "$prev_sha" ]; then
+	make msm8916_defconfig
+	./scripts/kconfig/merge_config.sh -m .config "$cfg_frag"
+	make olddefconfig
+	printf '%s\n' "$cur_sha" > "$cfg_stamp"
+fi
+
+make -j"$(nproc)" Image.gz qcom/qm215-cat-s22flip.dtb modules
+
+rm -rf "$mod_out"
+mkdir -p "$mod_out"
+make modules_install INSTALL_MOD_PATH="$mod_out" INSTALL_MOD_STRIP=1
+rm -f "$mod_out"/lib/modules/*/build "$mod_out"/lib/modules/*/source
 
 # Round-trip DTB verification (AGENTS.md)
 dtc -I dtb -O dts arch/arm64/boot/dts/qcom/qm215-cat-s22flip.dtb >/dev/null
-echo "OK: Image.gz and qm215-cat-s22flip.dtb built and verified"
+echo "OK: Image.gz, qm215-cat-s22flip.dtb, and modules built and verified"
 ls -la arch/arm64/boot/Image.gz arch/arm64/boot/dts/qcom/qm215-cat-s22flip.dtb

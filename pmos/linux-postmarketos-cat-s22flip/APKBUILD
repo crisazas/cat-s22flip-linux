@@ -1,10 +1,10 @@
-# Packages the arm64 mainline kernel built from out/src/linux via
+# Packages the arm64 mainline kernel and modules built from out/src/linux via
 # scripts/build-kernel.sh (kernel/qm215-cat-s22flip.dts + kernel/cat-s22flip.config).
 maintainer="crisazas <114834266+crisazas@users.noreply.github.com>"
 _flavor="postmarketos-cat-s22flip"
 pkgname=linux-$_flavor
 pkgver=7.0.0
-pkgrel=0
+pkgrel=1
 pkgdesc="Mainline Linux kernel for Cat S22 Flip (QM215)"
 arch="aarch64"
 url="https://github.com/msm8916-mainline/linux"
@@ -14,15 +14,10 @@ source="
 	vmlinuz
 	qm215-cat-s22flip.dtb
 	kernel.release
-	modules.builtin
-	modules.builtin.modinfo
-	modules.order
+	modules.tar.gz
 "
 
 package() {
-	local krel
-	krel="$(cat "$srcdir"/kernel.release)"
-
 	install -Dm644 "$srcdir"/vmlinuz \
 		"$pkgdir"/boot/vmlinuz
 	install -Dm644 "$srcdir"/qm215-cat-s22flip.dtb \
@@ -30,12 +25,6 @@ package() {
 	install -Dm644 "$srcdir"/kernel.release \
 		"$pkgdir"/usr/share/kernel/$_flavor/kernel.release
 
-	mkdir -p "$pkgdir"/usr/lib/modules/"$krel"
-	install -Dm644 "$srcdir"/modules.builtin \
-		"$pkgdir"/usr/lib/modules/"$krel"/modules.builtin
-	install -Dm644 "$srcdir"/modules.builtin.modinfo \
-		"$pkgdir"/usr/lib/modules/"$krel"/modules.builtin.modinfo
-	install -Dm644 "$srcdir"/modules.order \
-		"$pkgdir"/usr/lib/modules/"$krel"/modules.order
-	touch "$pkgdir"/usr/lib/modules/"$krel"/modules.dep
+	mkdir -p "$pkgdir"/usr/lib/modules
+	tar -C "$pkgdir"/usr/lib/modules -xzf "$srcdir"/modules.tar.gz
 }
