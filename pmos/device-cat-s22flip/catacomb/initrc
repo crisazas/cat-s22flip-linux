@@ -32,17 +32,20 @@ catacomb msg bind-key --trigger release '*' XF86PowerOff sh -c \
 		else
 			bl=$(cat /sys/class/backlight/backlight/brightness 2>/dev/null || echo 140)
 			[ "$bl" -lt 25 ] && echo 140 > /sys/class/backlight/backlight/brightness 2>/dev/null || true
+			sc=$(catacomb msg scale 2>/dev/null || echo 1.25)
+			[ "$sc" = "0" ] && catacomb msg scale 1.25 2>/dev/null || true
 			echo 1 > /sys/class/leds/white:kbd_backlight/brightness 2>/dev/null || true
 			catacomb msg dpms on
 		fi
 	fi'
 
-# Power + Volume Up -> emergency brightness restore (160/255)
+# Power + Volume Up -> emergency display rescue (brightness + scale)
 catacomb msg bind-key --trigger press '*' XF86PowerOff+XF86AudioRaiseVolume sh -c \
 	'pkill -SIGINT -xf "sleep 0 0 0 0 0 0 0 0.5";
 	echo 160 > /sys/class/backlight/backlight/brightness 2>/dev/null || true;
+	catacomb msg scale 1.25 2>/dev/null || true;
 	catacomb msg dpms on 2>/dev/null || true;
-	dunstify -t 1200 "Brightness" "Restored (63%)"'
+	dunstify -t 1200 "Display" "Brightness & Scale restored"'
 
 # Power + Volume Down -> screenshot into ~/Pictures
 catacomb msg bind-key --trigger press '*' XF86PowerOff+XF86AudioLowerVolume sh -c \
