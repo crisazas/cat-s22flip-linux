@@ -10,9 +10,9 @@ if [ -e /dev/dri/by-path/platform-1a01000.display-controller-card ]; then
 	export WLR_DRM_DEVICES=/dev/dri/by-path/platform-1a01000.display-controller-card
 fi
 
-# Use wlroots pixman renderer: 480x640 direct NEON blitting is faster for wl_shm
-# apps, uses ~55 MiB less RAM, and eliminates Adreno 308 Freedreno a3xx GPU lockups.
-export WLR_RENDERER=pixman
+# Enable hardware Adreno 308 OpenGL ES 2/3 compositing (linux-dmabuf for GPU apps)
+# while avoiding atomic-commit busy and GTK4 GL lockups.
+export WLR_RENDERER=gles2
 export WLR_DRM_NO_ATOMIC=1
 export GSK_RENDERER=cairo
 

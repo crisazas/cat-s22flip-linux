@@ -59,11 +59,16 @@ ln -sf /usr/share/wayland-sessions/sway-cat-s22flip.desktop /var/lib/tinydm/defa
 udevadm control --reload-rules || true
 rc-service cat-s22flip-multitap restart
 rc-service tinydm stop || true
-for p in catacomb sway cat-s22flip-she dunst wvkbd-mobintl swayidle initrc; do
+# Graceful SIGTERM first so Adreno 308 GPU ringbuffer drains cleanly before restart
+for p in sway catacomb cat-s22flip-she dunst wvkbd-mobintl swayidle initrc; do
+	pkill -TERM -x \"\$p\" 2>/dev/null || true
+done
+sleep 1.2
+for p in sway catacomb cat-s22flip-she dunst wvkbd-mobintl swayidle initrc; do
 	pkill -9 -x \"\$p\" 2>/dev/null || true
 done
 pkill -9 -f \"[c]at-s22flip-lid-watch\" 2>/dev/null || true
-sleep 1
+sleep 0.5
 rc-service tinydm start
 '"
 

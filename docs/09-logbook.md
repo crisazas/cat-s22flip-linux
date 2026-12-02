@@ -625,3 +625,16 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
   - Rotated the live 1.44" outer cover camera preview `180°` in `cover.rs` so
     it is upright (with true selfie mirroring on rear 5MP) when the clamshell
     lid is unfolded.
+- **Adreno 308 Hardware GPU Compositing (`WLR_RENDERER=gles2`) Restored & Verified:**
+  - Root-caused the prior `hangcheck detected gpu lockup rb 0` (`adreno_recover:
+    gpu hw init failed: -22`) to abrupt `pkill -9 -x sway` mid-frame during
+    session restarts; updated `scripts/deploy-shell.sh` to send graceful
+    `SIGTERM` first so Adreno 308 drains its ringbuffer cleanly.
+  - Restored `WLR_RENDERER=gles2` in `pmos/device-cat-s22flip/sway/sway-cat-s22flip-session`
+    (keeping `GSK_RENDERER=cairo` for GTK4 and `tiny-skia` for our Rust shell,
+    while exposing full `linux-dmabuf` Adreno 308 OpenGL ES 2/3 acceleration to
+    all GPU applications).
+  - Verified after clean cold reboot on live hardware: `a300_pm4.fw` +
+    `a300_pfp.fw` loaded cleanly, `HANGS_BOOT=0`, `HOME_GRIM=OK`, `TOGGLED_WS=V[foot]`,
+    `CAM_GRIM=OK` (with `Cover ON` live outer preview active), `HANGS_AFTER=0`,
+    and only **`236 MiB` RAM used / `1528 MiB` available** (`free -m`).
