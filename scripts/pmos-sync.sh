@@ -48,16 +48,18 @@ add_sums() {
 
 add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat,s22flip.sh cat-s22flip.conf HiFi.conf \
 	cat-s22flip-cover-clock.py cat-s22flip-lid-close cat-s22flip-lid-open \
-	90-cat-s22flip-adreno.sh 99-cat-s22flip.rules cat-s22flip-apk.sudoers \
+	90-cat-s22flip-adreno.sh 90-cat-s22flip-wifi.conf 99-cat-s22flip.rules cat-s22flip-apk.sudoers \
 	cat-s22flip-multitap.py cat-s22flip-multitap.initd \
 	sway/sway.conf sway/sway-cat-s22flip-session sway/sway-cat-s22flip.desktop \
 	sway/dunstrc sway/cat-s22flip-osd.sh sway/cat-s22flip-shot.sh \
 	sway/cat-s22flip-perf.sh sway/cat-s22flip-bt-share.sh \
-	sway/cat-s22flip-browser.sh sway/cat-s22flip-ytc.sh \
+	sway/cat-s22flip-browser.sh sway/cat-s22flip-retroarch.sh \
+	sway/cat-s22flip-usb-share.py sway/cat-s22flip-ytc.sh \
 	apps/cat-s22flip-apps.desktop apps/cat-s22flip-browser.desktop apps/cat-s22flip-calc.desktop \
 	apps/cat-s22flip-camera.desktop apps/cat-s22flip-dialer.desktop apps/cat-s22flip-files.desktop \
 	apps/cat-s22flip-gallery.desktop apps/cat-s22flip-games.desktop apps/cat-s22flip-j2me.desktop \
-	apps/cat-s22flip-notifs.desktop apps/cat-s22flip-settings.desktop apps/cat-s22flip-terminal.desktop \
+	apps/cat-s22flip-messages.desktop apps/cat-s22flip-notifs.desktop apps/cat-s22flip-retroarch.desktop \
+	apps/cat-s22flip-settings.desktop apps/cat-s22flip-terminal.desktop \
 	apps/cat-s22flip-torch.desktop apps/cat-s22flip-ytc.desktop \
 	cat-s22flip-shell
 add_sums "$krn_dst" vmlinuz qm215-cat-s22flip.dtb kernel.release modules.tar.gz

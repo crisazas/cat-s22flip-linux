@@ -236,7 +236,7 @@ fn icon_for_app(app_id: &str, title: &str) -> &'static str {
     let low = format!("{} {}", app_id, title).to_ascii_lowercase();
     if low.contains("camera") {
         "camera"
-    } else if low.contains("chromium") || low.contains("firefox") || low.contains("badwolf") || low.contains("browser") {
+    } else if low.contains("falkon") || low.contains("chromium") || low.contains("firefox") || low.contains("badwolf") || low.contains("browser") {
         "browser"
     } else if low.contains("files") || low.contains("pcmanfm") {
         "files"
@@ -246,11 +246,11 @@ fn icon_for_app(app_id: &str, title: &str) -> &'static str {
         "calc"
     } else if low.contains("gallery") || low.contains("imv") || low.contains("photo") || low.contains("mpv") || low.contains("yt_ui") || low.contains("ytc") {
         "photos"
-    } else if low.contains("apps") || low.contains("store") || low.contains("games") || low.contains("j2me") {
+    } else if low.contains("apps") || low.contains("store") || low.contains("games") || low.contains("j2me") || low.contains("retroarch") {
         "apps"
     } else if low.contains("notif") {
         "bell"
-    } else if low.contains("phone") || low.contains("dialer") {
+    } else if low.contains("phone") || low.contains("dialer") || low.contains("messages") || low.contains("sms") {
         "phone"
     } else {
         "tasks"
@@ -286,8 +286,17 @@ fn pretty_title(app_id: &str, title: &str) -> String {
     if low.contains("cat-s22flip-j2me") {
         return "FreeJ2ME-Plus".into();
     }
+    if low.contains("cat-s22flip-messages") {
+        return "Messages (SMS)".into();
+    }
+    if low.contains("retroarch") {
+        return "RetroArch".into();
+    }
     if low.contains("yt_ui") || low.contains("ytc") {
         return "YouTube (ytc)".into();
+    }
+    if low.contains("falkon") {
+        return if title.is_empty() { "Browser (Falkon)".into() } else { format!("Web: {}", title) };
     }
     if low.contains("chromium") {
         return if title.is_empty() { "Browser (Chromium)".into() } else { format!("Web: {}", title) };
@@ -412,7 +421,7 @@ pub fn sway_launch_or_focus(app_id_needle: &str, bin: &str, args: &[&str]) {
 
     let ws = match needle.as_str() {
         "cat-s22flip-camera" => 2,
-        "chromium" | "firefox" | "badwolf" | "org.hacktivis.badwolf" | "cat-s22flip-browser" => 3,
+        "falkon" | "org.kde.falkon" | "chromium" | "firefox" | "badwolf" | "org.hacktivis.badwolf" | "cat-s22flip-browser" => 3,
         "cat-s22flip-files" => 4,
         "cat-s22flip-terminal" => 5,
         "cat-s22flip-calc" => 6,
@@ -423,9 +432,11 @@ pub fn sway_launch_or_focus(app_id_needle: &str, bin: &str, args: &[&str]) {
         "cat-s22flip-games" => 11,
         "cat-s22flip-j2me" => 12,
         "yt_ui" | "ytc" => 13,
+        "cat-s22flip-messages" => 14,
+        "retroarch" | "com.libretro.retroarch" => 15,
         _ => {
             let used: Vec<i32> = wins.iter().map(|w| w.workspace).collect();
-            (14..=19).find(|n| !used.contains(n)).unwrap_or(14)
+            (16..=20).find(|n| !used.contains(n)).unwrap_or(16)
         }
     };
     sway_cmd(&format!("workspace number {}", ws));
@@ -559,6 +570,8 @@ pub fn handle_hardware_button(btn: &str) {
                     send_app_ipc("games", "back");
                 } else if w.app_id.starts_with("cat-s22flip-j2me") {
                     send_app_ipc("j2me", "back");
+                } else if w.app_id.starts_with("cat-s22flip-messages") {
+                    send_app_ipc("messages", "back");
                 } else if w.app_id.starts_with("cat-s22flip-apps") {
                     send_app_ipc("apps", "back");
                 } else if w.app_id.starts_with("cat-s22flip-camera")

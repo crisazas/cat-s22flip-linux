@@ -3,20 +3,31 @@ maintainer="crisazas <114834266+crisazas@users.noreply.github.com>"
 pkgname=device-cat-s22flip
 pkgdesc="Cat S22 Flip"
 pkgver=1
-pkgrel=5
+pkgrel=6
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
 options="!check !archcheck"
 depends="
 	bluez-obexd
-	chromium
 	dunst
+	falkon
 	firmware-qcom-adreno-a300
 	firmware-qcom-db410c-wcnss-nv
 	font-dejavu
 	grim
+	iw
 	libcamera-tools
+	libretro-beetle-pce-fast
+	libretro-core-info
+	libretro-fbneo
+	libretro-fceumm
+	libretro-gambatte
+	libretro-genesis-plus-gx
+	libretro-mgba
+	libretro-pcsx-rearmed
+	libretro-snes9x
+	libretro-stella2014
 	linux-postmarketos-cat-s22flip
 	mesa-dri-gallium
 	mpv
@@ -26,6 +37,7 @@ depends="
 	postmarketos-base
 	qmi-utils
 	qrtr
+	retroarch
 	rmtfs
 	rmtfs-openrc
 	sdl2
@@ -48,6 +60,7 @@ source="
 	cat-s22flip-lid-close
 	cat-s22flip-lid-open
 	90-cat-s22flip-adreno.sh
+	90-cat-s22flip-wifi.conf
 	99-cat-s22flip.rules
 	cat-s22flip-apk.sudoers
 	cat-s22flip-multitap.py
@@ -61,6 +74,8 @@ source="
 	sway/cat-s22flip-perf.sh
 	sway/cat-s22flip-bt-share.sh
 	sway/cat-s22flip-browser.sh
+	sway/cat-s22flip-retroarch.sh
+	sway/cat-s22flip-usb-share.py
 	sway/cat-s22flip-ytc.sh
 	apps/cat-s22flip-apps.desktop
 	apps/cat-s22flip-browser.desktop
@@ -71,7 +86,9 @@ source="
 	apps/cat-s22flip-gallery.desktop
 	apps/cat-s22flip-games.desktop
 	apps/cat-s22flip-j2me.desktop
+	apps/cat-s22flip-messages.desktop
 	apps/cat-s22flip-notifs.desktop
+	apps/cat-s22flip-retroarch.desktop
 	apps/cat-s22flip-settings.desktop
 	apps/cat-s22flip-terminal.desktop
 	apps/cat-s22flip-torch.desktop
@@ -110,6 +127,10 @@ package() {
 		"$pkgdir"/usr/local/bin/cat-s22flip-bt-share
 	install -Dm755 "$srcdir"/cat-s22flip-browser.sh \
 		"$pkgdir"/usr/local/bin/cat-s22flip-browser
+	install -Dm755 "$srcdir"/cat-s22flip-retroarch.sh \
+		"$pkgdir"/usr/local/bin/cat-s22flip-retroarch
+	install -Dm755 "$srcdir"/cat-s22flip-usb-share.py \
+		"$pkgdir"/usr/local/bin/cat-s22flip-usb-share
 	install -Dm755 "$srcdir"/cat-s22flip-ytc.sh \
 		"$pkgdir"/usr/local/bin/cat-s22flip-ytc
 	install -Dm755 "$srcdir"/sway-cat-s22flip-session \
@@ -122,6 +143,8 @@ package() {
 
 	install -Dm644 "$srcdir"/90-cat-s22flip-adreno.sh \
 		"$pkgdir"/etc/profile.d/90-cat-s22flip-adreno.sh
+	install -Dm644 "$srcdir"/90-cat-s22flip-wifi.conf \
+		"$pkgdir"/etc/NetworkManager/conf.d/90-cat-s22flip-wifi.conf
 	install -Dm440 "$srcdir"/cat-s22flip-apk.sudoers \
 		"$pkgdir"/etc/sudoers.d/cat-s22flip-apk
 

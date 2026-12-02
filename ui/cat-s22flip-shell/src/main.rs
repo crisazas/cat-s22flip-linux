@@ -11,6 +11,7 @@ mod ui_files;
 mod ui_gallery;
 mod ui_games;
 mod ui_j2me;
+mod ui_messages;
 mod ui_notifs;
 mod ui_shell;
 mod ui_terminal;
@@ -50,6 +51,7 @@ fn main() {
         "--notifs" | "--notifications" => ui_notifs::run_notifs(),
         "--games" | "--arcade" => ui_games::run_games(),
         "--j2me" | "--freej2me" => ui_j2me::run_j2me(args.next()),
+        "--messages" | "--sms" => ui_messages::run_messages(),
         _ => ui_shell::run_shell(Tab::Home, false),
     }
 }

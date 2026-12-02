@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Web Browser
-Comment=GPU-accelerated Chromium with D-pad spatial navigation
+Comment=Falkon Qt6 WebEngine browser with AdBlock & D-pad spatial navigation
 Exec=/usr/local/bin/cat-s22flip-browser
 Icon=web-browser
 Terminal=false

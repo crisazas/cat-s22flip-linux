@@ -8,15 +8,23 @@ pub enum ThemeId {
     Retro,
     Arctic,
     Crimson,
+    Synthwave,
+    Forest,
+    Paper,
+    Mono,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 5] = [
+    pub const ALL: [ThemeId; 9] = [
         ThemeId::Amber,
         ThemeId::Matrix,
         ThemeId::Retro,
         ThemeId::Arctic,
         ThemeId::Crimson,
+        ThemeId::Synthwave,
+        ThemeId::Forest,
+        ThemeId::Paper,
+        ThemeId::Mono,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -26,6 +34,10 @@ impl ThemeId {
             ThemeId::Retro => "retro",
             ThemeId::Arctic => "arctic",
             ThemeId::Crimson => "crimson",
+            ThemeId::Synthwave => "synthwave",
+            ThemeId::Forest => "forest",
+            ThemeId::Paper => "paper",
+            ThemeId::Mono => "mono",
         }
     }
 
@@ -36,6 +48,10 @@ impl ThemeId {
             ThemeId::Retro => "Classic LCD",
             ThemeId::Arctic => "Arctic Ice",
             ThemeId::Crimson => "Tactical Red",
+            ThemeId::Synthwave => "Cyber Vapor",
+            ThemeId::Forest => "Emerald Pine",
+            ThemeId::Paper => "Daylight Paper",
+            ThemeId::Mono => "OLED Minimal",
         }
     }
 
@@ -46,6 +62,10 @@ impl ThemeId {
             ThemeId::Retro => "Monochrome olive backlit retro LCD",
             ThemeId::Arctic => "Midnight navy & crisp glacier cyan",
             ThemeId::Crimson => "Stealth night-vision dark crimson",
+            ThemeId::Synthwave => "Deep indigo, neon magenta & electric cyan",
+            ThemeId::Forest => "Dark pine slate & fresh mint emerald",
+            ThemeId::Paper => "High-contrast light mode for outdoors",
+            ThemeId::Mono => "Pure black & crisp monochrome white",
         }
     }
 
@@ -55,6 +75,10 @@ impl ThemeId {
             "retro" | "lcd" | "classic" => ThemeId::Retro,
             "arctic" | "ice" | "nord" => ThemeId::Arctic,
             "crimson" | "red" | "stealth" => ThemeId::Crimson,
+            "synthwave" | "vapor" | "cyber" => ThemeId::Synthwave,
+            "forest" | "emerald" | "pine" => ThemeId::Forest,
+            "paper" | "light" | "daylight" => ThemeId::Paper,
+            "mono" | "oled" | "minimal" => ThemeId::Mono,
             _ => ThemeId::Amber,
         }
     }
@@ -134,7 +158,11 @@ impl CoverTheme {
             CoverTheme::Fixed(ThemeId::Matrix) => CoverTheme::Fixed(ThemeId::Retro),
             CoverTheme::Fixed(ThemeId::Retro) => CoverTheme::Fixed(ThemeId::Arctic),
             CoverTheme::Fixed(ThemeId::Arctic) => CoverTheme::Fixed(ThemeId::Crimson),
-            CoverTheme::Fixed(ThemeId::Crimson) => CoverTheme::Follow,
+            CoverTheme::Fixed(ThemeId::Crimson) => CoverTheme::Fixed(ThemeId::Synthwave),
+            CoverTheme::Fixed(ThemeId::Synthwave) => CoverTheme::Fixed(ThemeId::Forest),
+            CoverTheme::Fixed(ThemeId::Forest) => CoverTheme::Fixed(ThemeId::Paper),
+            CoverTheme::Fixed(ThemeId::Paper) => CoverTheme::Fixed(ThemeId::Mono),
+            CoverTheme::Fixed(ThemeId::Mono) => CoverTheme::Follow,
         }
     }
 
@@ -311,6 +339,106 @@ impl Theme {
                 is_light: false,
                 matrix_rain: false,
             },
+            ThemeId::Synthwave => Self {
+                id,
+                bg: Rgba(15, 10, 30, 255),
+                bar_bg: Rgba(20, 12, 40, 255),
+                surface: Rgba(28, 18, 54, 255),
+                surface_hi: Rgba(42, 26, 78, 255),
+                border: Rgba(92, 46, 148, 255),
+                accent: Rgba(255, 64, 180, 255),
+                accent_dim: Rgba(78, 20, 62, 255),
+                accent_fg: Rgba(255, 245, 252, 255),
+                ok: Rgba(0, 240, 208, 255),
+                ok_dim: Rgba(12, 56, 62, 255),
+                info: Rgba(56, 212, 255, 255),
+                info_dim: Rgba(18, 48, 76, 255),
+                purple: Rgba(196, 128, 255, 255),
+                danger: Rgba(255, 82, 108, 255),
+                danger_dim: Rgba(74, 20, 36, 255),
+                text: Rgba(248, 238, 255, 255),
+                muted: Rgba(168, 138, 206, 255),
+                radius: 12.0,
+                radius_sm: 7.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::Forest => Self {
+                id,
+                bg: Rgba(10, 18, 15, 255),
+                bar_bg: Rgba(13, 24, 20, 255),
+                surface: Rgba(20, 34, 28, 255),
+                surface_hi: Rgba(28, 48, 40, 255),
+                border: Rgba(48, 86, 70, 255),
+                accent: Rgba(52, 211, 153, 255),
+                accent_dim: Rgba(16, 60, 44, 255),
+                accent_fg: Rgba(8, 20, 14, 255),
+                ok: Rgba(110, 231, 183, 255),
+                ok_dim: Rgba(18, 56, 44, 255),
+                info: Rgba(251, 191, 36, 255),
+                info_dim: Rgba(60, 46, 14, 255),
+                purple: Rgba(167, 243, 208, 255),
+                danger: Rgba(248, 113, 113, 255),
+                danger_dim: Rgba(66, 24, 26, 255),
+                text: Rgba(236, 250, 244, 255),
+                muted: Rgba(132, 174, 156, 255),
+                radius: 14.0,
+                radius_sm: 8.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::Paper => Self {
+                id,
+                bg: Rgba(242, 244, 248, 255),
+                bar_bg: Rgba(230, 234, 242, 255),
+                surface: Rgba(255, 255, 255, 255),
+                surface_hi: Rgba(226, 232, 242, 255),
+                border: Rgba(180, 190, 206, 255),
+                accent: Rgba(217, 119, 6, 255),
+                accent_dim: Rgba(254, 243, 199, 255),
+                accent_fg: Rgba(255, 255, 255, 255),
+                ok: Rgba(22, 163, 74, 255),
+                ok_dim: Rgba(220, 252, 231, 255),
+                info: Rgba(2, 132, 199, 255),
+                info_dim: Rgba(224, 242, 254, 255),
+                purple: Rgba(124, 58, 237, 255),
+                danger: Rgba(220, 38, 38, 255),
+                danger_dim: Rgba(254, 226, 226, 255),
+                text: Rgba(17, 24, 39, 255),
+                muted: Rgba(92, 104, 122, 255),
+                radius: 12.0,
+                radius_sm: 7.0,
+                border_w: 1.5,
+                is_light: true,
+                matrix_rain: false,
+            },
+            ThemeId::Mono => Self {
+                id,
+                bg: Rgba(0, 0, 0, 255),
+                bar_bg: Rgba(8, 8, 8, 255),
+                surface: Rgba(16, 16, 16, 255),
+                surface_hi: Rgba(34, 34, 34, 255),
+                border: Rgba(84, 84, 84, 255),
+                accent: Rgba(255, 255, 255, 255),
+                accent_dim: Rgba(42, 42, 42, 255),
+                accent_fg: Rgba(0, 0, 0, 255),
+                ok: Rgba(220, 220, 220, 255),
+                ok_dim: Rgba(36, 36, 36, 255),
+                info: Rgba(200, 200, 200, 255),
+                info_dim: Rgba(36, 36, 36, 255),
+                purple: Rgba(210, 210, 210, 255),
+                danger: Rgba(255, 92, 92, 255),
+                danger_dim: Rgba(60, 18, 18, 255),
+                text: Rgba(255, 255, 255, 255),
+                muted: Rgba(150, 150, 150, 255),
+                radius: 8.0,
+                radius_sm: 4.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
         }
     }
 }
@@ -322,6 +450,8 @@ pub struct Prefs {
     pub animations: bool,
     pub haptics: bool,
     pub large_text: bool,
+    pub ui_sounds: bool,
+    pub sharp_corners: bool,
     pub cover_theme: CoverTheme,
     pub cover_style: CoverStyle,
     pub cover_secs: u32,
@@ -337,6 +467,8 @@ impl Default for Prefs {
             animations: true,
             haptics: true,
             large_text: false,
+            ui_sounds: false,
+            sharp_corners: false,
             cover_theme: CoverTheme::Follow,
             cover_style: CoverStyle::Digital,
             cover_secs: 8,
@@ -365,6 +497,8 @@ impl Prefs {
                     "animations" => p.animations = v.trim() != "0" && v.trim() != "false",
                     "haptics" => p.haptics = v.trim() != "0" && v.trim() != "false",
                     "large_text" => p.large_text = v.trim() == "1" || v.trim() == "true",
+                    "ui_sounds" => p.ui_sounds = v.trim() == "1" || v.trim() == "true",
+                    "sharp_corners" => p.sharp_corners = v.trim() == "1" || v.trim() == "true",
                     "cover_theme" => p.cover_theme = CoverTheme::from_str(v),
                     "cover_style" => p.cover_style = CoverStyle::from_str(v),
                     "cover_secs" => {
@@ -389,12 +523,14 @@ impl Prefs {
             let _ = fs::create_dir_all(dir);
         }
         let body = format!(
-            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\ncover_theme={}\ncover_style={}\ncover_secs={}\ncover_cam_preview={}\nperf_mode={}\n",
+            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\nui_sounds={}\nsharp_corners={}\ncover_theme={}\ncover_style={}\ncover_secs={}\ncover_cam_preview={}\nperf_mode={}\n",
             self.theme.as_str(),
             if self.clock_24h { 1 } else { 0 },
             if self.animations { 1 } else { 0 },
             if self.haptics { 1 } else { 0 },
             if self.large_text { 1 } else { 0 },
+            if self.ui_sounds { 1 } else { 0 },
+            if self.sharp_corners { 1 } else { 0 },
             self.cover_theme.as_str(),
             self.cover_style.as_str(),
             self.cover_secs,
@@ -405,7 +541,12 @@ impl Prefs {
     }
 
     pub fn theme_colors(&self) -> Theme {
-        Theme::from_id(self.theme)
+        let mut t = Theme::from_id(self.theme);
+        if self.sharp_corners {
+            t.radius = 3.0;
+            t.radius_sm = 2.0;
+        }
+        t
     }
 
     pub fn cover_theme_colors(&self) -> Theme {

@@ -25,4 +25,27 @@ export QT_QPA_PLATFORM=wayland
 export MOZ_ENABLE_WAYLAND=1
 export GDK_BACKEND=wayland
 
+# Start PipeWire audio stack (PipeWire + PulseAudio compat + WirePlumber UCM2 manager)
+# inside the session D-Bus so speaker, earpiece, headset, Bluetooth, mpv, ytc, FreeJ2ME,
+# RetroArch, and UI sound effects all have live low-latency sound.
+if command -v pipewire >/dev/null 2>&1; then
+	pkill -x wireplumber 2>/dev/null || true
+	pkill -x pipewire-pulse 2>/dev/null || true
+	pkill -x pipewire 2>/dev/null || true
+	pipewire >/dev/null 2>&1 &
+	sleep 0.25
+	if command -v pipewire-pulse >/dev/null 2>&1; then
+		pipewire-pulse >/dev/null 2>&1 &
+	fi
+	if command -v wireplumber >/dev/null 2>&1; then
+		wireplumber >/dev/null 2>&1 &
+	fi
+	# Ensure default audio sink is unmuted at a sensible startup level once WirePlumber initializes
+	(
+		sleep 2.0
+		wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
+		wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.75 >/dev/null 2>&1 || true
+	) &
+fi
+
 exec sway -c /etc/cat-s22flip/sway.conf

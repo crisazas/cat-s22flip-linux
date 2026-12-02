@@ -410,7 +410,9 @@ pub fn run_j2me(initial_jar: Option<String>) {
     let mut prefs = Prefs::load();
 
     let mut games = scan_jar_games();
-    let mut selected: usize = 0;
+    // Focus index: 0..4 = 2x2 config pills (0:Screen, 1:Sound, 2:FPS, 3:Phone),
+    // 4 + i = games[i]. Default to first game if present, else Screen pill (0).
+    let mut focus_idx: usize = if games.is_empty() { 0 } else { 4 };
     let mut scroll: usize = 0;
     let mut res_idx: usize = 0; // 240x320 default (exact 2x on 480x640!)
     let mut phone_idx: usize = 0;
@@ -536,55 +538,107 @@ pub fn run_j2me(initial_jar: Option<String>) {
                         let list_top = 150.0;
                         let row_h = 56.0;
                         let vis_rows = (((h - list_top - 48.0) / row_h).floor() as usize).max(1);
+                        let sync_scroll = |fi: usize, sc: &mut usize| {
+                            if fi >= 4 {
+                                let gi = fi - 4;
+                                if gi < *sc {
+                                    *sc = gi;
+                                } else if gi >= *sc + vis_rows {
+                                    *sc = gi + 1 - vis_rows;
+                                }
+                            }
+                        };
                         match act {
                             KeyAction::Up => {
-                                if selected > 0 {
-                                    selected -= 1;
-                                    if selected < scroll {
-                                        scroll = selected;
+                                focus_idx = match focus_idx {
+                                    0 => {
+                                        if games.is_empty() { 2 } else { 4 + games.len() - 1 }
                                     }
-                                }
+                                    1 => {
+                                        if games.is_empty() { 3 } else { 4 + games.len() - 1 }
+                                    }
+                                    2 => 0,
+                                    3 => 1,
+                                    4 => 2,
+                                    i => i - 1,
+                                };
+                                sync_scroll(focus_idx, &mut scroll);
                                 dirty = true;
                             }
                             KeyAction::Down => {
-                                if !games.is_empty() && selected + 1 < games.len() {
-                                    selected += 1;
-                                    if selected >= scroll + vis_rows {
-                                        scroll = selected + 1 - vis_rows;
+                                focus_idx = match focus_idx {
+                                    0 => 2,
+                                    1 => 3,
+                                    2 => if games.is_empty() { 0 } else { 4 },
+                                    3 => if games.is_empty() { 1 } else { 4 },
+                                    i => {
+                                        let gi = i - 4;
+                                        if gi + 1 < games.len() { i + 1 } else { 0 }
                                     }
-                                }
+                                };
+                                sync_scroll(focus_idx, &mut scroll);
                                 dirty = true;
                             }
                             KeyAction::Left => {
-                                res_idx = (res_idx + RESOLUTIONS.len() - 1) % RESOLUTIONS.len();
+                                focus_idx = match focus_idx {
+                                    0 => 1,
+                                    1 => 0,
+                                    2 => 3,
+                                    3 => 2,
+                                    _ => 0,
+                                };
                                 dirty = true;
                             }
                             KeyAction::Right => {
-                                res_idx = (res_idx + 1) % RESOLUTIONS.len();
+                                focus_idx = match focus_idx {
+                                    0 => 1,
+                                    1 => 0,
+                                    2 => 3,
+                                    3 => 2,
+                                    _ => 1,
+                                };
                                 dirty = true;
                             }
-                            KeyAction::Enter => {
-                                if let Some(g) = games.get(selected).cloned() {
-                                    let (rw, rh) = RESOLUTIONS[res_idx];
-                                    status_msg.clear();
-                                    match J2meSession::start(
-                                        &g.path,
-                                        rw,
-                                        rh,
-                                        PHONE_TYPES[phone_idx].0,
-                                        if fps_60 { 60 } else { 30 },
-                                        sound_on,
-                                        prefs.haptics,
-                                    ) {
-                                        Ok(sess) => {
-                                            set_input_mode_req("dial");
-                                            session = Some(sess);
-                                        }
-                                        Err(e) => status_msg = e,
-                                    }
+                            KeyAction::Enter => match focus_idx {
+                                0 => {
+                                    res_idx = (res_idx + 1) % RESOLUTIONS.len();
                                     dirty = true;
                                 }
-                            }
+                                1 => {
+                                    sound_on = !sound_on;
+                                    dirty = true;
+                                }
+                                2 => {
+                                    fps_60 = !fps_60;
+                                    dirty = true;
+                                }
+                                3 => {
+                                    phone_idx = (phone_idx + 1) % PHONE_TYPES.len();
+                                    dirty = true;
+                                }
+                                i => {
+                                    if let Some(g) = games.get(i - 4).cloned() {
+                                        let (rw, rh) = RESOLUTIONS[res_idx];
+                                        status_msg.clear();
+                                        match J2meSession::start(
+                                            &g.path,
+                                            rw,
+                                            rh,
+                                            PHONE_TYPES[phone_idx].0,
+                                            if fps_60 { 60 } else { 30 },
+                                            sound_on,
+                                            prefs.haptics,
+                                        ) {
+                                            Ok(sess) => {
+                                                set_input_mode_req("dial");
+                                                session = Some(sess);
+                                            }
+                                            Err(e) => status_msg = e,
+                                        }
+                                        dirty = true;
+                                    }
+                                }
+                            },
                             KeyAction::Back | KeyAction::Home => {
                                 sway_cmd("workspace number 1");
                             }
@@ -673,16 +727,20 @@ pub fn run_j2me(initial_jar: Option<String>) {
                         } else if y >= 58.0 && y < 100.0 {
                             // Settings row 1: Resolution | Sound
                             if x < w * 0.5 {
+                                focus_idx = 0;
                                 res_idx = (res_idx + 1) % RESOLUTIONS.len();
                             } else {
+                                focus_idx = 1;
                                 sound_on = !sound_on;
                             }
                             dirty = true;
                         } else if y >= 104.0 && y < 142.0 {
                             // Settings row 2: FPS | Phone Layout
                             if x < w * 0.5 {
+                                focus_idx = 2;
                                 fps_60 = !fps_60;
                             } else {
+                                focus_idx = 3;
                                 phone_idx = (phone_idx + 1) % PHONE_TYPES.len();
                             }
                             dirty = true;
@@ -690,7 +748,7 @@ pub fn run_j2me(initial_jar: Option<String>) {
                             let row_h = 56.0;
                             let idx = scroll + ((y - 150.0) / row_h) as usize;
                             if let Some(g) = games.get(idx).cloned() {
-                                selected = idx;
+                                focus_idx = 4 + idx;
                                 let (rw, rh) = RESOLUTIONS[res_idx];
                                 status_msg.clear();
                                 match J2meSession::start(
@@ -780,7 +838,7 @@ pub fn run_j2me(initial_jar: Option<String>) {
                     &mut fonts,
                     &th,
                     &games,
-                    selected,
+                    focus_idx,
                     scroll,
                     RESOLUTIONS[res_idx],
                     sound_on,
@@ -803,7 +861,7 @@ fn draw_j2me_library(
     fonts: &mut FontCache,
     th: &Theme,
     games: &[JarGame],
-    selected: usize,
+    focus_idx: usize,
     scroll: usize,
     res: (u32, u32),
     sound_on: bool,
@@ -826,7 +884,7 @@ fn draw_j2me_library(
     c.stroke_rrect(w - 82.0, 9.0, 72.0, 34.0, th.radius_sm, 1.0, th.border);
     c.draw_text_centered(fonts, "Rescan", w - 46.0, 31.0, 12.5, true, th.text);
 
-    // 2x2 Settings bar (y: 58..142)
+    // 2x2 Settings bar (y: 58..142) — fully navigable via D-pad + Enter!
     let hw = (w - 32.0) * 0.5;
     let pills = [
         (12.0, 58.0, format!("Screen: {}x{}", res.0, res.1), th.accent),
@@ -834,10 +892,11 @@ fn draw_j2me_library(
         (12.0, 102.0, format!("Target: {} FPS", if fps_60 { 60 } else { 30 }), th.info),
         (20.0 + hw, 102.0, format!("Phone: {}", phone_lbl), th.text),
     ];
-    for (px, py, lbl, col) in pills {
-        c.fill_rrect(px, py, hw, 36.0, th.radius_sm, th.surface);
-        c.stroke_rrect(px, py, hw, 36.0, th.radius_sm, 1.0, th.border);
-        c.draw_text_centered(fonts, &lbl, px + hw * 0.5, py + 23.0, 12.5, true, col);
+    for (pi, (px, py, lbl, col)) in pills.iter().enumerate() {
+        let is_foc = focus_idx == pi;
+        c.fill_rrect(*px, *py, hw, 36.0, th.radius_sm, if is_foc { th.surface_hi } else { th.surface });
+        c.stroke_rrect(*px, *py, hw, 36.0, th.radius_sm, if is_foc { 2.5 } else { 1.0 }, if is_foc { th.accent } else { th.border });
+        c.draw_text_centered(fonts, lbl, *px + hw * 0.5, *py + 23.0, 12.5, true, *col);
     }
 
     let list_top = 150.0;
@@ -857,7 +916,7 @@ fn draw_j2me_library(
             }
             let g = &games[idx];
             let ry = list_top + (r as f32) * row_h;
-            let is_sel = idx == selected;
+            let is_sel = focus_idx == 4 + idx;
             c.fill_rrect(12.0, ry + 2.0, w - 24.0, row_h - 6.0, th.radius_sm, if is_sel { th.surface_hi } else { th.surface });
             c.stroke_rrect(12.0, ry + 2.0, w - 24.0, row_h - 6.0, th.radius_sm, if is_sel { 2.0 } else { 1.0 }, if is_sel { th.accent } else { th.border });
             c.fill_rrect(20.0, ry + 12.0, 38.0, 28.0, 5.0, th.bg);
@@ -894,7 +953,7 @@ fn draw_j2me_library(
     );
     c.draw_text_centered(
         fonts,
-        "OK: Play  |  L/R: Resolution  |  Back: Exit game",
+        "D-Pad: Config & Games  |  OK: Toggle / Play  |  Back: Exit",
         w * 0.5,
         h - 10.0,
         11.0,

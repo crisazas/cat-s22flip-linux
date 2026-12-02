@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Messages (SMS)
+Comment=Native Rust SMS messaging powered by ModemManager
+Exec=/usr/local/bin/cat-s22flip-shell --messages
+Icon=mail-message
+Terminal=false
+Categories=Network;Chat;

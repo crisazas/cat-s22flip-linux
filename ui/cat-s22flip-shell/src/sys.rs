@@ -852,6 +852,76 @@ pub fn haptic_if(enabled: bool, ms: u32) {
     }
 }
 
+fn ensure_ui_wav(path: &str, f0: f32, f1: f32, ms: u32, amp: f32) {
+    if std::path::Path::new(path).is_file() {
+        return;
+    }
+    let sr: u32 = 22050;
+    let n = ((sr * ms) / 1000).max(120) as usize;
+    let data_bytes = (n * 2) as u32;
+    let mut wav = Vec::with_capacity(44 + data_bytes as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&sr.to_le_bytes());
+    wav.extend_from_slice(&(sr * 2).to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_bytes.to_le_bytes());
+    let mut phase = 0.0f32;
+    for i in 0..n {
+        let t = i as f32 / n as f32;
+        let freq = f0 + (f1 - f0) * t;
+        phase += 2.0 * std::f32::consts::PI * freq / (sr as f32);
+        let env = (1.0 - t) * (1.0 - (-t * 28.0).exp());
+        let s = (phase.sin() * env * amp * 32767.0).clamp(-32767.0, 32767.0) as i16;
+        wav.extend_from_slice(&s.to_le_bytes());
+    }
+    let _ = fs::write(path, wav);
+}
+
+/// Optional subtle UI sound effects (0=nav tick, 1=confirm chirp, 2=back tone).
+pub fn ui_sound_if(enabled: bool, kind: u8) {
+    if !enabled {
+        return;
+    }
+    let (path, f0, f1, ms, amp) = match kind {
+        1 => ("/tmp/cat-sfx-ok.wav", 980.0, 1480.0, 34, 0.24),
+        2 => ("/tmp/cat-sfx-back.wav", 740.0, 480.0, 28, 0.20),
+        _ => ("/tmp/cat-sfx-tick.wav", 1100.0, 860.0, 18, 0.16),
+    };
+    ensure_ui_wav(path, f0, f1, ms, amp);
+    launch_detached("pw-play", &[path]);
+}
+
+pub fn usb_share_active() -> bool {
+    if let Some(pid) = read_pid("/tmp/cat-s22flip-usb-share.pid") {
+        if let Ok(cmd) = fs::read_to_string(format!("/proc/{}/cmdline", pid)) {
+            return cmd.contains("cat-s22flip-usb-share");
+        }
+    }
+    false
+}
+
+pub fn toggle_usb_share() -> bool {
+    if let Some(pid) = read_pid("/tmp/cat-s22flip-usb-share.pid") {
+        if fs::read_to_string(format!("/proc/{}/cmdline", pid))
+            .map(|c| c.contains("cat-s22flip-usb-share"))
+            .unwrap_or(false)
+        {
+            kill_pid(pid);
+            let _ = fs::remove_file("/tmp/cat-s22flip-usb-share.pid");
+            return false;
+        }
+    }
+    launch_detached("/usr/local/bin/cat-s22flip-usb-share", &[]);
+    true
+}
+
 /// Request a specific multitap mode ("abc", "ABC", "123", or "dial") from cat-s22flip-multitap.
 pub fn set_input_mode_req(mode: &str) {
     let _ = fs::write("/run/cat-s22flip-mode-req", format!("{}\n", mode));

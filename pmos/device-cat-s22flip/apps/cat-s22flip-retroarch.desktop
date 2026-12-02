@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=RetroArch
+Comment=Multi-console GPU emulator (NES, SNES, GBC, GBA, Genesis, PS1, Arcade)
+Exec=/usr/local/bin/cat-s22flip-retroarch
+Icon=retroarch
+Terminal=false
+Categories=Game;Emulator;

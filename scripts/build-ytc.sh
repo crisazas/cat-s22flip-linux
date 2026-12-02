@@ -13,6 +13,10 @@ if [ ! -d "$src/.git" ]; then
 	mkdir -p "$root/out/src"
 	git clone --depth 1 https://github.com/christopher-roelofs/ytc.git "$src"
 fi
+if [ -f "$root/pmos/device-cat-s22flip/patches/ytc-cats22-keypad.patch" ]; then
+	git -C "$src" apply --check "$root/pmos/device-cat-s22flip/patches/ytc-cats22-keypad.patch" 2>/dev/null \
+		&& git -C "$src" apply "$root/pmos/device-cat-s22flip/patches/ytc-cats22-keypad.patch" || true
+fi
 
 tar -C "$root/out/src" --exclude=.git -czf /tmp/ytc-src.tar.gz ytc
 sshpass -p "$pass" scp -o StrictHostKeyChecking=no /tmp/ytc-src.tar.gz "$host:/tmp/"

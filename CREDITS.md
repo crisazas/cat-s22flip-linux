@@ -31,7 +31,8 @@ are built upon the work of many free and open-source software projects and contr
   manager, OpenRC init, and static musl toolchain (MIT).
 - **Sway & wlroots** — Lightweight Wayland tiling compositor, IPC protocol, and native
   flip-lid / hardware keybind support (MIT).
-- **Chromium** — Full GPU-accelerated Wayland web browser with native `--enable-spatial-navigation` for physical D-pad browsing (BSD-3-Clause).
+- **Falkon (KDE / Qt6 WebEngine)** (`falkon.org`) — Lightweight, full-featured Qt6 WebEngine web browser with built-in AdBlock and spatial navigation for physical D-pad browsing (GPL-3.0).
+- **Chromium** — Optional full Wayland web browser fallback (BSD-3-Clause).
 - **BadWolf & WebKitGTK** (`hacktivis.me/projects/badwolf`) — Optional minimalist fallback web browser (BSD-3-Clause / LGPL-2.1).
 - **OpenJDK 17 (`openjdk17-jre`)** — Java Virtual Machine runtime powering FreeJ2ME-Plus (GPL-2.0 with Classpath Exception).
 - **SDL2 (`libsdl2`)** — Native Wayland + OpenGL ES 2.0 media/UI layer powering `ytc` (Zlib).
@@ -82,3 +83,19 @@ are built upon the work of many free and open-source software projects and contr
   - Licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**.
   - Includes third-party components: **JLayer** (LGPL-2.1), **ObjectWeb ASM**
     (BSD-3-Clause), and **MascotME / MascotCapsuleV3** by Roman Lahin (`rmn20`, MIT).
+
+## RetroArch & Libretro Emulation Cores
+
+- **[RetroArch & Libretro](https://www.libretro.com/)** — Open-source emulation frontend
+  running on native Wayland with Adreno 308 OpenGL ES 2.0 (`video_driver = "gl"`),
+  PipeWire audio, and 1:1 Cat S22 Flip keypad mapping (GPL-3.0).
+- **Pre-installed 60-FPS Libretro Cores** (Alpine `edge` `aarch64`):
+  - **FCEUmm** (NES / Famicom, GPL-2.0)
+  - **Snes9x** (Super Nintendo / SNES, non-commercial / Snes9x license)
+  - **Gambatte** (Game Boy / Game Boy Color, GPL-2.0)
+  - **mGBA** (Game Boy Advance, MPL-2.0)
+  - **Genesis Plus GX** (Sega Genesis / Mega Drive / Master System / Game Gear, non-commercial)
+  - **PCSX ReARMed** (PlayStation 1 ARM-optimized, GPL-2.0)
+  - **FinalBurn Neo (FBNeo)** (Arcade / CPS1-3 / Neo Geo, non-commercial)
+  - **Beetle PCE Fast** (PC Engine / TurboGrafx-16, GPL-2.0)
+  - **Stella 2014** (Atari 2600, GPL-2.0)

@@ -710,5 +710,30 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
   - Full 1:1 Cat S22 Flip hardware integration: `240×320 -> 480×640` crisp pixel scaling (`176×220`, `128×160`, `360×640` selectable), automatic `dial` raw-digit mode (`0-9`, `*`, `#`, D-pad, `OK`, `SoftLeft`, `SoftRight`, `CLR`), touch pointer forwarding + softkey bar, `tremor` vibration, native Java MIDI/PCM sound to PipeWire/ALSA, and direct `.jar` launching from `Files`.
   - Updated `CREDITS.md` (with exact PolyForm `Required Notice: Copyright (c) 2026 Christopher Roelofs` and GPL-3.0-or-later FreeJ2ME-Plus attribution), `APKBUILD` (`pkgrel=5`), `scripts/deploy-shell.sh`, and `scripts/pmos-sync.sh`.
 
+## Session 21 — Audio Fix, Wi-Fi Speedup, Falkon, RetroArch, SMS, USB File Share, 9 Themes & Patched `ytc` Keypad
+
+- **Audio Restored (`sway-cat-s22flip-session`):**
+  - Root-caused "no sound": ALSA `card 0: cats22flip` + UCM2 (`HiFi.conf`) + `/usr/sbin/{pipewire,pipewire-pulse,wireplumber,pw-play}` were healthy, but `sway-cat-s22flip-session` never launched the PipeWire/WirePlumber user daemons inside `dbus-run-session`.
+  - Updated `sway-cat-s22flip-session` to start `pipewire`, `pipewire-pulse`, and `wireplumber` and unmute `@DEFAULT_AUDIO_SINK@` to `75%`; verified live via `wpctl status` (`* 49. Built-in Audio Main Speaker`, `* 51. Built-in Audio Internal Microphone`) and `pw-play` (`PW_PLAY_OK=1`).
+- **Wi-Fi Speed Fix (`90-cat-s22flip-wifi.conf`, `iw`):**
+  - Measured `iw dev wlan0 get power_save` -> **`Power save: on`** (`rx bitrate: 81.0 MBit/s`); disabling power save via NetworkManager (`wifi.powersave = 2`) raised link negotiation to **`135.0 MBit/s MCS 7 40MHz`** (`Power save: off`), `HTTPS_TIME_NAMELOOKUP=0.049s`, `CONNECT=0.099s`, `TOTAL=0.93s` (`576–788 KB/s`).
+- **Falkon Web Browser (`falkon-26.08.3`, `cat-s22flip-browser.sh`):**
+  - Tested Qt6 WebEngine (`qt6-qtwebengine-6.140.0`) live on Adreno 308 (`FD306A`): forcing `--ignore-gpu-blocklist` + Skia ES3.0 GPU rasterization/compositing triggers an unrecoverable Freedreno a3xx `hangcheck detected gpu lockup rb 0!`, whereas running **Falkon** on native Wayland (`QT_QPA_PLATFORM=wayland` composited by Sway on Adreno 308 GLES2) with `--enable-spatial-navigation --disable-seccomp-filter-sandbox --disable-gpu-sandbox --disable-gpu-compositing` renders full HTTPS pages cleanly (`v-falkon-https.png`, `262 MiB` RSS) with **`0` GPU hangs**, built-in AdBlock, mobile UA, and D-pad spatial navigation.
+- **RetroArch + 9 60-FPS Libretro Cores (`cat-s22flip-retroarch.sh`, WS 15):**
+  - Installed `retroarch-1.22.2` + `libretro-core-info` + 9 verified `aarch64` cores (`fceumm`, `snes9x`, `gambatte`, `mgba`, `genesis-plus-gx`, `pcsx-rearmed`, `fbneo`, `beetle-pce-fast`, `stella2014`).
+  - Configured native Wayland + **Adreno 308 OpenGL ES 2.0 (`video_driver = "gl"`)** + `audio_driver = "pipewire"` + `rgui` crisp 480×640 menu + 1:1 Cat S22 Flip keypad (`dial` mode) + ROM folders under `~/Storage/Games/ROMs/*`; verified live via `grim` (`170 MiB` RSS, `0` GPU hangs).
+- **Patched `ytc` for Cat S22 Flip Physical Keypad & Touch (`patches/ytc-cats22-keypad.patch`, `scripts/build-ytc.sh`, `cat-s22flip-ytc.sh`):**
+  - Patched `src/main_ui.cpp` so every keyboard-only action works directly on the 5×5 keypad (in auto `dial` mode) and touchscreen: `*` = Main Menu, `#` = Video Options, `0` = Search, `1`/`3` = Prev/Next Tab, `2/4/6/8/5` = D-Pad/OK, `7` = Sort, `9` = Toggle View, plus `SDL_FINGERDOWN` tap zones; rebuilt natively on phone (`yt_ui`, `99 MiB` RSS) and verified live via `grim` (`0` GPU hangs).
+- **FreeJ2ME-Plus Config Keypad Navigation (`ui_j2me.rs`):**
+  - Added full 2D D-pad + Enter focus across all 4 config pills (`Screen`, `Sound`, `Target FPS`, `Phone`) and the `.jar` games list with bright accent focus highlight; verified live via `grim`.
+- **Native Rust SMS Messages App (`ui_messages.rs`, `--messages`, WS 14):**
+  - Built native ModemManager (`mmcli`) SMS Inbox/Sent reader, reply, delete, and composer with automatic `dial`/`abc` keypad switching + OSK toggle, plus a quick `SMS >` button in the `Phone` tab and `cat-s22flip-messages.desktop`; verified live via `grim`.
+- **9 Themes, Corner Style & Optional UI Sound Effects (`theme.rs`, `sys.rs`, `ui_shell.rs`):**
+  - Expanded from 5 to **9 themes** (`Rugged Amber`, `Matrix Terminal`, `Classic LCD`, `Arctic Ice`, `Crimson Ops`, `Synthwave Neon`, `Tactical Forest`, `Daylight Paper`, `E-Ink Mono`) with scrollable 4-row picker + `2×3` toggles (`Clock`, `Animations`, `Haptics`, `UI Sounds`, `Text Size`, `Corners: Round/Sharp`) and pure-Rust synthesized WAV UI tones via `pw-play`; verified live via `grim`.
+- **USB Cable File Sharing (`cat-s22flip-usb-share.py`, `System` tab):**
+  - Built zero-driver multi-threaded HTTP USB File Transfer server (`http://172.16.42.1:8080` over the existing plug-and-play `ncm.usb0` link) supporting upload, download, mkdir, and delete across `Home`, `Storage`, `Pictures`, `Downloads`, `J2ME Games`, and `RetroArch ROMs`, toggled directly from the `System` tab; verified live from the host PC over USB (`curl http://172.16.42.1:8080/` returned full HTML UI) and `FINAL_HANGS=0`.
+  - Updated `APKBUILD` (`pkgrel=6`), `CREDITS.md`, `scripts/deploy-shell.sh`, and `scripts/pmos-sync.sh`.
+
+
 
 
