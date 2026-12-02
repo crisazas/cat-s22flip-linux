@@ -3,7 +3,7 @@ maintainer="crisazas <114834266+crisazas@users.noreply.github.com>"
 pkgname=device-cat-s22flip
 pkgdesc="Cat S22 Flip"
 pkgver=1
-pkgrel=8
+pkgrel=9
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -101,6 +101,7 @@ source="
 	apps/cat-s22flip-torch.desktop
 	apps/cat-s22flip-ytc.desktop
 	cat-s22flip-shell
+	cat-s22flip-camcap
 "
 
 build() {
@@ -120,6 +121,8 @@ package() {
 
 	install -Dm755 "$srcdir"/cat-s22flip-shell \
 		"$pkgdir"/usr/local/bin/cat-s22flip-shell
+	install -Dm755 "$srcdir"/cat-s22flip-camcap \
+		"$pkgdir"/usr/local/bin/cat-s22flip-camcap
 	install -Dm644 "$srcdir"/sway.conf \
 		"$pkgdir"/etc/cat-s22flip/sway.conf
 	install -Dm644 "$srcdir"/dunstrc \

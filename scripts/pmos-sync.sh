@@ -20,12 +20,18 @@ krn_dst="$pmaports/device/testing/linux-postmarketos-cat-s22flip"
 if [ ! -x "$root/out/cat-s22flip-shell" ]; then
 	"$root/scripts/build-shell.sh"
 fi
+if [ ! -x "$root/out/cat-s22flip-camcap" ] && command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+	aarch64-linux-gnu-gcc -O3 -static -Wall -Wextra \
+		"$root/pmos/device-cat-s22flip/cat-s22flip-camcap.c" -lm \
+		-o "$root/out/cat-s22flip-camcap"
+fi
 
 rm -rf "$dev_dst" "$krn_dst"
 mkdir -p "$dev_dst" "$krn_dst"
 
 cp -a "$root/pmos/device-cat-s22flip/"* "$dev_dst/"
 cp "$root/out/cat-s22flip-shell" "$dev_dst/cat-s22flip-shell"
+[ -x "$root/out/cat-s22flip-camcap" ] && cp "$root/out/cat-s22flip-camcap" "$dev_dst/cat-s22flip-camcap"
 cp -a "$root/pmos/linux-postmarketos-cat-s22flip/"* "$krn_dst/"
 
 cp "$kd/arch/arm64/boot/Image.gz" "$krn_dst/vmlinuz"
@@ -61,7 +67,7 @@ add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat,s22fli
 	apps/cat-s22flip-messages.desktop apps/cat-s22flip-notifs.desktop apps/cat-s22flip-retroarch.desktop \
 	apps/cat-s22flip-settings.desktop apps/cat-s22flip-terminal.desktop \
 	apps/cat-s22flip-torch.desktop apps/cat-s22flip-ytc.desktop \
-	cat-s22flip-shell
+	cat-s22flip-shell cat-s22flip-camcap
 add_sums "$krn_dst" vmlinuz qm215-cat-s22flip.dtb kernel.release modules.tar.gz
 
 echo "OK: packages synced to $pmaports/device/testing/"

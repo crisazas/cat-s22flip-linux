@@ -888,7 +888,15 @@ pub fn toggle_osk() {
         if hide_osk() {
             return;
         }
-        let th = crate::theme::Prefs::load().theme_colors();
+        let prefs = crate::theme::Prefs::load();
+        let th = prefs.theme_colors();
+        let osk_h = match prefs.ui_scale {
+            0 => "195",
+            2 => "248",
+            3 => "275",
+            4 => "300",
+            _ => "220",
+        };
         let hx = |c: crate::gfx::Rgba| format!("{:02x}{:02x}{:02x}", c.0, c.1, c.2);
         let bg = hx(th.bar_bg);
         let fg = hx(th.surface_hi);
@@ -904,7 +912,7 @@ pub fn toggle_osk() {
                 "-R",
                 "0",
                 "-L",
-                "220",
+                osk_h,
                 "--bg",
                 &bg,
                 "--fg",
@@ -1006,7 +1014,15 @@ pub fn toggle_usb_share() -> bool {
 }
 
 /// Request a specific multitap mode ("abc", "ABC", "123", or "dial") from cat-s22flip-multitap.
+static LAST_INPUT_MODE_REQ: Mutex<Option<String>> = Mutex::new(None);
+
 pub fn set_input_mode_req(mode: &str) {
+    if let Ok(mut guard) = LAST_INPUT_MODE_REQ.lock() {
+        if guard.as_deref() == Some(mode) {
+            return;
+        }
+        *guard = Some(mode.to_string());
+    }
     let _ = fs::write("/run/cat-s22flip-mode-req", format!("{}\n", mode));
 }
 

@@ -21,7 +21,7 @@
 ## Partition Table
 
 Verified via `out/gpt.bin.gz` and `out/partitions.txt.gz` on device
-`S226000921048135` (56 used GPT entries on `mmcblk0`, 14.7 GiB eMMC).
+`<device-serial>` (56 used GPT entries on `mmcblk0`, 14.7 GiB eMMC).
 
 | Partition | Device | Role in port |
 |---|---|---|

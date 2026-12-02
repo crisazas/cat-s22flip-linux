@@ -2101,10 +2101,10 @@ fn handle_quick_key(
                         match *sub_focus - ThemeId::ALL.len() {
                             0 => prefs.font_style = prefs.font_style.next(),
                             1 => {
-                                prefs.text_scale = (prefs.text_scale + 1) % 4;
+                                prefs.text_scale = (prefs.text_scale + 1) % 5;
                                 prefs.large_text = prefs.text_scale >= 2;
                             }
-                            2 => prefs.ui_scale = (prefs.ui_scale + 1) % 3,
+                            2 => prefs.ui_scale = (prefs.ui_scale + 1) % 5,
                             3 => prefs.sharp_corners = !prefs.sharp_corners,
                             4 => prefs.ui_sounds = !prefs.ui_sounds,
                             5 => prefs.haptics = !prefs.haptics,
@@ -2546,10 +2546,10 @@ fn handle_themes_tap(
             match i {
                 0 => prefs.font_style = prefs.font_style.next(),
                 1 => {
-                    prefs.text_scale = (prefs.text_scale + 1) % 4;
+                    prefs.text_scale = (prefs.text_scale + 1) % 5;
                     prefs.large_text = prefs.text_scale >= 2;
                 }
-                2 => prefs.ui_scale = (prefs.ui_scale + 1) % 3,
+                2 => prefs.ui_scale = (prefs.ui_scale + 1) % 5,
                 3 => prefs.sharp_corners = !prefs.sharp_corners,
                 4 => prefs.ui_sounds = !prefs.ui_sounds,
                 5 => prefs.haptics = !prefs.haptics,

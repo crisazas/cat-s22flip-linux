@@ -1,6 +1,6 @@
 # Phase 1: On-Device Measurements
 
-Session 2026-12-01, unit `S226000921048135`. Initial inspection via non-root
+Session 2026-12-01, unit `<device-serial>`. Initial inspection via non-root
 `adb`, followed by temporary TWRP recovery with root for verified dumps and
 live Device Tree extraction.
 

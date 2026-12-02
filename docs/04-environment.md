@@ -30,7 +30,7 @@ Goal: allow anyone on a clean Linux x86_64 host to reproduce every artifact.
 4. Sync packages into local `pmaports`: `scripts/pmos-sync.sh`
 5. Build APK packages & postmarketOS image:
    - `scripts/pmb.sh -y build --arch=aarch64 linux-postmarketos-cat-s22flip device-cat-s22flip`
-   - `scripts/pmb.sh -y install --no-firewall --password 147147`
+   - `scripts/pmb.sh -y install --no-firewall --password <your-pass>`
    - `scripts/pmb.sh shutdown`
 6. Flash to `userdata` via `lk2nd` fastboot:
    `fastboot -S 256M flash userdata out/pmbootstrap/chroot_native/home/pmos/rootfs/cat-s22flip.img`

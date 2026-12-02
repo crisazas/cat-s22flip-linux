@@ -76,11 +76,13 @@ impl J2meSession {
         let mut child = Command::new("java")
             .args([
                 "-Djava.awt.headless=true",
-                "-Xmx192m",
+                "-Dfile.encoding=ISO_8859_1",
+                "-Xmx256m",
                 "-jar",
                 FREEJ2ME_JAR,
                 &res_w.to_string(),
                 &res_h.to_string(),
+                &fps.to_string(),
             ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -165,8 +167,11 @@ impl J2meSession {
                 }
             };
 
+            // Exact 44 tokens (indices 0..43) expected by FreeJ2ME-Plus Libretro.java:
+            // [0]=tag [1]=w [2]=h [3]=rot [4]=phone [5]=fps [6]=sound [7..35]=29 zeros
+            // [36]=3 (m3gperspcorrsubfactor) [37..41]=5 zeros [42]=1 (numsynths>=1!) [43]=0
             let opts = format!(
-                "FJ2ME_LR_OPTS:|{}x{}|0|{}|{}|{}|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|3|0|0|0|0|0|1|0",
+                "FJ2ME_LR_OPTS:|{}x{}|0|{}|{}|{}|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|3|0|0|0|0|0|1|0",
                 res_w,
                 res_h,
                 phone_id,
@@ -175,9 +180,10 @@ impl J2meSession {
             );
             let encoded_jar = url_encode_path(&jar_str);
 
+            // FreeJ2ME-Plus requires: 11 (data_dir) -> 10 (load jar) -> 12 (settings) -> 13 (run)
             if !send_blob(11, data_dir.as_bytes())
-                || !send_blob(12, opts.as_bytes())
                 || !send_blob(10, encoded_jar.as_bytes())
+                || !send_blob(12, opts.as_bytes())
                 || !send_blob(13, &[0u8])
             {
                 if let Ok(mut f) = t_frame.lock() {

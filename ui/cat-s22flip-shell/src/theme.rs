@@ -68,10 +68,16 @@ pub enum ThemeId {
     Forest,
     Paper,
     Mono,
+    Nokia3310,
+    OledCyan,
+    Cyberpunk,
+    GameBoy,
+    Solarized,
+    Sakura,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 9] = [
+    pub const ALL: [ThemeId; 15] = [
         ThemeId::Amber,
         ThemeId::Matrix,
         ThemeId::Retro,
@@ -81,6 +87,12 @@ impl ThemeId {
         ThemeId::Forest,
         ThemeId::Paper,
         ThemeId::Mono,
+        ThemeId::Nokia3310,
+        ThemeId::OledCyan,
+        ThemeId::Cyberpunk,
+        ThemeId::GameBoy,
+        ThemeId::Solarized,
+        ThemeId::Sakura,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -94,6 +106,12 @@ impl ThemeId {
             ThemeId::Forest => "forest",
             ThemeId::Paper => "paper",
             ThemeId::Mono => "mono",
+            ThemeId::Nokia3310 => "nokia3310",
+            ThemeId::OledCyan => "oledcyan",
+            ThemeId::Cyberpunk => "cyberpunk",
+            ThemeId::GameBoy => "gameboy",
+            ThemeId::Solarized => "solarized",
+            ThemeId::Sakura => "sakura",
         }
     }
 
@@ -108,6 +126,12 @@ impl ThemeId {
             ThemeId::Forest => "Emerald Pine",
             ThemeId::Paper => "Daylight Paper",
             ThemeId::Mono => "OLED Minimal",
+            ThemeId::Nokia3310 => "Nokia 3310",
+            ThemeId::OledCyan => "OLED Cyan",
+            ThemeId::Cyberpunk => "Cyberpunk 2077",
+            ThemeId::GameBoy => "GameBoy DMG",
+            ThemeId::Solarized => "Solarized Dark",
+            ThemeId::Sakura => "Sunset Sakura",
         }
     }
 
@@ -122,6 +146,12 @@ impl ThemeId {
             ThemeId::Forest => "Dark pine slate & fresh mint emerald",
             ThemeId::Paper => "High-contrast light mode for outdoors",
             ThemeId::Mono => "Pure black & crisp monochrome white",
+            ThemeId::Nokia3310 => "Iconic 2000s green-olive brick LCD",
+            ThemeId::OledCyan => "Pitch black & electric turquoise glow",
+            ThemeId::Cyberpunk => "Night City neon yellow & hot magenta",
+            ThemeId::GameBoy => "Original 4-shade DMG-01 handheld green",
+            ThemeId::Solarized => "Classic developer teal & warm amber",
+            ThemeId::Sakura => "Warm plum night & cherry blossom pink",
         }
     }
 
@@ -135,6 +165,12 @@ impl ThemeId {
             "forest" | "emerald" | "pine" => ThemeId::Forest,
             "paper" | "light" | "daylight" => ThemeId::Paper,
             "mono" | "oled" | "minimal" => ThemeId::Mono,
+            "nokia3310" | "nokia" => ThemeId::Nokia3310,
+            "oledcyan" | "cyan" => ThemeId::OledCyan,
+            "cyberpunk" | "2077" => ThemeId::Cyberpunk,
+            "gameboy" | "dmg" => ThemeId::GameBoy,
+            "solarized" => ThemeId::Solarized,
+            "sakura" | "pink" => ThemeId::Sakura,
             _ => ThemeId::Amber,
         }
     }
@@ -218,7 +254,13 @@ impl CoverTheme {
             CoverTheme::Fixed(ThemeId::Synthwave) => CoverTheme::Fixed(ThemeId::Forest),
             CoverTheme::Fixed(ThemeId::Forest) => CoverTheme::Fixed(ThemeId::Paper),
             CoverTheme::Fixed(ThemeId::Paper) => CoverTheme::Fixed(ThemeId::Mono),
-            CoverTheme::Fixed(ThemeId::Mono) => CoverTheme::Follow,
+            CoverTheme::Fixed(ThemeId::Mono) => CoverTheme::Fixed(ThemeId::Nokia3310),
+            CoverTheme::Fixed(ThemeId::Nokia3310) => CoverTheme::Fixed(ThemeId::OledCyan),
+            CoverTheme::Fixed(ThemeId::OledCyan) => CoverTheme::Fixed(ThemeId::Cyberpunk),
+            CoverTheme::Fixed(ThemeId::Cyberpunk) => CoverTheme::Fixed(ThemeId::GameBoy),
+            CoverTheme::Fixed(ThemeId::GameBoy) => CoverTheme::Fixed(ThemeId::Solarized),
+            CoverTheme::Fixed(ThemeId::Solarized) => CoverTheme::Fixed(ThemeId::Sakura),
+            CoverTheme::Fixed(ThemeId::Sakura) => CoverTheme::Follow,
         }
     }
 
@@ -495,6 +537,156 @@ impl Theme {
                 is_light: false,
                 matrix_rain: false,
             },
+            ThemeId::Nokia3310 => Self {
+                id,
+                bg: Rgba(139, 172, 112, 255),
+                bar_bg: Rgba(122, 155, 96, 255),
+                surface: Rgba(150, 184, 122, 255),
+                surface_hi: Rgba(126, 160, 100, 255),
+                border: Rgba(42, 62, 30, 255),
+                accent: Rgba(24, 38, 16, 255),
+                accent_dim: Rgba(114, 146, 88, 255),
+                accent_fg: Rgba(162, 196, 134, 255),
+                ok: Rgba(24, 52, 18, 255),
+                ok_dim: Rgba(122, 156, 98, 255),
+                info: Rgba(34, 58, 26, 255),
+                info_dim: Rgba(126, 160, 100, 255),
+                purple: Rgba(38, 56, 30, 255),
+                danger: Rgba(128, 26, 20, 255),
+                danger_dim: Rgba(156, 140, 112, 255),
+                text: Rgba(20, 32, 14, 255),
+                muted: Rgba(52, 74, 38, 255),
+                radius: 3.0,
+                radius_sm: 2.0,
+                border_w: 2.0,
+                is_light: true,
+                matrix_rain: false,
+            },
+            ThemeId::OledCyan => Self {
+                id,
+                bg: Rgba(0, 0, 0, 255),
+                bar_bg: Rgba(4, 10, 14, 255),
+                surface: Rgba(8, 18, 24, 255),
+                surface_hi: Rgba(14, 30, 40, 255),
+                border: Rgba(22, 78, 98, 255),
+                accent: Rgba(0, 229, 255, 255),
+                accent_dim: Rgba(8, 48, 58, 255),
+                accent_fg: Rgba(0, 10, 14, 255),
+                ok: Rgba(0, 230, 150, 255),
+                ok_dim: Rgba(6, 46, 34, 255),
+                info: Rgba(100, 240, 255, 255),
+                info_dim: Rgba(8, 44, 56, 255),
+                purple: Rgba(140, 190, 255, 255),
+                danger: Rgba(255, 72, 92, 255),
+                danger_dim: Rgba(58, 14, 22, 255),
+                text: Rgba(236, 252, 255, 255),
+                muted: Rgba(110, 168, 186, 255),
+                radius: 12.0,
+                radius_sm: 7.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::Cyberpunk => Self {
+                id,
+                bg: Rgba(13, 8, 24, 255),
+                bar_bg: Rgba(18, 10, 32, 255),
+                surface: Rgba(26, 16, 44, 255),
+                surface_hi: Rgba(42, 24, 68, 255),
+                border: Rgba(110, 42, 130, 255),
+                accent: Rgba(252, 238, 10, 255),
+                accent_dim: Rgba(74, 66, 14, 255),
+                accent_fg: Rgba(14, 8, 22, 255),
+                ok: Rgba(0, 240, 210, 255),
+                ok_dim: Rgba(10, 56, 54, 255),
+                info: Rgba(255, 42, 133, 255),
+                info_dim: Rgba(74, 16, 46, 255),
+                purple: Rgba(196, 112, 255, 255),
+                danger: Rgba(255, 56, 86, 255),
+                danger_dim: Rgba(72, 16, 28, 255),
+                text: Rgba(250, 246, 255, 255),
+                muted: Rgba(178, 152, 206, 255),
+                radius: 6.0,
+                radius_sm: 3.0,
+                border_w: 2.0,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::GameBoy => Self {
+                id,
+                bg: Rgba(155, 188, 15, 255),
+                bar_bg: Rgba(139, 172, 15, 255),
+                surface: Rgba(148, 182, 15, 255),
+                surface_hi: Rgba(124, 158, 15, 255),
+                border: Rgba(48, 98, 48, 255),
+                accent: Rgba(15, 56, 15, 255),
+                accent_dim: Rgba(112, 148, 20, 255),
+                accent_fg: Rgba(168, 202, 24, 255),
+                ok: Rgba(15, 56, 15, 255),
+                ok_dim: Rgba(124, 158, 15, 255),
+                info: Rgba(48, 98, 48, 255),
+                info_dim: Rgba(124, 158, 15, 255),
+                purple: Rgba(48, 98, 48, 255),
+                danger: Rgba(120, 32, 16, 255),
+                danger_dim: Rgba(148, 152, 34, 255),
+                text: Rgba(15, 56, 15, 255),
+                muted: Rgba(48, 98, 48, 255),
+                radius: 2.0,
+                radius_sm: 2.0,
+                border_w: 2.0,
+                is_light: true,
+                matrix_rain: false,
+            },
+            ThemeId::Solarized => Self {
+                id,
+                bg: Rgba(0, 43, 54, 255),
+                bar_bg: Rgba(4, 36, 46, 255),
+                surface: Rgba(7, 54, 66, 255),
+                surface_hi: Rgba(16, 72, 86, 255),
+                border: Rgba(42, 100, 114, 255),
+                accent: Rgba(38, 139, 210, 255),
+                accent_dim: Rgba(14, 58, 84, 255),
+                accent_fg: Rgba(253, 246, 227, 255),
+                ok: Rgba(133, 153, 0, 255),
+                ok_dim: Rgba(38, 64, 24, 255),
+                info: Rgba(42, 161, 152, 255),
+                info_dim: Rgba(14, 66, 68, 255),
+                purple: Rgba(181, 137, 0, 255),
+                danger: Rgba(220, 50, 47, 255),
+                danger_dim: Rgba(78, 30, 34, 255),
+                text: Rgba(238, 232, 213, 255),
+                muted: Rgba(131, 148, 150, 255),
+                radius: 12.0,
+                radius_sm: 7.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::Sakura => Self {
+                id,
+                bg: Rgba(24, 14, 24, 255),
+                bar_bg: Rgba(30, 18, 30, 255),
+                surface: Rgba(40, 24, 40, 255),
+                surface_hi: Rgba(58, 34, 58, 255),
+                border: Rgba(108, 62, 102, 255),
+                accent: Rgba(255, 126, 182, 255),
+                accent_dim: Rgba(88, 34, 64, 255),
+                accent_fg: Rgba(24, 12, 22, 255),
+                ok: Rgba(124, 236, 178, 255),
+                ok_dim: Rgba(28, 66, 48, 255),
+                info: Rgba(255, 180, 130, 255),
+                info_dim: Rgba(80, 46, 30, 255),
+                purple: Rgba(214, 156, 255, 255),
+                danger: Rgba(255, 86, 108, 255),
+                danger_dim: Rgba(78, 22, 34, 255),
+                text: Rgba(255, 242, 248, 255),
+                muted: Rgba(196, 154, 180, 255),
+                radius: 16.0,
+                radius_sm: 9.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
         }
     }
 }
@@ -557,18 +749,31 @@ impl Prefs {
     }
 
     pub fn text_mult(&self) -> f32 {
-        let base = match self.text_scale {
-            0 => 0.90,
-            2 => 1.10,
-            3 => 1.20,
+        let base: f32 = match self.text_scale {
+            0 => 0.88,
+            2 => 1.16,
+            3 => 1.32,
+            4 => 1.50,
             _ => 1.00,
         };
-        let ui = match self.ui_scale {
+        let ui: f32 = match self.ui_scale {
             0 => 0.94,
             2 => 1.08,
+            3 => 1.16,
+            4 => 1.24,
             _ => 1.00,
         };
-        base * ui
+        (base * ui).clamp(0.82, 1.65)
+    }
+
+    pub fn ui_icon_mult(&self) -> f32 {
+        match self.ui_scale {
+            0 => 0.90,
+            2 => 1.14,
+            3 => 1.26,
+            4 => 1.40,
+            _ => 1.00,
+        }
     }
 
     pub fn text_scale_label(&self) -> &'static str {
@@ -576,6 +781,7 @@ impl Prefs {
             0 => "Small",
             2 => "Large",
             3 => "XL",
+            4 => "XXL",
             _ => "Normal",
         }
     }
@@ -584,6 +790,8 @@ impl Prefs {
         match self.ui_scale {
             0 => "Compact",
             2 => "Large",
+            3 => "XL",
+            4 => "XXL",
             _ => "Normal",
         }
     }
@@ -621,13 +829,13 @@ impl Prefs {
                     "large_text" => p.large_text = v.trim() == "1" || v.trim() == "true",
                     "text_scale" => {
                         if let Ok(n) = v.trim().parse::<u8>() {
-                            p.text_scale = n.min(3);
+                            p.text_scale = n.min(4);
                             has_text_scale = true;
                         }
                     }
                     "ui_scale" => {
                         if let Ok(n) = v.trim().parse::<u8>() {
-                            p.ui_scale = n.min(2);
+                            p.ui_scale = n.min(4);
                         }
                     }
                     "font_style" => p.font_style = FontStyle::from_str(v),
@@ -663,6 +871,7 @@ impl Prefs {
             p.text_scale = 2;
         }
         p.large_text = p.text_scale >= 2;
+        crate::gfx::set_global_scale(p.text_mult(), p.ui_icon_mult());
         p
     }
 
@@ -674,27 +883,39 @@ impl Prefs {
         let th = self.theme_colors();
         let pt = match self.text_scale {
             0 => 10,
+            2 => 14,
+            3 => 16,
+            4 => 18,
+            _ => 12,
+        } + match self.ui_scale {
+            3 => 1,
+            4 => 2,
+            _ => 0,
+        };
+        let pad = match self.ui_scale {
+            0 => 8,
             2 => 12,
-            3 => 13,
-            _ => 11,
+            3 => 14,
+            4 => 16,
+            _ => 10,
         };
         let rad = if self.sharp_corners { 2 } else { (th.radius.round() as i32).clamp(4, 12) };
         let conf = format!(
 "[global]
     monitor = 0
     follow = none
-    width = 440
-    height = (0, 128)
+    width = 456
+    height = (0, 156)
     origin = top-center
     offset = (0, 38)
     notification_limit = 2
     progress_bar = true
-    progress_bar_height = 12
+    progress_bar_height = 14
     progress_bar_frame_width = 1
     progress_bar_min_width = 360
-    progress_bar_max_width = 400
+    progress_bar_max_width = 420
     progress_bar_corner_radius = 4
-    padding = 10
+    padding = {pad}
     horizontal_padding = 14
     frame_width = 2
     frame_color = \"{accent}\"
@@ -727,6 +948,7 @@ impl Prefs {
 ",
             accent = hex_rgb(th.accent),
             rad = rad,
+            pad = pad,
             font = self.font_style.dunst_name(),
             pt = pt,
             surface = hex_rgb(th.surface),
@@ -765,8 +987,8 @@ impl Prefs {
             if self.animations { 1 } else { 0 },
             if self.haptics { 1 } else { 0 },
             if self.text_scale >= 2 { 1 } else { 0 },
-            self.text_scale.min(3),
-            self.ui_scale.min(2),
+            self.text_scale.min(4),
+            self.ui_scale.min(4),
             self.font_style.as_str(),
             if self.ui_sounds { 1 } else { 0 },
             if self.sharp_corners { 1 } else { 0 },
@@ -780,6 +1002,7 @@ impl Prefs {
             if self.perf_mode { 1 } else { 0 },
         );
         let _ = fs::write(path, body);
+        crate::gfx::set_global_scale(self.text_mult(), self.ui_icon_mult());
         self.sync_dunst_theme();
     }
 

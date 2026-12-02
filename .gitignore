@@ -11,6 +11,17 @@ dumps/
 /toolchain/
 /rootfs/
 
+# Local agent instructions & personal/private files
+AGENTS.md
+.env
+.env.*
+*.local
+*.secret
+*.bak
+*.swp
+*~
+.DS_Store
+
 # Build and editor clutter
 __pycache__/
 *.pyc

@@ -5,7 +5,7 @@ set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 host="${CATS22_HOST:-cat@172.16.42.1}"
-pass="${CATS22_PASS:-147147}"
+pass="${CATS22_PASS:-}"
 
 if [ ! -x "$root/out/cat-s22flip-shell" ]; then
 	"$root/scripts/build-shell.sh"

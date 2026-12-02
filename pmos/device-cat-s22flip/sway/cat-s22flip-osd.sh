@@ -7,14 +7,18 @@ KBD_BL="/sys/class/leds/white:kbd_backlight/brightness"
 osd() {
 	# $1=tag $2=title $3=percent(optional)
 	if [ -n "${3:-}" ]; then
-		dunstify -t 1400 -h string:x-dunst-stack-tag:"$1" -h int:value:"$3" "$2" >/dev/null 2>&1 || true
+		dunstify -t 1400 -h string:x-dunst-stack-tag:"$1" -h int:value:"$3" "$2" >/dev/null 2>&1 &
 	else
-		dunstify -t 1400 -h string:x-dunst-stack-tag:"$1" "$2" >/dev/null 2>&1 || true
+		dunstify -t 1400 -h string:x-dunst-stack-tag:"$1" "$2" >/dev/null 2>&1 &
 	fi
 }
 
 get_vol_pct() {
-	wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{printf "%d", $2 * 100 + 0.5}'
+	if command -v pactl >/dev/null 2>&1; then
+		pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i ~ /%$/){gsub(/%/,"",$i); print $i; exit}}'
+	else
+		wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{printf "%d", $2 * 100 + 0.5}'
+	fi
 }
 
 focus_or_launch() {
@@ -40,16 +44,35 @@ flag_fresh() {
 }
 
 step_vol_up() {
-	wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
-	wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ >/dev/null 2>&1 || true
-	pct=$(get_vol_pct)
-	osd vol "Volume ${pct}%" "$pct"
+	step="${1:-5}"
+	if command -v pactl >/dev/null 2>&1; then
+		pactl set-sink-mute @DEFAULT_SINK@ 0 >/dev/null 2>&1 || true
+		cur=$(get_vol_pct)
+		nxt=$(( ${cur:-0} + step ))
+		[ "$nxt" -gt 100 ] && nxt=100
+		pactl set-sink-volume @DEFAULT_SINK@ "${nxt}%" >/dev/null 2>&1 || true
+		osd vol "Volume ${nxt}%" "$nxt"
+	else
+		wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
+		wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "${step}%+" >/dev/null 2>&1 || true
+		pct=$(get_vol_pct)
+		osd vol "Volume ${pct}%" "$pct"
+	fi
 }
 
 step_vol_down() {
-	wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- >/dev/null 2>&1 || true
-	pct=$(get_vol_pct)
-	osd vol "Volume ${pct}%" "$pct"
+	step="${1:-5}"
+	if command -v pactl >/dev/null 2>&1; then
+		cur=$(get_vol_pct)
+		nxt=$(( ${cur:-0} - step ))
+		[ "$nxt" -lt 0 ] && nxt=0
+		pactl set-sink-volume @DEFAULT_SINK@ "${nxt}%" >/dev/null 2>&1 || true
+		osd vol "Volume ${nxt}%" "$nxt"
+	else
+		wpctl set-volume @DEFAULT_AUDIO_SINK@ "${step}%-" >/dev/null 2>&1 || true
+		pct=$(get_vol_pct)
+		osd vol "Volume ${pct}%" "$pct"
+	fi
 }
 
 spawn_vol_repeater() {
@@ -58,16 +81,16 @@ spawn_vol_repeater() {
 	tok="$2"
 	dir="$3"
 	(
-		sleep 0.32
+		sleep 0.18
 		while [ -f "$flag" ] && [ "$(cat "$flag" 2>/dev/null)" = "$tok" ]; do
 			[ -f "$VOL_CHORD_FLAG" ] && exit 0
 			date +%s > "$VOL_RPT_FLAG"
 			if [ "$dir" = "up" ]; then
-				step_vol_up
+				step_vol_up 7
 			else
-				step_vol_down
+				step_vol_down 7
 			fi
-			sleep 0.11
+			sleep 0.055
 		done
 	) </dev/null >/dev/null 2>&1 &
 }

@@ -7,7 +7,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 src="$root/out/src/ytc"
 host="${CATS22_HOST:-cat@172.16.42.1}"
-pass="${CATS22_PASS:-147147}"
+pass="${CATS22_PASS:-}"
 
 if [ ! -d "$src/.git" ]; then
 	mkdir -p "$root/out/src"

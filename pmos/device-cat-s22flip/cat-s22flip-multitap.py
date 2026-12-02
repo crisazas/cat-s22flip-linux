@@ -197,6 +197,7 @@ def tap_key(ufd, code, shift=False):
         emit_syn(ufd)
     emit_event(ufd, EV_KEY, code, 1)
     emit_syn(ufd)
+    time.sleep(0.002)
     emit_event(ufd, EV_KEY, code, 0)
     emit_syn(ufd)
     if shift:
@@ -290,14 +291,23 @@ def run():
                 f.truncate()
         except OSError:
             return
-        reset_multitap()
         if req == "dial":
-            dial_mode = True
-            write_mode("123")
+            if not dial_mode:
+                reset_multitap()
+                dial_mode = True
+                write_mode("123")
         elif req in MODES:
-            dial_mode = False
-            mode_idx = MODES.index(req)
-            write_mode(MODES[mode_idx])
+            # Never wipe an active multitap sequence or clobber user's '#' mode
+            # when an app re-asserts 'abc' while already in normal text mode!
+            if dial_mode:
+                reset_multitap()
+                dial_mode = False
+                mode_idx = MODES.index(req)
+                write_mode(MODES[mode_idx])
+            elif req != "abc" and MODES[mode_idx] != req:
+                reset_multitap()
+                mode_idx = MODES.index(req)
+                write_mode(MODES[mode_idx])
 
     # Multitap state
     mt_key = None

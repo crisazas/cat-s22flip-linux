@@ -1,9 +1,28 @@
 use fontdue::{Font, FontSettings, Metrics};
 use std::collections::HashMap;
 use std::fs;
+use std::sync::atomic::{AtomicU32, Ordering};
 use tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
 };
+
+static GLOBAL_TEXT_MULT: AtomicU32 = AtomicU32::new(0x3f80_0000); // 1.0f32
+static GLOBAL_ICON_MULT: AtomicU32 = AtomicU32::new(0x3f80_0000); // 1.0f32
+
+pub fn set_global_scale(text_mult: f32, icon_mult: f32) {
+    GLOBAL_TEXT_MULT.store(text_mult.clamp(0.80, 1.70).to_bits(), Ordering::Relaxed);
+    GLOBAL_ICON_MULT.store(icon_mult.clamp(0.85, 1.45).to_bits(), Ordering::Relaxed);
+}
+
+#[inline]
+pub fn global_text_mult() -> f32 {
+    f32::from_bits(GLOBAL_TEXT_MULT.load(Ordering::Relaxed))
+}
+
+#[inline]
+pub fn global_icon_mult() -> f32 {
+    f32::from_bits(GLOBAL_ICON_MULT.load(Ordering::Relaxed))
+}
 
 #[derive(Clone, Copy)]
 pub struct Rgba(pub u8, pub u8, pub u8, pub u8);
@@ -108,11 +127,23 @@ impl FontCache {
         Self::load_style(FontStyle::Mono)
     }
 
+    #[inline]
+    fn eff_px(px: f32) -> f32 {
+        let m = global_text_mult();
+        if px >= 32.0 {
+            // Keep hero clocks prominent without overflowing side buttons
+            px * (1.0 + (m - 1.0) * 0.40)
+        } else {
+            (px * m).clamp(8.0, 34.0)
+        }
+    }
+
     fn get(&mut self, bold: bool, px: f32, ch: char) -> &(Metrics, Vec<u8>) {
-        let key = (bold, (px * 2.0) as u32, ch);
+        let spx = Self::eff_px(px);
+        let key = (bold, (spx * 2.0) as u32, ch);
         if !self.glyphs.contains_key(&key) {
             let f = if bold { &self.bold } else { &self.regular };
-            let g = f.rasterize(ch, px);
+            let g = f.rasterize(ch, spx);
             self.glyphs.insert(key, g);
         }
         self.glyphs.get(&key).unwrap()
@@ -395,6 +426,7 @@ impl Canvas {
         cutout: Rgba,
         accent: Rgba,
     ) {
+        let s = (s * global_icon_mult()).min(44.0);
         match kind {
             "camera" => {
                 self.fill_rrect(cx - s * 0.45, cy - s * 0.25, s * 0.9, s * 0.62, s * 0.12, color);

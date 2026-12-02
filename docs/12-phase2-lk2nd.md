@@ -38,7 +38,7 @@ After `fastboot flash boot out/lk2nd/lk2nd-v2.img` and `fastboot reboot`:
 - Confirmed on screen: **`ARM64: available`** (TrustZone supports AArch64 EL1).
 - Confirmed via `fastboot getvar all` and `fastboot oem log`
   (`out/lk2nd/lk2nd-log.txt`):
-  - `product: lk2nd-msm8952`, `serialno: S226000921048135`.
+  - `product: lk2nd-msm8952`, `serialno: <device-serial>`.
   - `lk2nd:panel: qcom,mdss_dsi_st7701s_vga_video`.
   - Continuous splash detected: `pipe RGB_0, base: 0x90001000, stride: 1440, 480x640, bpp: 3`.
   - `boot` cleanly split into `lk2nd` (512 KiB) and sub-`boot` (63.5 MiB).

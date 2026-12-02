@@ -20,7 +20,7 @@
 
 ## 2026-12-01 — Session 3: Phase 1 Partial (Non-Root)
 
-- Connected device `S226000921048135`; confirmed bootloader already unlocked
+- Connected device `<device-serial>`; confirmed bootloader already unlocked
   (`verifiedbootstate=orange`, `flash.locked=0`).
 - Identified 58 GPT entries, touchscreen on I2C3 `0x2e`, hall hinge switch
   (`SW_LID`), matrix keypad, `aw881xx_smartpa`, and `wusb3801`.
@@ -753,7 +753,7 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
   - `Prefs::save()` dynamically generates `~/.config/cat-s22flip/dunstrc` and `~/.config/dunst/dunstrc` matching the active theme colors/font/radius and reloads `dunst`; `sway.conf` exports `WAYLAND_DISPLAY` via `dbus-update-activation-environment`; `ui_notifs.rs` reloads theme & fonts on focus. Visually verified live themed `Volume 95%` OSD matching `Matrix Terminal` (`#00ff41` border, dark green surface, sharp corners).
 - **Keyboard-Only Wi-Fi & Bluetooth Submenus + Fixed Bluetooth Discovery (`ui_shell.rs`, `sys.rs`):**
   - Added focusable `[ON/OFF]` + `[Scan]` top action pills in both `WifiList` and `BtList`.
-  - Root-caused 0 BT devices: `bt_scan_start` ran `scan on` while `hci0` was `Powered: no`. Fixed `bt_scan_start` (`rfkill unblock bluetooth` + `bluetoothctl power on` + `discoverable on` + `--timeout 8 scan on`) and `bt_connect` (`pair` + `trust` + `connect`); verified live **`BT_DEVICES=4`** discovered (`S503_353506`, `S534_ee988d`, etc.).
+  - Root-caused 0 BT devices: `bt_scan_start` ran `scan on` while `hci0` was `Powered: no`. Fixed `bt_scan_start` (`rfkill unblock bluetooth` + `bluetoothctl power on` + `discoverable on` + `--timeout 8 scan on`) and `bt_connect` (`pair` + `trust` + `connect`); verified live **`BT_DEVICES=4`** discovered nearby.
 - **Fixed `ytc` Black Video & Touch + Multitask Close + Real In-App Back + Falkon `1.25×` (`patches/ytc-cats22-keypad.patch`, `cat-s22flip-multitap.py`, `sway.rs`, `cat-s22flip-browser.sh`):**
   - Root-caused `ytc` black video AND the Adreno 308 ringbuffer lockup loop: unpatched `libmpv` on Adreno 308 GLES2 tried unsupported FBO formats/shaders and inherited dirty GL state from `ytc`'s UI renderer; once `a306a` hangs, mainline `a3xx_recover()` only toggles `REG_A3XX_RBBM_SW_RESET_CMD` without cycling the GPU GDSC/BCR, wedging `rb 0` until reboot.
   - Patched `ytc` (`player.cpp`: `gpu-dumb-mode=yes`, `fbo-format=rgba8`, `opengl-pbo=no`, bilinear scalers, explicit GL state reset before `mpv_render_context_render`; `main_ui.cpp`: touch swipe scrolling + accurate tap zones + `SDL_HINT_TOUCH_MOUSE_EVENTS=0`; `cat-s22flip-ytc.sh`: `YTC_MAXHEIGHT=480` + `exec`) and rebuilt natively on device.
@@ -778,8 +778,27 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
   - Fixed `dial_mode` (`123`) trapping the keypad to 1 physical digit per key after using Calculator/YouTube/RetroArch/Phone: long-press `#` (`>= 500 ms`) in `dial_mode` now escapes back to `abc`, `sway.rs` and `cat-s22flip-browser.sh` restore `abc` when switching out of dial/game apps, `COMMIT_TIMEOUT` raised to `0.90 s` with an `8 ms` settle gap after `KEY_BACKSPACE`, and key-repeat stays strictly limited to navigation + Backspace + Volume.
 - **Regional Timezone & Auto/Manual Date & Time Settings (`cat-s22flip-time.sh`, `cat-s22flip-apk.sudoers`, `sys.rs`, `ui_shell.rs`):**
   - Built passwordless `/usr/local/bin/cat-s22flip-time` (`tz`, `auto on|off`, `sync`, `set`, `geoip`), added `sync_process_tz()` so musl `localtime_r` updates immediately on live timezone changes, and added `Date, Time & Region` inside `System` with Auto NTP toggle, GeoIP auto-detect, 25-region scrollable timezone picker, 12h/24h toggle, and manual Year/Month/Day/Hour/Minute editor.
-  - Verified live on hardware: `GEOIP=America/Merida` switched system & top bar clock immediately from `07:26 GMT` to **`01:29 CST`** (`Merida >`), visually verified live `System` and `Files` screenshots with **`HANGS=0`**.
+  - Verified live on hardware: GeoIP auto-detection switched system & top bar clock immediately from GMT to local timezone (`CST -06:00`), visually verified live `System` and `Files` screenshots with **`HANGS=0`**.
   - Updated `APKBUILD` (`pkgrel=8`), `scripts/deploy-shell.sh`, and `scripts/pmos-sync.sh`.
+
+## Session 24 — 2026-12-02 (Multitap Reset Root Fix, Blazing-Fast `pactl` Volume Hold, FreeJ2ME Launch Fix, Global Text/UI Scaling, 15 Themes, README Gallery & Privacy Audit)
+
+- **Physical Keypad Multitap Root Fix (`cat-s22flip-multitap.py`, `sys.rs`):**
+  - Root-caused repeated same-letter output (`aaa` instead of `a -> b -> c`): `ui_shell.rs` called `sync_input_mode()` on every keypress, writing `"abc\n"` to `/run/cat-s22flip-mode-req`, which caused `cat-s22flip-multitap.py::poll_mode_req()` to unconditionally call `reset_multitap()` every 40 ms even when already in `abc` mode.
+  - Fixed `poll_mode_req()` to treat redundant `abc` requests in non-dial mode as a no-op (preserving active multitap state and manual `#` toggles), deduplicated `sys.rs::set_input_mode_req()` with a `Mutex<Option<String>>`, and added a `2 ms` press/release settle inside `tap_key()`.
+- **Fast `pactl` Volume Hold-Repeat (`cat-s22flip-osd.sh`):**
+  - Benchmarked `wpctl` (`~1.01 s` per call due to D-Bus RTKit retries) vs `pactl` (`0.03 s` — **33× faster**). Switched volume stepping to `pactl` (`0.18 s` hold delay, `7%` every `0.055 s`, non-blocking `dunstify &`), verified live **`FAST_PACTL_VOL_HOLD: 80% -> 59%` in `0.60 s`**.
+- **FreeJ2ME-Plus Game Launch Root Fix (`ui_j2me.rs`):**
+  - Root-caused three blockers on live `.jar` games: (1) missing `-Dfile.encoding=ISO_8859_1` caused `Libretro.java` to request a restart and sleep forever, (2) settings (`case 12`) were sent before jar load (`case 10`), and (3) `FJ2ME_LR_OPTS` was off by 1 token so `cfgtokens[42]` (`numsynths`) was `0`, throwing `ArrayIndexOutOfBoundsException: Index -1` in `Manager.prepareMediaEngine()`.
+  - Fixed all three (`-Dfile.encoding=ISO_8859_1`, `-Xmx256m`, `11 -> 10 -> 12 -> 13` sequence, exact 44-token `opts` with `numsynths=1`); verified **Diamond Rush** rendering live full-color pixel graphics on screen (`docs/images/j2me-live.png`, `HANGS=0`).
+- **Real Global Text/UI Scaling & 15 Themes (`gfx.rs`, `theme.rs`, `ui_shell.rs`, `sys.rs`, `cat-s22flip-browser.sh`, `APKBUILD` `pkgrel=9`):**
+  - Added lock-free global `set_global_scale(text_mult, icon_mult)` in `gfx.rs` applied across all 12 native Rust apps (text + vector icons), Dunst notifications, `wvkbd` height, and Falkon (`QT_SCALE_FACTOR` + `DefaultFontSize`), expanding both `Text` (`Small..XXL`) and `UI Size` (`Compact..XXL`) to 5 levels.
+  - Added 6 new handcrafted themes (**15 total**): `Nokia 3310`, `OLED Cyan`, `Cyberpunk 2077`, `GameBoy DMG`, `Solarized Dark`, and `Sunset Sakura`.
+  - Packaged `cat-s22flip-camcap` in `APKBUILD` + `scripts/pmos-sync.sh` for 100% reproducible image builds.
+- **Public Repository Preparation (`README.md`, `PLAN.md`, `.gitignore`, `docs/images/`):**
+  - Rewrote `README.md` in English with 8 live on-device screenshots in `docs/images/`, complete hardware matrix, reproducible build steps, and Next Phase kernel roadmap (also recorded in `PLAN.md`).
+  - Updated `.gitignore` to exclude `AGENTS.md` and private/local files, untracked `AGENTS.md`, and scrubbed device serial numbers, hardcoded test passwords, and local network/city strings from tracked files.
+
 
 
 

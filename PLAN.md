@@ -117,7 +117,16 @@ flashlight torch, suspend, keypad multitap text input, and cellular modem.
 
 **Exit criterion:** measured working/broken hardware matrix. — **Met 2026-12-01.**
 
-## Phase 7 — Upstream
+## Phase 7 — Next Phase (Kernel & Hardware Refinements) & Upstream
+
+### Next Phase — Pending Kernel & Device Tree Work
+
+- **Full `a306a` GPU reset / GDSC recovery in `drm/msm`:** Improve `a3xx_recover()` (`drivers/gpu/drm/msm/adreno/a3xx_gpu.c`) to cycle the QM215 GPU GDSC / GCC BCR reset on ringbuffer hang so an isolated shader lockup recovers cleanly without requiring a reboot.
+- **Qualcomm Venus (`qcom-venus`) hardware video decoder:** Add the `venus` Device Tree node and firmware wiring in `kernel/qm215-cat-s22flip.dts` (`CONFIG_VIDEO_QCOM_VENUS=m` is already built) to offload H.264/VP8 video decoding from the Cortex-A53 CPU.
+- **DMA-BUF heaps + camera sensor crop ioctls (`libcamera` SoftwareISP):** Enable `CONFIG_DMABUF_HEAPS_SYSTEM=y` in `kernel/cat-s22flip.config` and implement `get_selection` crop ioctls in `gc5035.c` / `gc02m2.c` for future `libcamera` `SoftwareISP` support.
+- **I2C accelerometer DT node:** Bind the board accelerometer on I2C in `kernel/qm215-cat-s22flip.dts` to enable hardware-driven auto-rotation alongside the manual 4-way rotation toggle.
+
+### Upstream Submissions
 
 Split changes into clean patch series and submit to Linux mainline, `lk2nd`
 (remove the FIXME), and postmarketOS `pmaports`.
