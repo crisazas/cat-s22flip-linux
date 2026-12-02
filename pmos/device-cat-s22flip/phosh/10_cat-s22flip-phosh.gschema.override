@@ -16,3 +16,4 @@ sleep-inactive-battery-type='nothing'
 
 [org.gnome.desktop.interface]
 color-scheme='prefer-dark'
+enable-animations=false
