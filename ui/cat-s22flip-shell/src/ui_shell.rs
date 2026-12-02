@@ -1357,11 +1357,29 @@ fn handle_quick_key(
                 haptic_if(prefs.haptics, 18);
             }
             KeyAction::Up => {
-                *quick_focus = (*quick_focus + 8) % 9;
+                *quick_focus = match *quick_focus {
+                    0 => 7,
+                    1 => 0,
+                    2 => 1,
+                    3 | 4 => 2,
+                    5 => 3,
+                    6 => 4,
+                    7 => 5,
+                    _ => 6,
+                };
                 haptic_if(prefs.haptics, 12);
             }
             KeyAction::Down => {
-                *quick_focus = (*quick_focus + 1) % 9;
+                *quick_focus = match *quick_focus {
+                    0 => 1,
+                    1 => 2,
+                    2 => 3,
+                    3 => 5,
+                    4 => 6,
+                    5 => 7,
+                    6 => 8,
+                    _ => 0,
+                };
                 haptic_if(prefs.haptics, 12);
             }
             KeyAction::Left => match *quick_focus {
@@ -1391,6 +1409,10 @@ fn handle_quick_key(
                     };
                     set_audio_port(Arc::clone(state), next);
                     haptic_if(prefs.haptics, 18);
+                }
+                3 | 5 | 7 => {
+                    *quick_focus += 1;
+                    haptic_if(prefs.haptics, 12);
                 }
                 4 | 6 | 8 => {
                     *quick_focus -= 1;
@@ -1427,23 +1449,12 @@ fn handle_quick_key(
                     set_audio_port(Arc::clone(state), next);
                     haptic_if(prefs.haptics, 18);
                 }
-                3 => {
-                    *wifi_scroll = 0;
-                    *sub_focus = 0;
-                    *qsub = QuickSub::WifiList;
-                    anim.trigger_slide(1.0, prefs.animations);
-                    wifi_scan(Arc::clone(state));
-                    haptic_if(prefs.haptics, 20);
-                }
-                4 => {
-                    *sub_focus = 0;
-                    *qsub = QuickSub::BtList;
-                    anim.trigger_slide(1.0, prefs.animations);
-                    bt_refresh(Arc::clone(state));
-                    haptic_if(prefs.haptics, 20);
-                }
-                5 | 7 => {
+                3 | 5 | 7 => {
                     *quick_focus += 1;
+                    haptic_if(prefs.haptics, 12);
+                }
+                4 | 6 | 8 => {
+                    *quick_focus -= 1;
                     haptic_if(prefs.haptics, 12);
                 }
                 _ => {}
@@ -1459,8 +1470,19 @@ fn handle_quick_key(
                         };
                         set_audio_port(Arc::clone(state), next);
                     }
-                    3 => wifi_toggle(Arc::clone(state)),
-                    4 => bt_toggle(Arc::clone(state)),
+                    3 => {
+                        *wifi_scroll = 0;
+                        *sub_focus = 0;
+                        *qsub = QuickSub::WifiList;
+                        anim.trigger_slide(1.0, prefs.animations);
+                        wifi_scan(Arc::clone(state));
+                    }
+                    4 => {
+                        *sub_focus = 0;
+                        *qsub = QuickSub::BtList;
+                        anim.trigger_slide(1.0, prefs.animations);
+                        bt_refresh(Arc::clone(state));
+                    }
                     5 => toggle_torch(Arc::clone(state)),
                     6 => toggle_kbd_bl(Arc::clone(state)),
                     7 => {
@@ -1505,6 +1527,10 @@ fn handle_quick_key(
                         *wifi_scroll += 1;
                     }
                     haptic_if(prefs.haptics, 12);
+                }
+                KeyAction::Left => {
+                    wifi_toggle(Arc::clone(state));
+                    haptic_if(prefs.haptics, 22);
                 }
                 KeyAction::Right => {
                     wifi_scan(Arc::clone(state));
@@ -1567,6 +1593,10 @@ fn handle_quick_key(
                     }
                     haptic_if(prefs.haptics, 12);
                 }
+                KeyAction::Left => {
+                    bt_toggle(Arc::clone(state));
+                    haptic_if(prefs.haptics, 22);
+                }
                 KeyAction::Right => {
                     bt_scan_start(Arc::clone(state));
                     haptic_if(prefs.haptics, 22);
@@ -1581,7 +1611,7 @@ fn handle_quick_key(
             }
         }
         QuickSub::Themes => {
-            let total = ThemeId::ALL.len() + 4;
+            let n = ThemeId::ALL.len(); // 5 themes (0..4), then 2x2 toggles (5|6, 7|8)
             match act {
                 KeyAction::Back => {
                     *qsub = QuickSub::Main;
@@ -1589,18 +1619,42 @@ fn handle_quick_key(
                     haptic_if(prefs.haptics, 18);
                 }
                 KeyAction::Up => {
-                    *sub_focus = (*sub_focus + total - 1) % total;
+                    *sub_focus = match *sub_focus {
+                        0 => n + 2,
+                        i if i < n => i - 1,
+                        i if i == n || i == n + 1 => n - 1,
+                        i if i == n + 2 => n,
+                        _ => n + 1,
+                    };
                     haptic_if(prefs.haptics, 12);
                 }
                 KeyAction::Down => {
-                    *sub_focus = (*sub_focus + 1) % total;
+                    *sub_focus = match *sub_focus {
+                        i if i + 1 < n => i + 1,
+                        i if i == n - 1 => n,
+                        i if i == n => n + 2,
+                        i if i == n + 1 => n + 3,
+                        _ => 0,
+                    };
                     haptic_if(prefs.haptics, 12);
                 }
-                KeyAction::Left | KeyAction::Right => {
-                    if *sub_focus >= ThemeId::ALL.len() {
-                        let ti = *sub_focus - ThemeId::ALL.len();
-                        *sub_focus = ThemeId::ALL.len() + (ti ^ 1);
+                KeyAction::Left => {
+                    if *sub_focus >= n {
+                        let ti = *sub_focus - n;
+                        *sub_focus = n + (ti ^ 1);
                         haptic_if(prefs.haptics, 12);
+                    }
+                }
+                KeyAction::Right => {
+                    if *sub_focus >= n {
+                        let ti = *sub_focus - n;
+                        *sub_focus = n + (ti ^ 1);
+                        haptic_if(prefs.haptics, 12);
+                    } else {
+                        *sub_focus = 0;
+                        *qsub = QuickSub::CoverPrefs;
+                        anim.trigger_slide(1.0, prefs.animations);
+                        haptic_if(prefs.haptics, 18);
                     }
                 }
                 KeyAction::Enter => {

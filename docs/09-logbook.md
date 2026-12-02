@@ -616,3 +616,12 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
     cycle (`COVER_BL_ON=1 -> COVER_BL_OFF=0`), zero-duplicate Multitask focus
     toggle (`TOGGLED_BACK_TO_FOOT_WS=V[foot]`, single `foot` PID), auto-return
     to Home on app close, `NEW_GPU_HANGS=0`, and `1406 MiB` available RAM.
+- **Follow-up UX & Hardware Fixes:**
+  - Fixed 2-column D-pad navigation in **Quick Settings** (`Left/Right` switches
+    columns `3<->4`, `5<->6`, `7<->8`; `Up/Down` steps vertically by column;
+    `Enter` opens Wi-Fi/Bluetooth lists where `Left` toggles radio ON/OFF and
+    `Right` scans) and **Themes & Style** (`Left/Right` on 2×2 preference toggles,
+    `Right` on themes opens `Outer Cover 1.44"`).
+  - Rotated the live 1.44" outer cover camera preview `180°` in `cover.rs` so
+    it is upright (with true selfie mirroring on rear 5MP) when the clamshell
+    lid is unfolded.

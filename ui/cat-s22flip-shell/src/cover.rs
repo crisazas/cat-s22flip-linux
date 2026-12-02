@@ -100,8 +100,10 @@ pub fn present_camera_rgb24(
     let border_px = rgba_to_rgb565_le(accent.0, accent.1, accent.2);
     let mut out = vec![0u8; (COVER_W * COVER_H * 2) as usize];
 
+    // When the flip lid is unfolded for camera use, the 1.44" outer cover screen
+    // is physically rotated 180 degrees relative to its closed-lid orientation.
     for y in 0..(COVER_H as usize) {
-        let sy = oy + (y * side) / (COVER_H as usize);
+        let sy = oy + (((COVER_H as usize - 1) - y) * side) / (COVER_H as usize);
         let row_off = y * (COVER_W as usize) * 2;
         let is_border_y = y < 2 || y >= (COVER_H as usize - 2);
         for x in 0..(COVER_W as usize) {
@@ -116,10 +118,11 @@ pub fn present_camera_rgb24(
                 out[idx + 1] = 0xFF;
                 continue;
             }
+            // Under 180-deg flip, keeping x un-reversed yields a true selfie mirror.
             let ux = if mirror_x {
-                (COVER_W as usize - 1) - x
-            } else {
                 x
+            } else {
+                (COVER_W as usize - 1) - x
             };
             let sx = ox + (ux * side) / (COVER_W as usize);
             let si = (sy * src_w + sx) * 3;
