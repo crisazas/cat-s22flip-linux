@@ -445,3 +445,25 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
   - Verified live via `grim` screenshots on hardware: `catacomb`, `epitaph`,
     `tabula`, `tzompantli` (all crisp SVG icons), and dual-camera app running
     cleanly on `DSI-1`.
+
+## Session 15 — Phosh 0.59 Mobile Shell on Cat S22 Flip
+
+- **Installed & configured Phosh 0.59 (`phosh`, `phoc`, `gnome-control-center`, `phosh-mobile-settings`, `phosh-wallpapers`, `squeekboard`, `openrc-settingsd`, `upower`, `polkit-elogind`):**
+  - Added Cat S22 Flip Phosh configuration under `pmos/device-cat-s22flip/phosh/`:
+    - `phoc.ini`: pins `DSI-1` (`480x640`) to `scale = 1.25` (`384x512` logical),
+      `rotate = 0`, `xwayland = false`.
+    - `10_cat-s22flip-phosh.gschema.override`: pins Phone, Camera, NetSurf, and
+      GNOME Settings to favorites, sets `app-filter-mode = []` so all apps
+      appear in the home grid, enables `prefer-dark` and `screen-keyboard-enabled`,
+      and disables automatic suspend while active.
+    - `phosh-cat-s22flip-session` + `phosh-cat-s22flip.desktop`: wraps
+      `phosh-session` in `dbus-run-session`, exports `WLR_DRM_DEVICES` to
+      `platform-1a01000.display-controller-card` (`DSI-1`), and launches
+      `cat-s22flip-lid-watch` and `squeekboard`.
+  - Enabled `openrc-settingsd`, `polkit`, `modemmanager`, `bluetooth`, and
+    `networkmanager`, and switched `/var/lib/tinydm/default-session.desktop` to
+    `phosh-cat-s22flip.desktop`.
+  - Verified live on hardware: `Phosh ready after 3.05s`, only `251 MiB` RAM
+    used out of `1847 MiB` (`1.48 GiB` available), crisp `grim` lockscreen
+    rendering with SIM, Wi-Fi, Bluetooth, and battery charging indicators on
+    Adreno 308 GPU.

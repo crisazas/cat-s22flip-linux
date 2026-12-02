@@ -1,0 +1,20 @@
+#!/bin/sh
+# Cat S22 Flip Phosh Wayland session wrapper
+
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-run-session >/dev/null 2>&1; then
+	exec dbus-run-session -- "$0" "$@"
+fi
+
+export WLR_DRM_DEVICES=/dev/dri/by-path/platform-1a01000.display-controller-card
+export PHOC_INI=/etc/phosh/phoc.ini
+export XDG_CURRENT_DESKTOP=Phosh:GNOME
+export XDG_SESSION_TYPE=wayland
+export QT_QPA_PLATFORM=wayland
+export MOZ_ENABLE_WAYLAND=1
+export GDK_BACKEND=wayland
+
+# Start flip-lid cover clock watcher and on-screen keyboard in background
+/usr/local/bin/cat-s22flip-lid-watch >/dev/null 2>&1 &
+(sleep 3 && exec squeekboard) >/dev/null 2>&1 &
+
+exec phosh-session
