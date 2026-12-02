@@ -325,6 +325,8 @@ fn launch_desktop_exec(exec: &str) {
             "--games" | "--arcade" => sway_launch_or_focus("cat-s22flip-games", bin, &["--games"]),
             "--j2me" | "--freej2me" => sway_launch_or_focus("cat-s22flip-j2me", bin, &["--j2me"]),
             "--messages" | "--sms" => sway_launch_or_focus("cat-s22flip-messages", bin, &["--messages"]),
+            "--clock" | "--alarm" => sway_launch_or_focus("cat-s22flip-clock", bin, &["--clock"]),
+            "--contacts" => sway_launch_or_focus("cat-s22flip-contacts", bin, &["--contacts"]),
             "--settings" | "--quick" => {
                 send_shell_ipc("quick");
                 sway_cmd("workspace number 1");

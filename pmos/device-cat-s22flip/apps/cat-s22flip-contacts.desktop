@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Contacts
+Comment=Native phonebook with 1-tap Call & SMS
+Exec=/usr/local/bin/cat-s22flip-shell --contacts
+Icon=x-office-address-book
+Terminal=false
+Categories=Network;Telephony;

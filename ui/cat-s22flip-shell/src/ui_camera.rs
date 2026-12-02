@@ -51,6 +51,24 @@ impl CamMode {
             CamMode::Front => "SRGGB10_1X10/1280x720",
         }
     }
+    fn still_fmt(self) -> &'static str {
+        match self {
+            CamMode::Rear => "SRGGB10_1X10/2592x1944",
+            CamMode::Front => "SRGGB10_1X10/1280x720",
+        }
+    }
+    fn still_arg(self) -> &'static str {
+        match self {
+            CamMode::Rear => "still-rear",
+            CamMode::Front => "still-front",
+        }
+    }
+    fn still_dims(self) -> (usize, usize) {
+        match self {
+            CamMode::Rear => (1944, 2592),
+            CamMode::Front => (720, 1280),
+        }
+    }
     fn dims(self) -> (usize, usize) {
         match self {
             CamMode::Rear => (486, 648),
@@ -115,9 +133,8 @@ fn find_sensor_subdev(prefix: &str) -> Option<(String, String)> {
     None
 }
 
-fn setup_pipeline(mode: CamMode, sensor_name: &str) {
+fn setup_pipeline_fmt(mode: CamMode, sensor_name: &str, fmt: &str) {
     let csiphy = mode.csiphy();
-    let fmt = mode.src_fmt();
     let link_arg = format!(
         "\"{}\":1->\"msm_csid1\":0[1],\"msm_csid1\":1->\"msm_ispif0\":0[1],\"msm_ispif0\":1->\"msm_vfe0_rdi0\":0[1]",
         csiphy
@@ -129,6 +146,33 @@ fn setup_pipeline(mode: CamMode, sensor_name: &str) {
     let _ = Command::new("media-ctl").args(["-d", "/dev/media0", "-r"]).status();
     let _ = Command::new("media-ctl").args(["-d", "/dev/media0", "-l", &link_arg]).status();
     let _ = Command::new("media-ctl").args(["-d", "/dev/media0", "-V", &fmt_arg]).status();
+}
+
+fn setup_pipeline(mode: CamMode, sensor_name: &str) {
+    setup_pipeline_fmt(mode, sensor_name, mode.src_fmt());
+}
+
+fn capture_full_res_still(mode: CamMode) -> Result<CamFrame, String> {
+    let Some((subdev, sname)) = find_sensor_subdev(mode.prefix()) else {
+        return Err("Sensor not found".into());
+    };
+    setup_pipeline_fmt(mode, &sname, mode.still_fmt());
+    let (sw, sh) = mode.still_dims();
+    let expected = sw * sh * 3;
+    let out = Command::new("/usr/local/bin/cat-s22flip-camcap")
+        .args([mode.still_arg(), "/dev/video0", &subdev])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() || out.stdout.len() < expected {
+        return Err("Full-res capture failed".into());
+    }
+    Ok(CamFrame {
+        w: sw,
+        h: sh,
+        rgb: out.stdout[..expected].to_vec(),
+    })
 }
 
 fn start_worker(
@@ -231,7 +275,7 @@ fn save_jpeg(frame: &CamFrame, mode: CamMode) -> Result<String, String> {
     };
     let filename = format!("IMG_{}_{}.jpg", ts, mode.as_str());
     let path = format!("{}/{}", pics, filename);
-    let enc = Encoder::new_file(&path, 92).map_err(|e| e.to_string())?;
+    let enc = Encoder::new_file(&path, 95).map_err(|e| e.to_string())?;
     enc.encode(&frame.rgb, frame.w as u16, frame.h as u16, ColorType::Rgb)
         .map_err(|e| e.to_string())?;
     Ok(filename)
@@ -361,14 +405,32 @@ pub fn run_camera() {
 
         if do_shoot {
             haptic_if(prefs.haptics, 45);
-            let saved = {
-                let guard = latest.lock().unwrap();
-                guard.as_ref().map(|f| save_jpeg(f, mode))
+            crate::sys::ui_sound_if(prefs.ui_sounds, 1);
+            *status.lock().unwrap() = if mode == CamMode::Rear {
+                "Capturing 5MP photo...".into()
+            } else {
+                "Capturing HD photo...".into()
             };
+            // Stop preview briefly so sensor can switch to full 5MP / HD mode cleanly
+            worker.stop_now();
+            let saved = match capture_full_res_still(mode) {
+                Ok(hi) => Some(save_jpeg(&hi, mode)),
+                Err(_) => {
+                    let guard = latest.lock().unwrap();
+                    guard.as_ref().map(|f| save_jpeg(f, mode))
+                }
+            };
+            worker = start_worker(
+                mode,
+                Arc::clone(&latest),
+                Arc::clone(&dirty),
+                Arc::clone(&status),
+            );
             match saved {
                 Some(Ok(name)) => {
-                    *status.lock().unwrap() = format!("Saved {}", name);
-                    flash_until = Some(Instant::now() + Duration::from_millis(120));
+                    let tag = if mode == CamMode::Rear { "5MP" } else { "HD" };
+                    *status.lock().unwrap() = format!("Saved {} ({})", name, tag);
+                    flash_until = Some(Instant::now() + Duration::from_millis(140));
                 }
                 Some(Err(e)) => {
                     *status.lock().unwrap() = format!("Save err: {}", e);

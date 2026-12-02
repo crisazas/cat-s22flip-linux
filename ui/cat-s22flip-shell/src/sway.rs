@@ -289,6 +289,12 @@ fn pretty_title(app_id: &str, title: &str) -> String {
     if low.contains("cat-s22flip-messages") {
         return "Messages (SMS)".into();
     }
+    if low.contains("cat-s22flip-clock") {
+        return "Clock & Alarms".into();
+    }
+    if low.contains("cat-s22flip-contacts") {
+        return "Contacts".into();
+    }
     if low.contains("retroarch") {
         return "RetroArch".into();
     }
@@ -393,11 +399,39 @@ pub fn sway_kill_window(con_id: i64) {
     sway_cmd(&format!("[con_id={}] kill", con_id));
 }
 
+pub fn sway_kill_window_pid(con_id: i64, pid: u32) {
+    if con_id > 0 {
+        sway_cmd(&format!("[con_id={}] kill", con_id));
+    }
+    if pid > 1 {
+        let _ = Command::new("pkill")
+            .args(["-TERM", "-P", &pid.to_string()])
+            .status();
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(140));
+        if std::path::Path::new(&format!("/proc/{}", pid)).exists() {
+            let _ = Command::new("pkill")
+                .args(["-9", "-P", &pid.to_string()])
+                .status();
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGKILL);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+    }
+}
+
 pub fn sway_kill_all_apps() {
     for w in sway_list_apps() {
-        sway_kill_window(w.con_id);
+        sway_kill_window_pid(w.con_id, w.pid);
     }
     sway_cmd("workspace number 1");
+}
+
+pub fn inject_key(cmd: &str) {
+    let _ = fs::write("/run/cat-s22flip-inject", format!("{}\n", cmd));
 }
 
 /// Focus an existing window matching `app_id_needle`, or spawn cleanly on its assigned workspace.
@@ -434,9 +468,11 @@ pub fn sway_launch_or_focus(app_id_needle: &str, bin: &str, args: &[&str]) {
         "yt_ui" | "ytc" => 13,
         "cat-s22flip-messages" => 14,
         "retroarch" | "com.libretro.retroarch" => 15,
+        "cat-s22flip-clock" => 16,
+        "cat-s22flip-contacts" => 17,
         _ => {
             let used: Vec<i32> = wins.iter().map(|w| w.workspace).collect();
-            (16..=20).find(|n| !used.contains(n)).unwrap_or(16)
+            (18..=22).find(|n| !used.contains(n)).unwrap_or(18)
         }
     };
     sway_cmd(&format!("workspace number {}", ws));
@@ -560,25 +596,44 @@ pub fn handle_hardware_button(btn: &str) {
         "back" => {
             haptic_if(prefs.haptics, 16);
             if let Some(w) = focused {
-                if w.app_id.starts_with("cat-s22flip-home") {
+                let low = w.app_id.to_ascii_lowercase();
+                if low.starts_with("cat-s22flip-home") {
                     send_shell_ipc("back");
-                } else if w.app_id.starts_with("cat-s22flip-gallery") {
+                } else if low.starts_with("cat-s22flip-gallery") {
                     send_app_ipc("gallery", "back");
-                } else if w.app_id.starts_with("cat-s22flip-files") {
+                } else if low.starts_with("cat-s22flip-files") {
                     send_app_ipc("files", "back");
-                } else if w.app_id.starts_with("cat-s22flip-games") {
+                } else if low.starts_with("cat-s22flip-games") {
                     send_app_ipc("games", "back");
-                } else if w.app_id.starts_with("cat-s22flip-j2me") {
+                } else if low.starts_with("cat-s22flip-j2me") {
                     send_app_ipc("j2me", "back");
-                } else if w.app_id.starts_with("cat-s22flip-messages") {
+                } else if low.starts_with("cat-s22flip-messages") {
                     send_app_ipc("messages", "back");
-                } else if w.app_id.starts_with("cat-s22flip-apps") {
+                } else if low.starts_with("cat-s22flip-clock") {
+                    send_app_ipc("clock", "back");
+                } else if low.starts_with("cat-s22flip-contacts") {
+                    send_app_ipc("contacts", "back");
+                } else if low.starts_with("cat-s22flip-apps") {
                     send_app_ipc("apps", "back");
-                } else if w.app_id.starts_with("cat-s22flip-camera")
-                    || w.app_id.starts_with("cat-s22flip-notifs")
+                } else if low.starts_with("cat-s22flip-camera")
+                    || low.starts_with("cat-s22flip-notifs")
                 {
-                    sway_kill_window(w.con_id);
+                    sway_kill_window_pid(w.con_id, w.pid);
                     sway_cmd("workspace number 1");
+                } else if low.contains("falkon")
+                    || low.contains("chromium")
+                    || low.contains("firefox")
+                    || low.contains("badwolf")
+                {
+                    // Real browser Back (Alt+Left) — use physical Home key to return Home!
+                    inject_key("alt-left");
+                } else if low.contains("yt_ui")
+                    || low.contains("ytc")
+                    || low.contains("retroarch")
+                    || low.contains("mpv")
+                {
+                    // Real in-app Back (Escape) for YouTube, RetroArch & mpv
+                    inject_key("esc");
                 } else {
                     // Return cleanly to Home, keeping app alive in Multitask
                     send_shell_ipc("home");

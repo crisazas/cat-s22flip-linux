@@ -7,6 +7,8 @@ mod ui_apps;
 mod ui_bar;
 mod ui_calc;
 mod ui_camera;
+mod ui_clock;
+mod ui_contacts;
 mod ui_files;
 mod ui_gallery;
 mod ui_games;
@@ -52,6 +54,8 @@ fn main() {
         "--games" | "--arcade" => ui_games::run_games(),
         "--j2me" | "--freej2me" => ui_j2me::run_j2me(args.next()),
         "--messages" | "--sms" => ui_messages::run_messages(),
+        "--clock" | "--alarm" => ui_clock::run_clock(),
+        "--contacts" => ui_contacts::run_contacts(),
         _ => ui_shell::run_shell(Tab::Home, false),
     }
 }

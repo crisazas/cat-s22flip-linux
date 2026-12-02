@@ -1,5 +1,61 @@
 use std::fs;
+use std::process::{Command, Stdio};
 use crate::gfx::Rgba;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontStyle {
+    Default,
+    Modern,
+    Mono,
+    Serif,
+}
+
+impl FontStyle {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FontStyle::Default => "default",
+            FontStyle::Modern => "modern",
+            FontStyle::Mono => "mono",
+            FontStyle::Serif => "serif",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            FontStyle::Default => "DejaVu Sans",
+            FontStyle::Modern => "Adwaita Sans",
+            FontStyle::Mono => "Mono Tech",
+            FontStyle::Serif => "Classic Serif",
+        }
+    }
+
+    pub fn dunst_name(self) -> &'static str {
+        match self {
+            FontStyle::Default => "DejaVu Sans Bold",
+            FontStyle::Modern => "Adwaita Sans Bold",
+            FontStyle::Mono => "DejaVu Sans Mono Bold",
+            FontStyle::Serif => "DejaVu Serif Bold",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            FontStyle::Default => FontStyle::Modern,
+            FontStyle::Modern => FontStyle::Mono,
+            FontStyle::Mono => FontStyle::Serif,
+            FontStyle::Serif => FontStyle::Default,
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "modern" | "adwaita" => FontStyle::Modern,
+            "mono" | "monospace" => FontStyle::Mono,
+            "serif" | "classic" => FontStyle::Serif,
+            _ => FontStyle::Default,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeId {
@@ -450,8 +506,14 @@ pub struct Prefs {
     pub animations: bool,
     pub haptics: bool,
     pub large_text: bool,
+    pub text_scale: u8,     // 0=Small, 1=Normal, 2=Large, 3=XL
+    pub ui_scale: u8,       // 0=Compact, 1=Normal, 2=Large
+    pub font_style: FontStyle,
     pub ui_sounds: bool,
     pub sharp_corners: bool,
+    pub rotation: u8,       // 0=0°, 1=90°, 2=180°, 3=270°
+    pub auto_rotate: bool,
+    pub sound_profile: u8,  // 0=Ring, 1=Vibrate, 2=Silent
     pub cover_theme: CoverTheme,
     pub cover_style: CoverStyle,
     pub cover_secs: u32,
@@ -467,8 +529,14 @@ impl Default for Prefs {
             animations: true,
             haptics: true,
             large_text: false,
+            text_scale: 1,
+            ui_scale: 1,
+            font_style: FontStyle::Default,
             ui_sounds: false,
             sharp_corners: false,
+            rotation: 0,
+            auto_rotate: false,
+            sound_profile: 0,
             cover_theme: CoverTheme::Follow,
             cover_style: CoverStyle::Digital,
             cover_secs: 8,
@@ -478,10 +546,63 @@ impl Default for Prefs {
     }
 }
 
+fn hex_rgb(c: Rgba) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2)
+}
+
 impl Prefs {
     pub fn path() -> String {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
         format!("{}/.config/cat-s22flip/prefs.conf", home)
+    }
+
+    pub fn text_mult(&self) -> f32 {
+        let base = match self.text_scale {
+            0 => 0.90,
+            2 => 1.10,
+            3 => 1.20,
+            _ => 1.00,
+        };
+        let ui = match self.ui_scale {
+            0 => 0.94,
+            2 => 1.08,
+            _ => 1.00,
+        };
+        base * ui
+    }
+
+    pub fn text_scale_label(&self) -> &'static str {
+        match self.text_scale {
+            0 => "Small",
+            2 => "Large",
+            3 => "XL",
+            _ => "Normal",
+        }
+    }
+
+    pub fn ui_scale_label(&self) -> &'static str {
+        match self.ui_scale {
+            0 => "Compact",
+            2 => "Large",
+            _ => "Normal",
+        }
+    }
+
+    pub fn rotation_label(&self) -> &'static str {
+        match self.rotation % 4 {
+            1 => "90° L",
+            2 => "180°",
+            3 => "270° R",
+            _ => "0°",
+        }
+    }
+
+    pub fn sound_profile_label(&self) -> &'static str {
+        match self.sound_profile % 3 {
+            1 => "Vibrate",
+            2 => "Silent",
+            _ => "Ring",
+        }
     }
 
     pub fn load() -> Self {
@@ -489,6 +610,7 @@ impl Prefs {
         let Ok(raw) = fs::read_to_string(Self::path()) else {
             return p;
         };
+        let mut has_text_scale = false;
         for line in raw.lines() {
             if let Some((k, v)) = line.split_once('=') {
                 match k.trim() {
@@ -497,8 +619,31 @@ impl Prefs {
                     "animations" => p.animations = v.trim() != "0" && v.trim() != "false",
                     "haptics" => p.haptics = v.trim() != "0" && v.trim() != "false",
                     "large_text" => p.large_text = v.trim() == "1" || v.trim() == "true",
+                    "text_scale" => {
+                        if let Ok(n) = v.trim().parse::<u8>() {
+                            p.text_scale = n.min(3);
+                            has_text_scale = true;
+                        }
+                    }
+                    "ui_scale" => {
+                        if let Ok(n) = v.trim().parse::<u8>() {
+                            p.ui_scale = n.min(2);
+                        }
+                    }
+                    "font_style" => p.font_style = FontStyle::from_str(v),
                     "ui_sounds" => p.ui_sounds = v.trim() == "1" || v.trim() == "true",
                     "sharp_corners" => p.sharp_corners = v.trim() == "1" || v.trim() == "true",
+                    "rotation" => {
+                        if let Ok(n) = v.trim().parse::<u8>() {
+                            p.rotation = n % 4;
+                        }
+                    }
+                    "auto_rotate" => p.auto_rotate = v.trim() == "1" || v.trim() == "true",
+                    "sound_profile" => {
+                        if let Ok(n) = v.trim().parse::<u8>() {
+                            p.sound_profile = n % 3;
+                        }
+                    }
                     "cover_theme" => p.cover_theme = CoverTheme::from_str(v),
                     "cover_style" => p.cover_style = CoverStyle::from_str(v),
                     "cover_secs" => {
@@ -514,7 +659,98 @@ impl Prefs {
                 }
             }
         }
+        if !has_text_scale && p.large_text {
+            p.text_scale = 2;
+        }
+        p.large_text = p.text_scale >= 2;
         p
+    }
+
+    pub fn sync_dunst_theme(&self) {
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
+        let dir = format!("{}/.config/cat-s22flip", home);
+        let cfg = format!("{}/dunstrc", dir);
+        let _ = fs::create_dir_all(&dir);
+        let th = self.theme_colors();
+        let pt = match self.text_scale {
+            0 => 10,
+            2 => 12,
+            3 => 13,
+            _ => 11,
+        };
+        let rad = if self.sharp_corners { 2 } else { (th.radius.round() as i32).clamp(4, 12) };
+        let conf = format!(
+"[global]
+    monitor = 0
+    follow = none
+    width = 440
+    height = (0, 128)
+    origin = top-center
+    offset = (0, 38)
+    notification_limit = 2
+    progress_bar = true
+    progress_bar_height = 12
+    progress_bar_frame_width = 1
+    progress_bar_min_width = 360
+    progress_bar_max_width = 400
+    progress_bar_corner_radius = 4
+    padding = 10
+    horizontal_padding = 14
+    frame_width = 2
+    frame_color = \"{accent}\"
+    corner_radius = {rad}
+    font = {font} {pt}
+    format = \"<b>%s</b>\\n%b\"
+    alignment = center
+    vertical_alignment = center
+    show_age_threshold = -1
+    ignore_newline = no
+    stack_duplicates = true
+    hide_duplicate_count = true
+    highlight = \"{accent}\"
+
+[urgency_low]
+    background = \"{surface}\"
+    foreground = \"{muted}\"
+    timeout = 2
+
+[urgency_normal]
+    background = \"{surface}\"
+    foreground = \"{text}\"
+    timeout = 2
+
+[urgency_critical]
+    background = \"{danger_dim}\"
+    foreground = \"{text}\"
+    frame_color = \"{danger}\"
+    timeout = 5
+",
+            accent = hex_rgb(th.accent),
+            rad = rad,
+            font = self.font_style.dunst_name(),
+            pt = pt,
+            surface = hex_rgb(th.surface),
+            muted = hex_rgb(th.muted),
+            text = hex_rgb(th.text),
+            danger_dim = hex_rgb(th.danger_dim),
+            danger = hex_rgb(th.danger),
+        );
+        if fs::write(&cfg, &conf).is_ok() {
+            // Also write standard XDG path so D-Bus-activated dunst on cold boot matches theme.
+            let xdg_dunst_dir = format!("{}/.config/dunst", home);
+            let _ = fs::create_dir_all(&xdg_dunst_dir);
+            let _ = fs::write(format!("{}/dunstrc", xdg_dunst_dir), &conf);
+            std::thread::spawn(move || {
+                let _ = Command::new("pkill").args(["-x", "dunst"]).status();
+                std::thread::sleep(std::time::Duration::from_millis(80));
+                let _ = Command::new("/bin/sh")
+                    .args(["-c", &format!("dunst -conf \"{}\" </dev/null >/dev/null 2>&1 &", cfg)])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            });
+        }
     }
 
     pub fn save(&self) {
@@ -523,14 +759,20 @@ impl Prefs {
             let _ = fs::create_dir_all(dir);
         }
         let body = format!(
-            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\nui_sounds={}\nsharp_corners={}\ncover_theme={}\ncover_style={}\ncover_secs={}\ncover_cam_preview={}\nperf_mode={}\n",
+            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\ntext_scale={}\nui_scale={}\nfont_style={}\nui_sounds={}\nsharp_corners={}\nrotation={}\nauto_rotate={}\nsound_profile={}\ncover_theme={}\ncover_style={}\ncover_secs={}\ncover_cam_preview={}\nperf_mode={}\n",
             self.theme.as_str(),
             if self.clock_24h { 1 } else { 0 },
             if self.animations { 1 } else { 0 },
             if self.haptics { 1 } else { 0 },
-            if self.large_text { 1 } else { 0 },
+            if self.text_scale >= 2 { 1 } else { 0 },
+            self.text_scale.min(3),
+            self.ui_scale.min(2),
+            self.font_style.as_str(),
             if self.ui_sounds { 1 } else { 0 },
             if self.sharp_corners { 1 } else { 0 },
+            self.rotation % 4,
+            if self.auto_rotate { 1 } else { 0 },
+            self.sound_profile % 3,
             self.cover_theme.as_str(),
             self.cover_style.as_str(),
             self.cover_secs,
@@ -538,6 +780,7 @@ impl Prefs {
             if self.perf_mode { 1 } else { 0 },
         );
         let _ = fs::write(path, body);
+        self.sync_dunst_theme();
     }
 
     pub fn theme_colors(&self) -> Theme {

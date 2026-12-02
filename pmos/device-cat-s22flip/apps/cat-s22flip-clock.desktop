@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Clock & Alarms
+Comment=Native alarms, timer, and stopwatch
+Exec=/usr/local/bin/cat-s22flip-shell --clock
+Icon=clock
+Terminal=false
+Categories=Utility;

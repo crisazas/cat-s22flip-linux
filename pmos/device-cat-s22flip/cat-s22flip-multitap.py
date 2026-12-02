@@ -63,6 +63,7 @@ KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B, KEY_N, KEY_M = 44, 45, 46, 47, 48, 49, 50
 KEY_COMMA = 51
 KEY_DOT = 52
 KEY_SLASH = 53
+KEY_LEFTALT = 56
 KEY_SPACE = 57
 KEY_UP = 103
 KEY_LEFT = 105
@@ -137,6 +138,7 @@ DIGIT_CHAR = {
 MODES = ("abc", "ABC", "123")
 MODE_FILE = "/run/cat-s22flip-input-mode"
 MODE_REQ_FILE = "/run/cat-s22flip-mode-req"
+INJECT_REQ_FILE = "/run/cat-s22flip-inject"
 COMMIT_TIMEOUT = 0.80
 LONG_PRESS_SEC = 0.50
 
@@ -162,7 +164,7 @@ def create_uinput():
     for code, _ in CHAR_MAP.values():
         keys.add(code)
     keys.update([
-        KEY_LEFTSHIFT, KEY_BACKSPACE, KEY_ENTER, KEY_TAB, KEY_ESC,
+        KEY_LEFTSHIFT, KEY_LEFTALT, KEY_BACKSPACE, KEY_ENTER, KEY_TAB, KEY_ESC,
         KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT,
         KEY_BACK, KEY_HOMEPAGE, KEY_APPSELECT, KEY_PHONE, KEY_MICMUTE,
         KEY_NUMERIC_A, KEY_NUMERIC_B, KEY_NUMERIC_STAR, KEY_NUMERIC_POUND,
@@ -248,12 +250,34 @@ def run():
     mode_idx = 0  # start in 'abc'
     dial_mode = False
     write_mode(MODES[mode_idx])
-    try:
-        with open(MODE_REQ_FILE, "w") as f:
-            f.write("")
-        os.chmod(MODE_REQ_FILE, 0o666)
-    except OSError:
-        pass
+    for req_path in (MODE_REQ_FILE, INJECT_REQ_FILE):
+        try:
+            with open(req_path, "w") as f:
+                f.write("")
+            os.chmod(req_path, 0o666)
+        except OSError:
+            pass
+
+    def poll_inject_req():
+        try:
+            with open(INJECT_REQ_FILE, "r+") as f:
+                req = f.read().strip()
+                if not req:
+                    return
+                f.seek(0)
+                f.truncate()
+        except OSError:
+            return
+        if req == "alt-left":
+            emit_event(ufd, EV_KEY, KEY_LEFTALT, 1)
+            emit_syn(ufd)
+            tap_key(ufd, KEY_LEFT)
+            emit_event(ufd, EV_KEY, KEY_LEFTALT, 0)
+            emit_syn(ufd)
+        elif req == "esc":
+            tap_key(ufd, KEY_ESC)
+        elif req == "backspace":
+            tap_key(ufd, KEY_BACKSPACE)
 
     def poll_mode_req():
         nonlocal mode_idx, dial_mode
@@ -294,7 +318,7 @@ def run():
     try:
         while running:
             now = time.monotonic()
-            timeout = 0.25
+            timeout = 0.04
             if mt_key is not None:
                 rem = mt_deadline - now
                 if rem <= 0:
@@ -320,6 +344,7 @@ def run():
 
             rlist, _, _ = select.select([kfd], [], [], max(0.01, timeout))
             poll_mode_req()
+            poll_inject_req()
             if not rlist:
                 continue
 

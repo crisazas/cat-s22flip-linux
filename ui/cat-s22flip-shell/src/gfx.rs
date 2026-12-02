@@ -14,7 +14,10 @@ impl Rgba {
     }
 }
 
+use crate::theme::{FontStyle, Prefs};
+
 pub struct FontCache {
+    style: FontStyle,
     regular: Font,
     bold: Font,
     glyphs: HashMap<(bool, u32, char), (Metrics, Vec<u8>)>,
@@ -22,23 +25,63 @@ pub struct FontCache {
 
 impl FontCache {
     pub fn load() -> Self {
-        let reg_paths = [
-            "/usr/share/fonts/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/droid/DroidSans.ttf",
-            "/usr/share/fonts/ttf-dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
-        ];
-        let bold_paths = [
-            "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
-            "/usr/share/fonts/droid/DroidSans-Bold.ttf",
-            "/usr/share/fonts/ttf-dejavu/DejaVuSans-Bold.ttf",
-            "/usr/share/fonts/Adwaita/AdwaitaSans-Bold.ttf",
-        ];
+        Self::load_style(Prefs::load().font_style)
+    }
+
+    pub fn load_style(style: FontStyle) -> Self {
+        let (reg_paths, bold_paths): (&[&str], &[&str]) = match style {
+            FontStyle::Modern => (
+                &[
+                    "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+                    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+                ],
+                &[
+                    "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+                    "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+                ],
+            ),
+            FontStyle::Mono => (
+                &[
+                    "/usr/share/fonts/dejavu/DejaVuSansMono.ttf",
+                    "/usr/share/fonts/Adwaita/AdwaitaMono-Regular.ttf",
+                    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+                ],
+                &[
+                    "/usr/share/fonts/dejavu/DejaVuSansMono-Bold.ttf",
+                    "/usr/share/fonts/Adwaita/AdwaitaMono-Bold.ttf",
+                    "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+                ],
+            ),
+            FontStyle::Serif => (
+                &[
+                    "/usr/share/fonts/dejavu/DejaVuSerif.ttf",
+                    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+                ],
+                &[
+                    "/usr/share/fonts/dejavu/DejaVuSerif-Bold.ttf",
+                    "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+                ],
+            ),
+            FontStyle::Default => (
+                &[
+                    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+                    "/usr/share/fonts/droid/DroidSans.ttf",
+                    "/usr/share/fonts/ttf-dejavu/DejaVuSans.ttf",
+                    "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+                ],
+                &[
+                    "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+                    "/usr/share/fonts/droid/DroidSans-Bold.ttf",
+                    "/usr/share/fonts/ttf-dejavu/DejaVuSans-Bold.ttf",
+                    "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+                ],
+            ),
+        };
 
         let reg_bytes = reg_paths
             .iter()
             .find_map(|p| fs::read(p).ok())
-            .expect("No system sans font found");
+            .expect("No system font found");
         let bold_bytes = bold_paths
             .iter()
             .find_map(|p| fs::read(p).ok())
@@ -48,41 +91,21 @@ impl FontCache {
         let bold = Font::from_bytes(bold_bytes, FontSettings::default()).expect("parse bold font");
 
         Self {
+            style,
             regular,
             bold,
             glyphs: HashMap::with_capacity(512),
         }
     }
 
-    pub fn load_mono() -> Self {
-        let reg_paths = [
-            "/usr/share/fonts/dejavu/DejaVuSansMono.ttf",
-            "/usr/share/fonts/ttf-dejavu/DejaVuSansMono.ttf",
-            "/usr/share/fonts/dejavu/DejaVuSans.ttf",
-        ];
-        let bold_paths = [
-            "/usr/share/fonts/dejavu/DejaVuSansMono-Bold.ttf",
-            "/usr/share/fonts/ttf-dejavu/DejaVuSansMono-Bold.ttf",
-            "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
-        ];
-
-        let reg_bytes = reg_paths
-            .iter()
-            .find_map(|p| fs::read(p).ok())
-            .expect("No system mono font found");
-        let bold_bytes = bold_paths
-            .iter()
-            .find_map(|p| fs::read(p).ok())
-            .unwrap_or_else(|| reg_bytes.clone());
-
-        let regular = Font::from_bytes(reg_bytes, FontSettings::default()).expect("parse mono");
-        let bold = Font::from_bytes(bold_bytes, FontSettings::default()).expect("parse mono bold");
-
-        Self {
-            regular,
-            bold,
-            glyphs: HashMap::with_capacity(512),
+    pub fn reload_if_changed(&mut self, style: FontStyle) {
+        if self.style != style {
+            *self = Self::load_style(style);
         }
+    }
+
+    pub fn load_mono() -> Self {
+        Self::load_style(FontStyle::Mono)
     }
 
     fn get(&mut self, bold: bool, px: f32, ch: char) -> &(Metrics, Vec<u8>) {

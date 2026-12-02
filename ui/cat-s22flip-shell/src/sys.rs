@@ -321,7 +321,43 @@ pub fn spawn_background_poller(state: Arc<Mutex<SysState>>) {
             st.ip_usb = ip_usb;
         }
 
-        thread::sleep(Duration::from_millis(2500));
+        thread::sleep(Duration::from_millis(5000));
+    });
+}
+
+/// Lightweight poller for the top status bar (avoids duplicate bluetoothctl/mmcli forks).
+pub fn spawn_bar_poller(state: Arc<Mutex<SysState>>) {
+    thread::spawn(move || loop {
+        let vol_out = run_out("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]);
+        let vol_pct = vol_out
+            .split_whitespace()
+            .nth(1)
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|v| (v * 100.0 + 0.5) as i32);
+
+        let wifi_radio = run_out("nmcli", &["-t", "-f", "WIFI", "general"]);
+        let wifi_on = wifi_radio.trim().eq_ignore_ascii_case("enabled");
+        let mut active_ssid = String::new();
+        if wifi_on {
+            let cons = run_out("nmcli", &["-t", "-f", "NAME,TYPE", "con", "show", "--active"]);
+            for line in cons.lines() {
+                if let Some((name, kind)) = line.rsplit_once(':') {
+                    if kind == "802-11-wireless" && !name.is_empty() {
+                        active_ssid = name.to_string();
+                        break;
+                    }
+                }
+            }
+        }
+
+        if let Ok(mut st) = state.lock() {
+            if let Some(vp) = vol_pct {
+                st.volume_pct = vp.clamp(0, 100);
+            }
+            st.wifi_enabled = wifi_on;
+            st.wifi_ssid = active_ssid;
+        }
+        thread::sleep(Duration::from_millis(5000));
     });
 }
 
@@ -471,6 +507,9 @@ pub fn bt_toggle(state: Arc<Mutex<SysState>>) {
         st.bt_enabled
     };
     thread::spawn(move || {
+        if target {
+            let _ = Command::new("rfkill").args(["unblock", "bluetooth"]).status();
+        }
         let _ = Command::new("bluetoothctl")
             .args(["power", if target { "on" } else { "off" }])
             .status();
@@ -498,11 +537,12 @@ pub fn bt_refresh(state: Arc<Mutex<SysState>>) {
                 });
             }
         }
+        devs.sort_by(|a, b| b.connected.cmp(&a.connected).then(a.name.cmp(&b.name)));
         if let Ok(mut st) = state.lock() {
             st.bt_status = if devs.is_empty() {
-                "No paired devices (tap Scan)".into()
+                "No devices yet — press Scan".into()
             } else {
-                format!("{} devices", devs.len())
+                format!("{} devices found", devs.len())
             };
             st.bt_devs = devs;
             st.bt_scanning = false;
@@ -513,11 +553,19 @@ pub fn bt_refresh(state: Arc<Mutex<SysState>>) {
 pub fn bt_scan_start(state: Arc<Mutex<SysState>>) {
     {
         let mut st = state.lock().unwrap();
-        st.bt_status = "Scanning 6s...".into();
+        if st.bt_scanning {
+            return;
+        }
+        st.bt_scanning = true;
+        st.bt_enabled = true;
+        st.bt_status = "Powering BT & scanning 8s...".into();
     }
     thread::spawn(move || {
+        let _ = Command::new("rfkill").args(["unblock", "bluetooth"]).status();
+        let _ = Command::new("bluetoothctl").args(["power", "on"]).status();
+        let _ = Command::new("bluetoothctl").args(["discoverable", "on"]).status();
         let _ = Command::new("bluetoothctl")
-            .args(["--timeout", "6", "scan", "on"])
+            .args(["--timeout", "8", "scan", "on"])
             .status();
         bt_refresh(state);
     });
@@ -526,9 +574,11 @@ pub fn bt_scan_start(state: Arc<Mutex<SysState>>) {
 pub fn bt_connect(state: Arc<Mutex<SysState>>, mac: String, name: String) {
     {
         let mut st = state.lock().unwrap();
-        st.bt_status = format!("Connecting {}...", name);
+        st.bt_status = format!("Pairing & connecting {}...", name);
     }
     thread::spawn(move || {
+        let _ = Command::new("bluetoothctl").args(["power", "on"]).status();
+        let _ = Command::new("bluetoothctl").args(["pair", &mac]).output();
         let _ = Command::new("bluetoothctl").args(["trust", &mac]).status();
         let out = Command::new("bluetoothctl").args(["connect", &mac]).output();
         let ok = out.map(|o| o.status.success()).unwrap_or(false);
@@ -536,9 +586,10 @@ pub fn bt_connect(state: Arc<Mutex<SysState>>, mac: String, name: String) {
             st.bt_status = if ok {
                 format!("Connected: {}", name)
             } else {
-                format!("Connect failed: {}", name)
+                format!("Paired/retry: {}", name)
             };
         }
+        bt_refresh(state);
     });
 }
 
@@ -1039,4 +1090,47 @@ pub fn close_all_apps() {
     for app in list_running_apps() {
         kill_pid(app.pid);
     }
+}
+
+/// Apply manual/auto display rotation on DSI-1 + remap touchscreen coordinates.
+pub fn apply_rotation(rot: u8) {
+    let tf = match rot % 4 {
+        1 => "90",
+        2 => "180",
+        3 => "270",
+        _ => "normal",
+    };
+    thread::spawn(move || {
+        let _ = Command::new("swaymsg")
+            .arg(&format!("output DSI-1 transform {}", tf))
+            .status();
+        let _ = Command::new("swaymsg")
+            .arg("input type:touch map_to_output DSI-1")
+            .status();
+    });
+}
+
+/// Apply classic feature-phone sound profile: 0=Ring, 1=Vibrate, 2=Silent.
+pub fn apply_sound_profile(mode: u8) {
+    thread::spawn(move || match mode % 3 {
+        0 => {
+            let _ = Command::new("wpctl")
+                .args(["set-mute", "@DEFAULT_AUDIO_SINK@", "0"])
+                .status();
+            let _ = Command::new("dunstctl").args(["set-paused", "false"]).status();
+        }
+        1 => {
+            let _ = Command::new("wpctl")
+                .args(["set-mute", "@DEFAULT_AUDIO_SINK@", "1"])
+                .status();
+            let _ = Command::new("dunstctl").args(["set-paused", "false"]).status();
+            haptic(55);
+        }
+        _ => {
+            let _ = Command::new("wpctl")
+                .args(["set-mute", "@DEFAULT_AUDIO_SINK@", "1"])
+                .status();
+            let _ = Command::new("dunstctl").args(["set-paused", "true"]).status();
+        }
+    });
 }

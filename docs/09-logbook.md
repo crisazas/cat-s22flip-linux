@@ -734,6 +734,36 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
   - Built zero-driver multi-threaded HTTP USB File Transfer server (`http://172.16.42.1:8080` over the existing plug-and-play `ncm.usb0` link) supporting upload, download, mkdir, and delete across `Home`, `Storage`, `Pictures`, `Downloads`, `J2ME Games`, and `RetroArch ROMs`, toggled directly from the `System` tab; verified live from the host PC over USB (`curl http://172.16.42.1:8080/` returned full HTML UI) and `FINAL_HANGS=0`.
   - Updated `APKBUILD` (`pkgrel=6`), `CREDITS.md`, `scripts/deploy-shell.sh`, and `scripts/pmos-sync.sh`.
 
+## Session 22 — 2026-12-02 (5 MP Camera ISP, Hold-to-Repeat & Fluidity, 4-Way Rotation, Clock & Contacts, 3×4 Home, Theme-Synced Dunst/OSD, BT Fix, `ytc` Video & Touch Fix, Multitask Kill, Real In-App Back, Falkon 1.25×)
+
+- **Native 5 MP Rear / HD Front Camera Still Pipeline (`cat-s22flip-camcap.c`, `ui_camera.rs`):**
+  - Root-caused low camera sharpness: previous capture saved the `486×648` (`0.31 MP`) 2×2 binned live viewfinder directly. Upgraded `cat-s22flip-camcap` (`aarch64-linux-gnu-gcc -O3 -static`, `758 KB`, 0 warnings) with dedicated `still-rear` (`2592×1944` -> `1944×2592` = **5.04 MP** on `gc5035`) and `still-front` (`1280×720` -> `720×1280` = **HD** on `gc02m2`) modes using 10-bit bilinear Bayer demosaicing, Gray-World AWB, sRGB color matrix, S-curve gamma, 3×3 unsharp mask, and JPEG quality 95.
+  - Verified live on hardware: `cat-s22flip-camcap still-rear /dev/video0 /dev/v4l-subdev14` produced exact **`15,116,544` bytes** (`1944×2592×3`), visually confirmed legible fine print in indoor lighting.
+- **UI Fluidity, Key-Repeat & Background Daemon Cleanup (`wayland.rs`, `ui_bar.rs`, `sys.rs`, `sway.conf`, OpenRC):**
+  - Implemented client-side Wayland key-repeat (`260ms` delay / `65ms` rate) in `WaylandWindow::poll_events` for `Up`/`Down`/`Left`/`Right`/`Backspace` across all native Rust apps, plus snappier animation curves.
+  - Reduced background polling overhead by ~80% (`spawn_bar_poller` 5s interval, Sway guard 1.5s, deduplicated `obexd`, `exec` in `cat-s22flip-ytc.sh`/`cat-s22flip-retroarch.sh`, removed failing `iio-sensor-proxy` from OpenRC `default` runlevel).
+  - Measured idle memory: `321 MiB` used / `1847 MiB` total (`1437 MiB` available), `obexd=1`.
+- **Manual 4-Way Screen Rotation (`0° / 90° / 180° / 270°`, `sys.rs`, `ui_shell.rs`, `ui_bar.rs`):**
+  - Confirmed `/sys/bus/iio/devices/` only exposes `pmic:adc` (no I2C accelerometer node bound in `qm215-cat-s22flip.dts` yet). Added instant 4-way rotation toggle (`swaymsg output DSI-1 transform ...` + `input type:touch map_to_output DSI-1`) in Quick Settings and automatic instant `ui_bar` resize on landscape configure; verified live `transform: "90"` -> **`640×480`** via `grim` and `swaymsg -t get_outputs` with `0` GPU hangs.
+- **Home 3×4 Grid (12 Apps) & Feature-Phone Essentials (`ui_shell.rs`, `ui_clock.rs`, `ui_contacts.rs`):**
+  - Expanded Home screen to a 3×4 grid placing **Messages**, **YouTube**, **RetroArch**, **FreeJ2ME**, and **Clock** directly on Home alongside Camera, Phone, Browser, Files, Gallery, Calc, and Apps.
+  - Added native **Clock** (`--clock`, WS 16: Alarms, Timer, Stopwatch with `pw-play` chime), native **Contacts** (`--contacts`, WS 17: persistent TSV address book with 1-tap Call & SMS), and **Sound Profile (`Ring / Vibrate / Silent`)** in Quick Settings.
+- **Theme-Synced Notifications & Volume OSD + Font / Text / UI Scale (`theme.rs`, `gfx.rs`, `ui_notifs.rs`, `sway.conf`):**
+  - Added `FontStyle` (`DejaVu Sans` default, `Adwaita Sans`, `Mono Tech`, `Classic Serif`), `text_scale` (`Small/Normal/Large/XL`), and `ui_scale` (`Compact/Normal/Large`).
+  - `Prefs::save()` dynamically generates `~/.config/cat-s22flip/dunstrc` and `~/.config/dunst/dunstrc` matching the active theme colors/font/radius and reloads `dunst`; `sway.conf` exports `WAYLAND_DISPLAY` via `dbus-update-activation-environment`; `ui_notifs.rs` reloads theme & fonts on focus. Visually verified live themed `Volume 95%` OSD matching `Matrix Terminal` (`#00ff41` border, dark green surface, sharp corners).
+- **Keyboard-Only Wi-Fi & Bluetooth Submenus + Fixed Bluetooth Discovery (`ui_shell.rs`, `sys.rs`):**
+  - Added focusable `[ON/OFF]` + `[Scan]` top action pills in both `WifiList` and `BtList`.
+  - Root-caused 0 BT devices: `bt_scan_start` ran `scan on` while `hci0` was `Powered: no`. Fixed `bt_scan_start` (`rfkill unblock bluetooth` + `bluetoothctl power on` + `discoverable on` + `--timeout 8 scan on`) and `bt_connect` (`pair` + `trust` + `connect`); verified live **`BT_DEVICES=4`** discovered (`S503_353506`, `S534_ee988d`, etc.).
+- **Fixed `ytc` Black Video & Touch + Multitask Close + Real In-App Back + Falkon `1.25×` (`patches/ytc-cats22-keypad.patch`, `cat-s22flip-multitap.py`, `sway.rs`, `cat-s22flip-browser.sh`):**
+  - Root-caused `ytc` black video AND the Adreno 308 ringbuffer lockup loop: unpatched `libmpv` on Adreno 308 GLES2 tried unsupported FBO formats/shaders and inherited dirty GL state from `ytc`'s UI renderer; once `a306a` hangs, mainline `a3xx_recover()` only toggles `REG_A3XX_RBBM_SW_RESET_CMD` without cycling the GPU GDSC/BCR, wedging `rb 0` until reboot.
+  - Patched `ytc` (`player.cpp`: `gpu-dumb-mode=yes`, `fbo-format=rgba8`, `opengl-pbo=no`, bilinear scalers, explicit GL state reset before `mpv_render_context_render`; `main_ui.cpp`: touch swipe scrolling + accurate tap zones + `SDL_HINT_TOUCH_MOUSE_EVENTS=0`; `cat-s22flip-ytc.sh`: `YTC_MAXHEIGHT=480` + `exec`) and rebuilt natively on device.
+  - Verified **live online YouTube playback** (`Big Buck Bunny`, `aqz-KE-bpKQ`, `854×480`, `PipeWire 44100Hz stereo`, `201` frames, `Using FBO format rgba8`, `Enabling dumb mode`): visually confirmed crisp full-color video frames via `grim` with **`HANGS=0`**!
+  - Fixed Multitask close (`sway_kill_window_pid` sends Sway kill + `SIGTERM`/`SIGKILL` fallback; verified `yt_ui remaining after close: 0`).
+  - Wired physical **Back (`XF86Back`)** to real in-app navigation (`/run/cat-s22flip-inject`: `alt-left` for browsers, `esc` for `ytc`/`RetroArch`/`mpv`, IPC `back` for native Rust apps) while physical **Home** always returns to Home.
+  - Scaled Falkon up (`QT_SCALE_FACTOR=1.25`, `--force-device-scale-factor=1.25`, `DefaultFontSize=19`, `MinimumFontSize=14`, `DefaultZoomLevel=12`) and visually verified live via `grim`.
+  - Updated `APKBUILD` (`pkgrel=7`), `scripts/deploy-shell.sh`, and `scripts/pmos-sync.sh`.
+
+
 
 
 

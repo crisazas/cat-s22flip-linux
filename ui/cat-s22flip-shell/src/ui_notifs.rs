@@ -161,6 +161,13 @@ pub fn run_notifs() {
                 InputEvent::Close => {
                     win.state.closed = true;
                 }
+                InputEvent::FocusGained => {
+                    prefs = Prefs::load();
+                    fonts.reload_if_changed(prefs.font_style);
+                    items = load_notifications();
+                    paused = notif_is_paused();
+                    dirty = true;
+                }
                 InputEvent::Key(act) => {
                     haptic_if(prefs.haptics, 12);
                     match act {
@@ -311,6 +318,7 @@ pub fn run_notifs() {
         }
 
         if dirty {
+            fonts.reload_if_changed(prefs.font_style);
             let th = prefs.theme_colors();
             canvas.resize(win.state.width, win.state.height);
             draw_notifs(

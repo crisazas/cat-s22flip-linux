@@ -48,6 +48,4 @@ EOF
 fi
 
 printf 'dial\n' > /run/cat-s22flip-mode-req 2>/dev/null || true
-trap 'printf "abc\n" > /run/cat-s22flip-mode-req 2>/dev/null || true' EXIT INT TERM
-
-retroarch -c "$CFG" "$@"
+exec retroarch -c "$CFG" "$@"

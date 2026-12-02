@@ -5,7 +5,7 @@ use crate::gfx::{Canvas, FontCache, Rgba};
 use crate::sway::{handle_hardware_button, is_sway, sway_cmd, sway_focused_ws_is_empty};
 use crate::sys::{
     claim_single_instance, haptic_if, is_shell_window_alive, launch_detached, local_time_date_fmt,
-    poll_fast, spawn_background_poller, SysState,
+    poll_fast, spawn_bar_poller, SysState,
 };
 use crate::theme::{Prefs, Theme};
 use crate::ui_notifs::{notif_history_count, notif_is_paused};
@@ -18,7 +18,7 @@ pub fn run_bar() {
         let mut st = state.lock().unwrap();
         poll_fast(&mut st);
     }
-    spawn_background_poller(Arc::clone(&state));
+    spawn_bar_poller(Arc::clone(&state));
 
     let mut win = WaylandWindow::connect(WindowMode::TopBar { height: 36 });
     let mut fonts = FontCache::load();
@@ -60,13 +60,12 @@ pub fn run_bar() {
             }
         }
 
-        // Guard: keep Home alive and return to ws 1 if a workspace stays empty for ~1.4s
-        // (debounced so launching a new app onto ws 2..7 never races with startup)
-        if last_guard.elapsed() >= Duration::from_millis(350) {
+        // Guard: keep Home alive and return to ws 1 if a workspace stays empty for ~9s
+        if last_guard.elapsed() >= Duration::from_millis(1500) {
             last_guard = Instant::now();
             if sway_focused_ws_is_empty() {
                 empty_ws_ticks = empty_ws_ticks.saturating_add(1);
-                if empty_ws_ticks >= 24 {
+                if empty_ws_ticks >= 6 {
                     sway_cmd("workspace number 1");
                     empty_ws_ticks = 0;
                 }
@@ -82,20 +81,22 @@ pub fn run_bar() {
                         sway_cmd("workspace number 1");
                     }
                     launch_detached("/usr/local/bin/cat-s22flip-shell", &["--home"]);
-                } else if missing_ticks > 12 {
+                } else if missing_ticks > 8 {
                     missing_ticks = 0;
                 }
             }
         }
 
-        if last_notif_poll.elapsed() >= Duration::from_secs(2) {
+        if last_notif_poll.elapsed() >= Duration::from_secs(3) {
             last_notif_poll = Instant::now();
             notif_cnt = notif_history_count();
             notif_dnd = notif_is_paused();
         }
 
-        if last_draw.elapsed() >= Duration::from_millis(450) {
+        let resized = canvas.w != win.state.width || canvas.h != win.state.height;
+        if resized || last_draw.elapsed() >= Duration::from_millis(1000) {
             prefs = Prefs::load();
+            fonts.reload_if_changed(prefs.font_style);
             let th = prefs.theme_colors();
             let snap = {
                 let mut st = state.lock().unwrap();

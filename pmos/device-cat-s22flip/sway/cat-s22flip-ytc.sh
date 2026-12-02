@@ -8,12 +8,12 @@ export SDL_VIDEODRIVER=wayland
 export SDL_AUDIODRIVER=pipewire,pulseaudio,alsa
 export FD_MESA_DEBUG=inorder
 export YTC_WINSIZE=480x640
+export YTC_MAXHEIGHT=480
 export YTC_CONFIG=/usr/local/lib/ytc/config/clients.json
 export YTC_LANGDIR=/usr/local/lib/ytc/data
 
 printf 'dial\n' > /run/cat-s22flip-mode-req 2>/dev/null || true
-trap 'printf "abc\n" > /run/cat-s22flip-mode-req 2>/dev/null || true' EXIT INT TERM
 
 mkdir -p "$HOME/.local/share/ytc"
 cd /usr/local/lib/ytc
-/usr/local/lib/ytc/yt_ui "$@"
+exec /usr/local/lib/ytc/yt_ui "$@"

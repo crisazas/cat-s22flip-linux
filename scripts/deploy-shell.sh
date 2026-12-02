@@ -29,6 +29,7 @@ scp_cmd() {
 
 scp_cmd \
 	"$root/out/cat-s22flip-shell" \
+	"$root/out/cat-s22flip-camcap" \
 	"$root/pmos/device-cat-s22flip/sway/sway.conf" \
 	"$root/pmos/device-cat-s22flip/sway/sway-cat-s22flip-session" \
 	"$root/pmos/device-cat-s22flip/sway/sway-cat-s22flip.desktop" \
@@ -54,6 +55,7 @@ scp_cmd \
 ssh_cmd "echo '$pass' | sudo -S sh -c '
 mkdir -p /etc/cat-s22flip /etc/profile.d /etc/sudoers.d /etc/NetworkManager/conf.d /usr/share/wayland-sessions /usr/share/applications
 install -m 0755 /tmp/cat-s22flip-shell /usr/local/bin/cat-s22flip-shell
+install -m 0755 /tmp/cat-s22flip-camcap /usr/local/bin/cat-s22flip-camcap
 install -m 0644 /tmp/sway.conf /etc/cat-s22flip/sway.conf
 install -m 0644 /tmp/dunstrc /etc/cat-s22flip/dunstrc
 install -m 0755 /tmp/cat-s22flip-osd.sh /usr/local/bin/cat-s22flip-osd
@@ -74,7 +76,7 @@ install -m 0755 /tmp/cat-s22flip-lid-close /usr/local/bin/cat-s22flip-lid-close
 install -m 0755 /tmp/cat-s22flip-lid-open /usr/local/bin/cat-s22flip-lid-open
 install -m 0644 /tmp/99-cat-s22flip.rules /etc/udev/rules.d/99-cat-s22flip.rules
 install -m 0644 /tmp/cat-s22flip-*.desktop /usr/share/applications/
-rm -f /tmp/cat-s22flip-shell /tmp/sway.conf /tmp/sway-cat-s22flip-session /tmp/sway-cat-s22flip.desktop \
+rm -f /tmp/cat-s22flip-shell /tmp/cat-s22flip-camcap /tmp/sway.conf /tmp/sway-cat-s22flip-session /tmp/sway-cat-s22flip.desktop \
 	/tmp/dunstrc /tmp/cat-s22flip-osd.sh /tmp/cat-s22flip-shot.sh /tmp/cat-s22flip-perf.sh \
 	/tmp/cat-s22flip-bt-share.sh /tmp/cat-s22flip-browser.sh /tmp/cat-s22flip-retroarch.sh \
 	/tmp/cat-s22flip-usb-share.py /tmp/cat-s22flip-ytc.sh \

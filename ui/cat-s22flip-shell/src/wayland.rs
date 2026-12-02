@@ -1,5 +1,6 @@
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 use std::ptr;
+use std::time::{Duration, Instant};
 use wayland_client::protocol::{
     wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool,
     wl_surface, wl_touch,
@@ -134,6 +135,8 @@ pub struct WlState {
     ptr_y: f32,
     ptr_down: bool,
     shift_down: bool,
+    held_repeat_key: Option<KeyAction>,
+    next_repeat_at: Option<Instant>,
 }
 
 impl WlState {
@@ -159,8 +162,21 @@ impl WlState {
             ptr_y: 0.0,
             ptr_down: false,
             shift_down: false,
+            held_repeat_key: None,
+            next_repeat_at: None,
         }
     }
+}
+
+fn is_repeatable_key(act: KeyAction) -> bool {
+    matches!(
+        act,
+        KeyAction::Up
+            | KeyAction::Down
+            | KeyAction::Left
+            | KeyAction::Right
+            | KeyAction::Backspace
+    )
 }
 
 fn map_evdev_key(code: u32, shift: bool) -> Option<KeyAction> {
@@ -456,6 +472,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WlState {
                 state.events.push(InputEvent::FocusGained);
             }
             wl_keyboard::Event::Leave { .. } => {
+                state.held_repeat_key = None;
+                state.next_repeat_at = None;
                 state.events.push(InputEvent::FocusLost);
             }
             wl_keyboard::Event::Modifiers { mods_depressed, .. } => {
@@ -473,9 +491,21 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WlState {
                 if st == wl_keyboard::KeyState::Pressed {
                     if let Some(act) = map_evdev_key(key, state.shift_down) {
                         state.events.push(InputEvent::Key(act));
+                        if is_repeatable_key(act) {
+                            state.held_repeat_key = Some(act);
+                            state.next_repeat_at =
+                                Some(Instant::now() + Duration::from_millis(260));
+                        } else {
+                            state.held_repeat_key = None;
+                            state.next_repeat_at = None;
+                        }
                     }
                 } else if st == wl_keyboard::KeyState::Released {
                     if let Some(act) = map_evdev_key(key, state.shift_down) {
+                        if state.held_repeat_key == Some(act) {
+                            state.held_repeat_key = None;
+                            state.next_repeat_at = None;
+                        }
                         state.events.push(InputEvent::KeyRelease(act));
                     }
                 }
@@ -603,13 +633,25 @@ impl WaylandWindow {
         let _ = self.queue.dispatch_pending(&mut self.state);
         let _ = self.conn.flush();
 
+        let eff_timeout = if let Some(next_at) = self.state.next_repeat_at {
+            let now = Instant::now();
+            if now >= next_at {
+                0
+            } else {
+                let rem = (next_at - now).as_millis() as i32;
+                timeout_ms.min(rem.max(1))
+            }
+        } else {
+            timeout_ms
+        };
+
         if let Some(guard) = self.queue.prepare_read() {
             let mut pfd = libc::pollfd {
                 fd: guard.connection_fd().as_raw_fd(),
                 events: libc::POLLIN,
                 revents: 0,
             };
-            let n = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
+            let n = unsafe { libc::poll(&mut pfd, 1, eff_timeout) };
             if n > 0 && (pfd.revents & libc::POLLIN) != 0 {
                 let _ = guard.read();
             } else {
@@ -617,6 +659,14 @@ impl WaylandWindow {
             }
         }
         let _ = self.queue.dispatch_pending(&mut self.state);
+
+        if let (Some(act), Some(next_at)) = (self.state.held_repeat_key, self.state.next_repeat_at) {
+            let now = Instant::now();
+            if now >= next_at {
+                self.state.events.push(InputEvent::Key(act));
+                self.state.next_repeat_at = Some(now + Duration::from_millis(65));
+            }
+        }
         std::mem::take(&mut self.state.events)
     }
 }

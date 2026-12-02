@@ -1,8 +1,28 @@
 diff --git a/src/main_ui.cpp b/src/main_ui.cpp
-index 1e748ff..966b127 100644
+index 1e748ff..907a408 100644
 --- a/src/main_ui.cpp
 +++ b/src/main_ui.cpp
-@@ -1161,27 +1161,57 @@ int main(int argc, char** argv) {
+@@ -11,6 +11,7 @@
+ #include "http.h"
+ #define SDL_MAIN_HANDLED   // we provide our own main(); don't pull in SDL2main (breaks macOS link)
+ #include <SDL.h>
++#include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <string>
+@@ -1135,8 +1136,11 @@ int main(int argc, char** argv) {
+     // synthesize the matching d-pad press/release so the stick == the d-pad everywhere.
+     int stick_x = 0, stick_y = 0;
+     const int kStickOn = 20000, kStickOff = 12000;   // hysteresis to avoid jitter
++    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+     SDL_StartTextInput();   // enable SDL_TEXTINPUT events for the OSK
+     bool swallow_text = false;  // eat the "/" TEXTINPUT that follows opening search via slash
++    bool touch_down = false;
++    float touch_x0 = 0.f, touch_y0 = 0.f;
+     while (running) {
+         SDL_Event e;
+         while (SDL_PollEvent(&e)) {
+@@ -1161,27 +1165,89 @@ int main(int argc, char** argv) {
                          case SDLK_DOWN:  app.input(A::Down);  break;
                          default: break;
                      }
@@ -49,25 +69,102 @@ index 1e748ff..966b127 100644
                  }
              }
 +            else if (e.type == SDL_FINGERDOWN) {
++                touch_down = true;
++                touch_x0 = e.tfinger.x;
++                touch_y0 = e.tfinger.y;
++            }
++            else if (e.type == SDL_FINGERUP && touch_down) {
++                touch_down = false;
 +                float fx = e.tfinger.x;
 +                float fy = e.tfinger.y;
-+                if (fy < 0.12f) {
-+                    if (fx < 0.40f) {
++                float dx = fx - touch_x0;
++                float dy = fy - touch_y0;
++                bool is_swipe = (std::fabs(dx) > 0.11f || std::fabs(dy) > 0.09f);
++                if (is_swipe) {
++                    if (std::fabs(dy) >= std::fabs(dx)) {
++                        // Natural touch scroll: swipe up moves down the list/grid
++                        handle(dy < 0 ? A::Down : A::Up);
++                    } else if (app.mode() == M::Grid && !app.menu_open()) {
++                        app.cycle_tab(dx < 0 ? +1 : -1);
++                    } else {
++                        handle(dx < 0 ? A::Right : A::Left);
++                    }
++                } else if (app.mode() == M::Playing && !app.menu_open()) {
++                    if (fy < 0.15f && fx < 0.35f) {
++                        app.input(A::Back);
++                    } else if (fy > 0.86f) {
++                        if (fx < 0.34f) app.input(A::Back);
++                        else if (fx < 0.67f) app.input(A::Menu);
++                        else handle(A::Select);
++                    } else if (fx < 0.28f) {
++                        handle(A::Left);
++                    } else if (fx > 0.72f) {
++                        handle(A::Right);
++                    } else {
++                        handle(A::Select);
++                    }
++                } else if (fy < 0.11f) {
++                    if (fx < 0.45f) {
 +                        if (app.menu_open()) app.input(A::Back); else app.open_main_menu();
 +                    } else {
 +                        app.input(A::Search);
 +                        swallow_text = true;
 +                    }
-+                } else if (fy < 0.21f && app.mode() == M::Grid && !app.menu_open()) {
++                } else if (fy < 0.20f && app.mode() == M::Grid && !app.menu_open()) {
 +                    app.cycle_tab(fx < 0.50f ? -1 : +1);
-+                } else if (fy > 0.88f) {
++                } else if (fy > 0.89f) {
 +                    if (fx < 0.34f) app.input(A::Back);
 +                    else if (fx < 0.67f) app.input(A::Menu);
 +                    else { if (app.menu_open()) app.input(A::Back); else app.open_main_menu(); }
 +                } else {
-+                    app.input(A::Select);
++                    handle(A::Select);
 +                }
 +            }
              else if (e.type == SDL_TEXTINPUT) {
                  if (swallow_text) { swallow_text = false; continue; }
                  if (app.mode() == M::Search) app.input_text(e.text.text);
+diff --git a/src/player.cpp b/src/player.cpp
+index 7aecc4f..dc70d2b 100644
+--- a/src/player.cpp
++++ b/src/player.cpp
+@@ -7,6 +7,11 @@
+ #include <mpv/client.h>
+ #include <mpv/render_gl.h>
+ #include <SDL.h>
++#ifdef YTC_GL_DESKTOP
++#include <GL/gl.h>
++#else
++#include <GLES2/gl2.h>
++#endif
+ #include "stream.h"
+ #include <cstdio>
+ #include <cstdlib>
+@@ -47,6 +52,14 @@ struct Player::Impl {
+         // has mpv installed can't hijack us via a system/user mpv.conf (e.g. vo=gpu).
+         mpv_set_option_string(mpv, "vo", "libmpv");
+         mpv_set_option_string(mpv, "config", "no");
++        // Adreno 308 (GLES2) compatibility: avoid rgba16f FBO & complex shaders that render black
++        mpv_set_option_string(mpv, "gpu-dumb-mode", "yes");
++        mpv_set_option_string(mpv, "fbo-format", "rgba8");
++        mpv_set_option_string(mpv, "opengl-pbo", "no");
++        mpv_set_option_string(mpv, "scale", "bilinear");
++        mpv_set_option_string(mpv, "dscale", "bilinear");
++        mpv_set_option_string(mpv, "cscale", "bilinear");
++        mpv_set_option_string(mpv, "video-sync", "audio");
+         // Reasonable defaults for streaming on ARM handhelds.
+         mpv_set_option_string(mpv, "vd-lavc-threads", "4");
+         // hwdec: default to *-copy so decoded frames are copied to normal
+@@ -231,6 +244,13 @@ bool Player::pump() {
+ }
+ void Player::render(int fb_w, int fb_h) {
+     if (!impl_->rctx) return;
++    // Reset GLES2 state left by UI renderer so mpv paints directly to screen FBO 0
++    glBindFramebuffer(GL_FRAMEBUFFER, 0);
++    glViewport(0, 0, fb_w, fb_h);
++    glDisable(GL_SCISSOR_TEST);
++    glDisable(GL_BLEND);
++    glDisable(GL_DEPTH_TEST);
++    glDisable(GL_CULL_FACE);
+     mpv_opengl_fbo fbo{0, fb_w, fb_h, 0};
+     int flip = 1;
+     mpv_render_param rp[] = {

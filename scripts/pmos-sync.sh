@@ -56,7 +56,7 @@ add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat,s22fli
 	sway/cat-s22flip-browser.sh sway/cat-s22flip-retroarch.sh \
 	sway/cat-s22flip-usb-share.py sway/cat-s22flip-ytc.sh \
 	apps/cat-s22flip-apps.desktop apps/cat-s22flip-browser.desktop apps/cat-s22flip-calc.desktop \
-	apps/cat-s22flip-camera.desktop apps/cat-s22flip-dialer.desktop apps/cat-s22flip-files.desktop \
+	apps/cat-s22flip-camera.desktop apps/cat-s22flip-clock.desktop apps/cat-s22flip-contacts.desktop apps/cat-s22flip-dialer.desktop apps/cat-s22flip-files.desktop \
 	apps/cat-s22flip-gallery.desktop apps/cat-s22flip-games.desktop apps/cat-s22flip-j2me.desktop \
 	apps/cat-s22flip-messages.desktop apps/cat-s22flip-notifs.desktop apps/cat-s22flip-retroarch.desktop \
 	apps/cat-s22flip-settings.desktop apps/cat-s22flip-terminal.desktop \
