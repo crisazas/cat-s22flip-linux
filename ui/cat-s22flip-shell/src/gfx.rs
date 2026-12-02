@@ -54,6 +54,37 @@ impl FontCache {
         }
     }
 
+    pub fn load_mono() -> Self {
+        let reg_paths = [
+            "/usr/share/fonts/dejavu/DejaVuSansMono.ttf",
+            "/usr/share/fonts/ttf-dejavu/DejaVuSansMono.ttf",
+            "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        ];
+        let bold_paths = [
+            "/usr/share/fonts/dejavu/DejaVuSansMono-Bold.ttf",
+            "/usr/share/fonts/ttf-dejavu/DejaVuSansMono-Bold.ttf",
+            "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+        ];
+
+        let reg_bytes = reg_paths
+            .iter()
+            .find_map(|p| fs::read(p).ok())
+            .expect("No system mono font found");
+        let bold_bytes = bold_paths
+            .iter()
+            .find_map(|p| fs::read(p).ok())
+            .unwrap_or_else(|| reg_bytes.clone());
+
+        let regular = Font::from_bytes(reg_bytes, FontSettings::default()).expect("parse mono");
+        let bold = Font::from_bytes(bold_bytes, FontSettings::default()).expect("parse mono bold");
+
+        Self {
+            regular,
+            bold,
+            glyphs: HashMap::with_capacity(512),
+        }
+    }
+
     fn get(&mut self, bold: bool, px: f32, ch: char) -> &(Metrics, Vec<u8>) {
         let key = (bold, (px * 2.0) as u32, ch);
         if !self.glyphs.contains_key(&key) {
@@ -440,8 +471,59 @@ impl Canvas {
                 self.draw_line(cx - s * 0.20, cy - s * 0.18, cx + s * 0.24, cy + s * 0.14, s * 0.08, color);
                 self.draw_line(cx + s * 0.24, cy + s * 0.14, cx, cy + s * 0.38, s * 0.08, color);
             }
+            "apps" => {
+                let b = s * 0.28;
+                let gap = s * 0.10;
+                self.fill_rrect(cx - b - gap * 0.5, cy - b - gap * 0.5, b, b, s * 0.06, color);
+                self.fill_rrect(cx + gap * 0.5, cy - b - gap * 0.5, b, b, s * 0.06, accent);
+                self.fill_rrect(cx - b - gap * 0.5, cy + gap * 0.5, b, b, s * 0.06, color);
+                self.fill_rrect(cx + gap * 0.5, cy + gap * 0.5, b, b, s * 0.06, color);
+            }
+            "bell" => {
+                self.fill_circle(cx, cy - s * 0.10, s * 0.24, color);
+                self.fill_rrect(cx - s * 0.24, cy - s * 0.10, s * 0.48, s * 0.28, s * 0.04, color);
+                self.fill_rrect(cx - s * 0.34, cy + s * 0.12, s * 0.68, s * 0.10, s * 0.05, color);
+                self.fill_circle(cx, cy + s * 0.30, s * 0.09, accent);
+            }
             _ => {
                 self.fill_circle(cx, cy, s * 0.30, color);
+            }
+        }
+    }
+
+    /// Blit an RGB888 buffer into destination rectangle `(dx, dy, dw, dh)` with fast nearest scaling.
+    pub fn blit_rgb_scaled(
+        &mut self,
+        dx: i32,
+        dy: i32,
+        dw: i32,
+        dh: i32,
+        sw: usize,
+        sh: usize,
+        rgb: &[u8],
+    ) {
+        if dw <= 0 || dh <= 0 || sw == 0 || sh == 0 || rgb.len() < sw * sh * 3 {
+            return;
+        }
+        let cw = self.w as i32;
+        let ch = self.h as i32;
+        let data = self.pixmap.data_mut();
+        let x0 = dx.max(0);
+        let y0 = dy.max(0);
+        let x1 = (dx + dw).min(cw);
+        let y1 = (dy + dh).min(ch);
+        for py in y0..y1 {
+            let sy = (((py - dy) as usize) * sh) / (dh as usize);
+            let row_src = sy * sw * 3;
+            let row_dst = (py as usize) * (self.w as usize) * 4;
+            for px in x0..x1 {
+                let sx = (((px - dx) as usize) * sw) / (dw as usize);
+                let si = row_src + sx * 3;
+                let di = row_dst + (px as usize) * 4;
+                data[di] = rgb[si];
+                data[di + 1] = rgb[si + 1];
+                data[di + 2] = rgb[si + 2];
+                data[di + 3] = 255;
             }
         }
     }

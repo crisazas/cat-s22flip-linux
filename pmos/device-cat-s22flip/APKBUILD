@@ -3,26 +3,23 @@ maintainer="crisazas <114834266+crisazas@users.noreply.github.com>"
 pkgname=device-cat-s22flip
 pkgdesc="Cat S22 Flip"
 pkgver=1
-pkgrel=2
+pkgrel=3
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
 options="!check !archcheck"
 depends="
+	badwolf
 	dunst
 	firmware-qcom-adreno-a300
 	firmware-qcom-db410c-wcnss-nv
 	font-dejavu
-	foot
-	galculator
 	grim
-	imv
 	libcamera-tools
 	linux-postmarketos-cat-s22flip
 	mesa-dri-gallium
+	mpv
 	msm-firmware-loader
-	netsurf
-	pcmanfm
 	postmarketos-base
 	qmi-utils
 	qrtr
@@ -46,12 +43,16 @@ source="
 	cat-s22flip-cover-clock.py
 	cat-s22flip-lid-close
 	cat-s22flip-lid-open
+	90-cat-s22flip-adreno.sh
 	99-cat-s22flip.rules
+	cat-s22flip-apk.sudoers
 	cat-s22flip-multitap.py
 	cat-s22flip-multitap.initd
 	sway/sway.conf
 	sway/sway-cat-s22flip-session
 	sway/sway-cat-s22flip.desktop
+	sway/dunstrc
+	sway/cat-s22flip-osd.sh
 	cat-s22flip-shell
 "
 
@@ -74,10 +75,19 @@ package() {
 		"$pkgdir"/usr/local/bin/cat-s22flip-shell
 	install -Dm644 "$srcdir"/sway.conf \
 		"$pkgdir"/etc/cat-s22flip/sway.conf
+	install -Dm644 "$srcdir"/dunstrc \
+		"$pkgdir"/etc/cat-s22flip/dunstrc
+	install -Dm755 "$srcdir"/cat-s22flip-osd.sh \
+		"$pkgdir"/usr/local/bin/cat-s22flip-osd
 	install -Dm755 "$srcdir"/sway-cat-s22flip-session \
 		"$pkgdir"/usr/local/bin/sway-cat-s22flip-session
 	install -Dm644 "$srcdir"/sway-cat-s22flip.desktop \
 		"$pkgdir"/usr/share/wayland-sessions/sway-cat-s22flip.desktop
+
+	install -Dm644 "$srcdir"/90-cat-s22flip-adreno.sh \
+		"$pkgdir"/etc/profile.d/90-cat-s22flip-adreno.sh
+	install -Dm440 "$srcdir"/cat-s22flip-apk.sudoers \
+		"$pkgdir"/etc/sudoers.d/cat-s22flip-apk
 
 	install -Dm755 "$srcdir"/cat-s22flip-cover-clock.py \
 		"$pkgdir"/usr/local/bin/cat-s22flip-cover-clock

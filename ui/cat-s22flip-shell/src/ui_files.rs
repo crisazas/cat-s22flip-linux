@@ -1,0 +1,643 @@
+use std::ffi::CString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use crate::gfx::{Canvas, FontCache, Rgba};
+use crate::sway::{sway_cmd, sway_launch_or_focus};
+use crate::sys::{claim_single_instance, haptic_if, launch_detached};
+use crate::theme::{Prefs, Theme};
+use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
+
+#[derive(Clone)]
+struct FileEntry {
+    path: PathBuf,
+    name: String,
+    is_dir: bool,
+    size: u64,
+}
+
+fn disk_usage_gb(path: &Path) -> Option<(f64, f64)> {
+    let cs = CString::new(path.to_string_lossy().as_bytes()).ok()?;
+    unsafe {
+        let mut st: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(cs.as_ptr(), &mut st) != 0 {
+            return None;
+        }
+        let frsize = st.f_frsize as f64;
+        let total = (st.f_blocks as f64) * frsize / 1_073_741_824.0;
+        let free = (st.f_bavail as f64) * frsize / 1_073_741_824.0;
+        let used = (total - free).max(0.0);
+        Some((used, total.max(0.1)))
+    }
+}
+
+fn read_dir_entries(dir: &Path, show_hidden: bool) -> Vec<FileEntry> {
+    let mut out = Vec::new();
+    let Ok(rd) = fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in rd.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !show_hidden && name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        let meta = entry.metadata().ok();
+        let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+        let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+        out.push(FileEntry {
+            path,
+            name,
+            is_dir,
+            size,
+        });
+    }
+    out.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+    });
+    out
+}
+
+fn fmt_size(b: u64) -> String {
+    if b >= 1_073_741_824 {
+        format!("{:.1} GB", b as f64 / 1_073_741_824.0)
+    } else if b >= 1_048_576 {
+        format!("{:.1} MB", b as f64 / 1_048_576.0)
+    } else if b >= 1024 {
+        format!("{} KB", (b + 512) / 1024)
+    } else {
+        format!("{} B", b)
+    }
+}
+
+fn copy_path_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    if src.is_dir() {
+        fs::create_dir_all(dst)?;
+        for entry in fs::read_dir(src)? {
+            let entry = entry?;
+            copy_path_recursive(&entry.path(), &dst.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        fs::copy(src, dst)?;
+        Ok(())
+    }
+}
+
+fn find_sd_dir() -> PathBuf {
+    for p in ["/media", "/run/media", "/mnt"] {
+        if let Ok(rd) = fs::read_dir(p) {
+            for e in rd.flatten() {
+                if e.path().is_dir() {
+                    return e.path();
+                }
+            }
+        }
+    }
+    PathBuf::from("/mnt")
+}
+
+fn ext_of(p: &Path) -> String {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+pub fn run_files() {
+    claim_single_instance("/tmp/cat-s22flip-files.pid");
+    let mut win = WaylandWindow::connect(WindowMode::App {
+        title: "Files".into(),
+        app_id: "cat-s22flip-files".into(),
+    });
+    let mut fonts = FontCache::load();
+    let mut canvas = Canvas::new(win.state.width, win.state.height);
+    let mut prefs = Prefs::load();
+
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into()));
+    let mut cur_dir = home.clone();
+    let mut show_hidden = false;
+    let mut entries = read_dir_entries(&cur_dir, show_hidden);
+    let mut selected: usize = 0;
+    let mut scroll: usize = 0;
+    let mut clipboard: Option<PathBuf> = None;
+    let mut del_confirm: Option<PathBuf> = None;
+    let mut status_msg = String::new();
+    let mut text_viewer: Option<(String, Vec<String>, usize)> = None;
+    let mut dirty = true;
+    let mut last_tick = Instant::now();
+
+    let shortcuts: [(&str, PathBuf); 5] = [
+        ("Home", home.clone()),
+        ("Pics", home.join("Pictures")),
+        ("DLs", home.join("Downloads")),
+        ("SD", find_sd_dir()),
+        ("/", PathBuf::from("/")),
+    ];
+
+    loop {
+        let events = win.poll_events(120);
+        if win.state.closed {
+            break;
+        }
+
+        let w = win.state.width as f32;
+        let h = win.state.height as f32;
+        let list_top = 128.0;
+        let list_bot = h - 54.0;
+        let row_h = 48.0;
+        let vis_rows = (((list_bot - list_top) / row_h).floor() as usize).max(1);
+
+        let open_selected = |entries: &mut Vec<FileEntry>,
+                             cur_dir: &mut PathBuf,
+                             selected: &mut usize,
+                             scroll: &mut usize,
+                             show_hidden: bool,
+                             text_viewer: &mut Option<(String, Vec<String>, usize)>,
+                             status_msg: &mut String| {
+            let Some(item) = entries.get(*selected).cloned() else {
+                return;
+            };
+            if item.is_dir {
+                *cur_dir = item.path;
+                *entries = read_dir_entries(cur_dir, show_hidden);
+                *selected = 0;
+                *scroll = 0;
+                status_msg.clear();
+            } else {
+                let ext = ext_of(&item.path);
+                let ps = item.path.to_string_lossy().to_string();
+                if matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
+                    launch_detached("/usr/local/bin/cat-s22flip-shell", &["--gallery", &ps]);
+                    sway_cmd("workspace number 7");
+                } else if matches!(
+                    ext.as_str(),
+                    "mp4" | "mkv" | "webm" | "mov" | "avi" | "mp3" | "ogg" | "wav" | "flac"
+                ) {
+                    sway_launch_or_focus("mpv", "mpv", &["--fs", "--vo=wlshm", &ps]);
+                } else if item.size <= 512 * 1024 {
+                    if let Ok(bytes) = fs::read(&item.path) {
+                        let text = String::from_utf8_lossy(&bytes);
+                        let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
+                        *text_viewer = Some((item.name, lines, 0));
+                    } else {
+                        *status_msg = "Cannot read file".into();
+                    }
+                } else {
+                    *status_msg = format!("Binary/large file ({})", fmt_size(item.size));
+                }
+            }
+        };
+
+        for ev in events {
+            match ev {
+                InputEvent::Close => win.state.closed = true,
+                InputEvent::Key(act) => {
+                    haptic_if(prefs.haptics, 12);
+                    if let Some((_, lines, vscroll)) = text_viewer.as_mut() {
+                        match act {
+                            KeyAction::Up => *vscroll = vscroll.saturating_sub(3),
+                            KeyAction::Down => {
+                                if *vscroll + 15 < lines.len() {
+                                    *vscroll += 3;
+                                }
+                            }
+                            KeyAction::Back | KeyAction::Left | KeyAction::Enter => {
+                                text_viewer = None;
+                            }
+                            KeyAction::Home => {
+                                sway_cmd("workspace number 1");
+                            }
+                            _ => {}
+                        }
+                        dirty = true;
+                        continue;
+                    }
+
+                    match act {
+                        KeyAction::Up => {
+                            del_confirm = None;
+                            if selected > 0 {
+                                selected -= 1;
+                                if selected < scroll {
+                                    scroll = selected;
+                                }
+                            }
+                            dirty = true;
+                        }
+                        KeyAction::Down => {
+                            del_confirm = None;
+                            if !entries.is_empty() && selected + 1 < entries.len() {
+                                selected += 1;
+                                if selected >= scroll + vis_rows {
+                                    scroll = selected + 1 - vis_rows;
+                                }
+                            }
+                            dirty = true;
+                        }
+                        KeyAction::Left | KeyAction::Backspace => {
+                            del_confirm = None;
+                            if let Some(parent) = cur_dir.parent() {
+                                cur_dir = parent.to_path_buf();
+                                entries = read_dir_entries(&cur_dir, show_hidden);
+                                selected = 0;
+                                scroll = 0;
+                                status_msg.clear();
+                                dirty = true;
+                            }
+                        }
+                        KeyAction::Enter | KeyAction::Right => {
+                            del_confirm = None;
+                            open_selected(
+                                &mut entries,
+                                &mut cur_dir,
+                                &mut selected,
+                                &mut scroll,
+                                show_hidden,
+                                &mut text_viewer,
+                                &mut status_msg,
+                            );
+                            dirty = true;
+                        }
+                        KeyAction::Back | KeyAction::Home => {
+                            sway_cmd("workspace number 1");
+                        }
+                        _ => {}
+                    }
+                }
+                InputEvent::TouchUp(x, y) => {
+                    haptic_if(prefs.haptics, 14);
+                    if let Some((_, lines, vscroll)) = text_viewer.as_mut() {
+                        if y < 54.0 && x < 96.0 {
+                            text_viewer = None;
+                        } else if y < h * 0.5 {
+                            *vscroll = vscroll.saturating_sub(10);
+                        } else if *vscroll + 15 < lines.len() {
+                            *vscroll += 10;
+                        }
+                        dirty = true;
+                        continue;
+                    }
+
+                    if y < 52.0 {
+                        if x < 88.0 {
+                            sway_cmd("workspace number 1");
+                        } else if x >= w - 92.0 {
+                            show_hidden = !show_hidden;
+                            entries = read_dir_entries(&cur_dir, show_hidden);
+                            selected = 0;
+                            scroll = 0;
+                            status_msg = if show_hidden { "Hidden files ON".into() } else { "Hidden files OFF".into() };
+                            dirty = true;
+                        } else if let Some(parent) = cur_dir.parent() {
+                            cur_dir = parent.to_path_buf();
+                            entries = read_dir_entries(&cur_dir, show_hidden);
+                            selected = 0;
+                            scroll = 0;
+                            dirty = true;
+                        }
+                    } else if y >= 54.0 && y < 92.0 {
+                        // Shortcut pills
+                        let pw = (w - 20.0) / 5.0;
+                        let idx = (((x - 10.0) / pw).floor() as i32).clamp(0, 4) as usize;
+                        let target = shortcuts[idx].1.clone();
+                        if target.is_dir() {
+                            cur_dir = target;
+                            entries = read_dir_entries(&cur_dir, show_hidden);
+                            selected = 0;
+                            scroll = 0;
+                            del_confirm = None;
+                            status_msg.clear();
+                        } else {
+                            status_msg = format!("{} not mounted", shortcuts[idx].0);
+                        }
+                        dirty = true;
+                    } else if y >= list_top && y < list_bot {
+                        let row = ((y - list_top) / row_h) as usize;
+                        let idx = scroll + row;
+                        if idx < entries.len() {
+                            if idx == selected {
+                                open_selected(
+                                    &mut entries,
+                                    &mut cur_dir,
+                                    &mut selected,
+                                    &mut scroll,
+                                    show_hidden,
+                                    &mut text_viewer,
+                                    &mut status_msg,
+                                );
+                            } else {
+                                selected = idx;
+                                del_confirm = None;
+                            }
+                            dirty = true;
+                        }
+                    } else if y >= list_bot {
+                        // Bottom actions toolbar: Up | +Dir | Copy/Paste | Delete
+                        let bw = w / 4.0;
+                        if x < bw {
+                            if let Some(parent) = cur_dir.parent() {
+                                cur_dir = parent.to_path_buf();
+                                entries = read_dir_entries(&cur_dir, show_hidden);
+                                selected = 0;
+                                scroll = 0;
+                                status_msg.clear();
+                            }
+                        } else if x < bw * 2.0 {
+                            // Create New Folder
+                            let mut n = 1u32;
+                            let mut cand = cur_dir.join("NewFolder");
+                            while cand.exists() {
+                                n += 1;
+                                cand = cur_dir.join(format!("NewFolder_{}", n));
+                            }
+                            match fs::create_dir(&cand) {
+                                Ok(_) => {
+                                    status_msg = format!("Created {}", cand.file_name().unwrap_or_default().to_string_lossy());
+                                    entries = read_dir_entries(&cur_dir, show_hidden);
+                                }
+                                Err(_) => status_msg = "Permission denied".into(),
+                            }
+                        } else if x < bw * 3.0 {
+                            if let Some(src) = clipboard.take() {
+                                let name = src.file_name().unwrap_or_default();
+                                let mut dst = cur_dir.join(name);
+                                if dst == src {
+                                    dst = cur_dir.join(format!("copy_{}", name.to_string_lossy()));
+                                }
+                                match copy_path_recursive(&src, &dst) {
+                                    Ok(_) => {
+                                        status_msg = "Pasted".into();
+                                        entries = read_dir_entries(&cur_dir, show_hidden);
+                                    }
+                                    Err(_) => status_msg = "Paste failed".into(),
+                                }
+                            } else if let Some(item) = entries.get(selected) {
+                                clipboard = Some(item.path.clone());
+                                status_msg = format!("Copied {}", item.name);
+                            }
+                        } else if let Some(item) = entries.get(selected).cloned() {
+                            if del_confirm.as_ref() == Some(&item.path) {
+                                let res = if item.is_dir {
+                                    fs::remove_dir_all(&item.path)
+                                } else {
+                                    fs::remove_file(&item.path)
+                                };
+                                del_confirm = None;
+                                match res {
+                                    Ok(_) => {
+                                        status_msg = format!("Deleted {}", item.name);
+                                        entries = read_dir_entries(&cur_dir, show_hidden);
+                                        if selected >= entries.len() && !entries.is_empty() {
+                                            selected = entries.len() - 1;
+                                        }
+                                    }
+                                    Err(_) => status_msg = "Delete failed".into(),
+                                }
+                            } else {
+                                del_confirm = Some(item.path.clone());
+                                status_msg = format!("Tap Delete again: {}", item.name);
+                            }
+                        }
+                        dirty = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if last_tick.elapsed() >= Duration::from_secs(2) {
+            last_tick = Instant::now();
+            let np = Prefs::load();
+            if np != prefs {
+                prefs = np;
+                dirty = true;
+            }
+        }
+
+        if dirty {
+            let th = prefs.theme_colors();
+            canvas.resize(win.state.width, win.state.height);
+            if let Some((name, lines, vscroll)) = &text_viewer {
+                draw_text_viewer(&mut canvas, &mut fonts, &th, name, lines, *vscroll);
+            } else {
+                draw_files(
+                    &mut canvas,
+                    &mut fonts,
+                    &th,
+                    &cur_dir,
+                    &entries,
+                    selected,
+                    scroll,
+                    vis_rows,
+                    show_hidden,
+                    clipboard.is_some(),
+                    del_confirm.is_some(),
+                    &status_msg,
+                    &shortcuts,
+                );
+            }
+            win.present(&canvas);
+            dirty = false;
+        }
+    }
+}
+
+fn draw_text_viewer(
+    c: &mut Canvas,
+    fonts: &mut FontCache,
+    th: &Theme,
+    name: &str,
+    lines: &[String],
+    scroll: usize,
+) {
+    let w = c.w as f32;
+    let h = c.h as f32;
+    c.clear(th.bg);
+
+    c.fill_rect(0.0, 0.0, w, 52.0, th.bar_bg);
+    c.fill_rect(0.0, 51.0, w, th.border_w, th.border);
+    c.fill_rrect(10.0, 9.0, 74.0, 34.0, th.radius_sm, th.surface_hi);
+    c.draw_text_centered(fonts, "< Back", 47.0, 31.0, 13.5, true, th.text);
+    c.draw_text(fonts, name, 94.0, 31.0, 15.0, true, th.accent);
+
+    let line_h = 20.0;
+    let vis = (((h - 68.0) / line_h).floor() as usize).max(1);
+    for r in 0..vis {
+        let idx = scroll + r;
+        if idx >= lines.len() {
+            break;
+        }
+        let s = &lines[idx];
+        let trimmed = if s.len() > 54 { &s[..54] } else { s.as_str() };
+        c.draw_text(fonts, trimmed, 10.0, 72.0 + (r as f32) * line_h, 13.0, false, th.text);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_files(
+    c: &mut Canvas,
+    fonts: &mut FontCache,
+    th: &Theme,
+    cur_dir: &Path,
+    entries: &[FileEntry],
+    selected: usize,
+    scroll: usize,
+    vis_rows: usize,
+    show_hidden: bool,
+    has_clip: bool,
+    del_confirm: bool,
+    status_msg: &str,
+    shortcuts: &[(&str, PathBuf); 5],
+) {
+    let w = c.w as f32;
+    let h = c.h as f32;
+    c.clear(th.bg);
+
+    // Header
+    c.fill_rect(0.0, 0.0, w, 52.0, th.bar_bg);
+    c.fill_rect(0.0, 51.0, w, th.border_w, th.border);
+    c.fill_rrect(10.0, 9.0, 74.0, 34.0, th.radius_sm, th.surface_hi);
+    c.stroke_rrect(10.0, 9.0, 74.0, 34.0, th.radius_sm, th.border_w, th.border);
+    c.draw_text_centered(fonts, "< Home", 47.0, 31.0, 13.5, true, th.text);
+    c.draw_text_centered(fonts, "Files", w * 0.5, 32.0, 17.5, true, th.text);
+
+    c.fill_rrect(
+        w - 86.0,
+        9.0,
+        76.0,
+        34.0,
+        th.radius_sm,
+        if show_hidden { th.accent } else { th.surface_hi },
+    );
+    c.draw_text_centered(
+        fonts,
+        ".Hidden",
+        w - 48.0,
+        31.0,
+        12.0,
+        true,
+        if show_hidden { th.accent_fg } else { th.muted },
+    );
+
+    // Shortcut pills (y: 56..90)
+    let pw = (w - 20.0) / 5.0;
+    for (i, (lbl, target)) in shortcuts.iter().enumerate() {
+        let bx = 10.0 + (i as f32) * pw + 2.0;
+        let active = cur_dir == target.as_path();
+        c.fill_rrect(bx, 56.0, pw - 4.0, 32.0, th.radius_sm, if active { th.accent } else { th.surface });
+        c.stroke_rrect(bx, 56.0, pw - 4.0, 32.0, th.radius_sm, 1.0, th.border);
+        c.draw_text_centered(
+            fonts,
+            lbl,
+            bx + (pw - 4.0) * 0.5,
+            77.0,
+            12.5,
+            true,
+            if active { th.accent_fg } else { th.text },
+        );
+    }
+
+    // Current path + Disk bar (y: 94..124)
+    let path_s = cur_dir.to_string_lossy();
+    let short_path = if path_s.len() > 30 {
+        format!("...{}", &path_s[path_s.len() - 28..])
+    } else {
+        path_s.to_string()
+    };
+    c.draw_text(fonts, &short_path, 12.0, 111.0, 12.5, true, th.accent);
+
+    if let Some((used, total)) = disk_usage_gb(cur_dir) {
+        let ds = format!("{:.1}/{:.1} GB", used, total);
+        c.draw_text_right(fonts, &ds, w - 12.0, 111.0, 11.5, false, th.muted);
+        let pct = (used / total).clamp(0.0, 1.0) as f32;
+        c.fill_rrect(12.0, 117.0, w - 24.0, 5.0, 2.5, th.surface_hi);
+        c.fill_rrect(12.0, 117.0, (w - 24.0) * pct, 5.0, 2.5, th.accent);
+    }
+
+    // Directory list
+    let list_top = 128.0;
+    let row_h = 48.0;
+    if entries.is_empty() {
+        c.draw_text_centered(fonts, "(Empty folder)", w * 0.5, 240.0, 15.0, false, th.muted);
+    } else {
+        for r in 0..vis_rows {
+            let idx = scroll + r;
+            if idx >= entries.len() {
+                break;
+            }
+            let e = &entries[idx];
+            let ry = list_top + (r as f32) * row_h;
+            let is_sel = idx == selected;
+            c.fill_rrect(10.0, ry + 2.0, w - 20.0, row_h - 4.0, th.radius_sm, if is_sel { th.surface_hi } else { th.surface });
+            c.stroke_rrect(
+                10.0,
+                ry + 2.0,
+                w - 20.0,
+                row_h - 4.0,
+                th.radius_sm,
+                if is_sel { 2.0 } else { 1.0 },
+                if is_sel { th.accent } else { th.border },
+            );
+
+            // Badge
+            let (badge, bcol) = if e.is_dir {
+                ("DIR", th.accent)
+            } else {
+                let ext = ext_of(&e.path);
+                if matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
+                    ("IMG", th.ok)
+                } else if matches!(ext.as_str(), "mp4" | "mkv" | "webm") {
+                    ("VID", th.info)
+                } else {
+                    ("TXT", th.muted)
+                }
+            };
+            c.fill_rrect(18.0, ry + 11.0, 38.0, 26.0, 5.0, th.bg);
+            c.draw_text_centered(fonts, badge, 37.0, ry + 28.0, 10.5, true, bcol);
+
+            let dname = if e.name.len() > 26 {
+                format!("{}...", &e.name[..24])
+            } else {
+                e.name.clone()
+            };
+            c.draw_text(fonts, &dname, 64.0, ry + 29.0, 14.5, e.is_dir, th.text);
+
+            let right = if e.is_dir { ">".into() } else { fmt_size(e.size) };
+            c.draw_text_right(fonts, &right, w - 20.0, ry + 29.0, 12.0, false, th.muted);
+        }
+    }
+
+    // Bottom action bar
+    c.fill_rect(0.0, h - 54.0, w, 54.0, th.bar_bg);
+    c.fill_rect(0.0, h - 54.0, w, th.border_w, th.border);
+    let bw = (w - 20.0) / 4.0;
+    let actions = [
+        ("Up ..", th.surface_hi, th.text),
+        ("+ Folder", th.surface_hi, th.accent),
+        (
+            if has_clip { "Paste" } else { "Copy" },
+            if has_clip { th.accent } else { th.surface_hi },
+            if has_clip { th.accent_fg } else { th.text },
+        ),
+        (
+            if del_confirm { "SURE?" } else { "Delete" },
+            if del_confirm { th.danger } else { th.surface_hi },
+            if del_confirm { Rgba(255, 255, 255, 255) } else { th.danger },
+        ),
+    ];
+    for (i, (lbl, bg, fg)) in actions.iter().enumerate() {
+        let bx = 10.0 + (i as f32) * bw + 3.0;
+        c.fill_rrect(bx, h - 46.0, bw - 6.0, 38.0, th.radius_sm, *bg);
+        c.stroke_rrect(bx, h - 46.0, bw - 6.0, 38.0, th.radius_sm, 1.0, th.border);
+        c.draw_text_centered(fonts, lbl, bx + (bw - 6.0) * 0.5, h - 22.0, 13.0, true, *fg);
+    }
+
+    if !status_msg.is_empty() {
+        c.fill_rrect(16.0, h - 86.0, w - 32.0, 26.0, 6.0, th.surface_hi);
+        c.draw_text_centered(fonts, status_msg, w * 0.5, h - 69.0, 12.0, true, th.accent);
+    }
+}

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Gallery
+Comment=Native Rust Photos and Videos Gallery
+Exec=/usr/local/bin/cat-s22flip-shell --gallery
+Icon=image-x-generic
+Terminal=false
+Type=Application
+Categories=Graphics;Utility;

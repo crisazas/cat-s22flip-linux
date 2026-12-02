@@ -10,11 +10,14 @@ if [ -e /dev/dri/by-path/platform-1a01000.display-controller-card ]; then
 	export WLR_DRM_DEVICES=/dev/dri/by-path/platform-1a01000.display-controller-card
 fi
 
-# Enable hardware Adreno 308 OpenGL ES 2/3 compositing (linux-dmabuf for GPU apps)
-# while avoiding atomic-commit busy and GTK4 GL lockups.
+# Hardware Adreno 308 (a306a) OpenGL ES 2/3 compositing + official postmarketOS
+# soc-qcom-msm89x7 Freedreno/GTK4/wlroots stability quirks:
 export WLR_RENDERER=gles2
 export WLR_DRM_NO_ATOMIC=1
+export WLR_DRM_NO_MODIFIERS=1
+export FD_MESA_DEBUG=inorder
 export GSK_RENDERER=cairo
+export WEBKIT_DISABLE_DMABUF_RENDERER=1
 
 export XDG_CURRENT_DESKTOP=sway
 export XDG_SESSION_TYPE=wayland

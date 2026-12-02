@@ -3,9 +3,15 @@ mod gfx;
 mod sway;
 mod sys;
 mod theme;
+mod ui_apps;
 mod ui_bar;
+mod ui_calc;
 mod ui_camera;
+mod ui_files;
+mod ui_gallery;
+mod ui_notifs;
 mod ui_shell;
+mod ui_terminal;
 mod wayland;
 
 use ui_shell::Tab;
@@ -34,6 +40,12 @@ fn main() {
         "--system" | "--power" => ui_shell::run_shell(Tab::System, false),
         "--tasks" | "--recents" => ui_shell::run_shell(Tab::Tasks, false),
         "--camera" => ui_camera::run_camera(),
+        "--gallery" | "--photos" => ui_gallery::run_gallery(args.next()),
+        "--files" => ui_files::run_files(),
+        "--calc" => ui_calc::run_calc(),
+        "--apps" | "--store" => ui_apps::run_apps(),
+        "--terminal" | "--term" => ui_terminal::run_terminal(),
+        "--notifs" | "--notifications" => ui_notifs::run_notifs(),
         _ => ui_shell::run_shell(Tab::Home, false),
     }
 }

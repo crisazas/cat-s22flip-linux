@@ -638,3 +638,30 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
     `a300_pfp.fw` loaded cleanly, `HANGS_BOOT=0`, `HOME_GRIM=OK`, `TOGGLED_WS=V[foot]`,
     `CAM_GRIM=OK` (with `Cover ON` live outer preview active), `HANGS_AFTER=0`,
     and only **`236 MiB` RAM used / `1528 MiB` available** (`free -m`).
+
+## Session 18 — 2026-12-01 (Adreno 308 GPU Root-Cause Fix, Fused Native Rust App Suite, Notification Center, BadWolf & Cleanup)
+
+- **Adreno 308 (QM215 / `a306a`) Hardware GPU Lockup Root-Cause Investigation & Fix:**
+  - Reproduced the `hangcheck detected gpu lockup rb 0` (`adreno_recover: gpu hw init failed: -22`) triggered by `imv-wayland` and `es2gears_wayland`, and isolated **four compounding root causes** across DT, kernel clocks/power domains, and Mesa/wlroots:
+    1. `kernel/qm215-cat-s22flip.dts` inherited `&gcc { compatible = "qcom,gcc-msm8917"; }` instead of `"qcom,gcc-qm215"`, using the wrong `gfx3d_clk_src` PLL parent mux (`P_GPLL0 = 1, P_GPLL6 = 3` instead of QM215's `5` and `6`).
+    2. `&gcc` had no `power-domains = <&rpmpd RPMPD_VDDCX>;` and `&gpu_opp_table` had no `required-opps`, leaving `cx` (`RPMPD_VDDCX`) stuck at performance level `0` while Adreno 308 ran at `598 MHz` (factory `out/dmesg-factory.txt.gz` requires `384` `RPM_SMD_LEVEL_TURBO`).
+    3. Upstream `drivers/clk/qcom/gcc-msm8917.c` omits `.width = 4` on `gpll3` (`clk_alpha_pll_postdiv`), causing dynamic `GPLL3` OPPs (`484.8 / 523.2 / 598 MHz`) to clamp `gpll3_early` to `700 MHz` (`350 MHz` output) and glitch `gfx3d_clk_src` on devfreq/resume transitions (`devfreq 1c00000.gpu: Couldn't update frequency transition information`).
+    4. wlroots/Mesa on Adreno 308 needed `WLR_DRM_NO_MODIFIERS=1` plus official postmarketOS `soc-qcom-msm89x7` workarounds (`FD_MESA_DEBUG=inorder`, `GSK_RENDERER=cairo`, `WEBKIT_DISABLE_DMABUF_RENDERER=1`).
+  - **Fix applied:**
+    - Updated `kernel/qm215-cat-s22flip.dts` (`&gcc { compatible = "qcom,gcc-qm215"; power-domains = <&rpmpd RPMPD_VDDCX>; };`, wired `required-opps` on `19.2 / 270 / 400 MHz`, and removed the broken dynamic `GPLL3` OPPs via `/delete-node/`). Verified `make ARCH=arm64 qcom/qm215-cat-s22flip.dtb` + `dtc -I dtb -O dts` round-trip and deployed to `/boot/qm215-cat-s22flip.dtb`.
+    - Verified live `/sys/kernel/debug/pm_genpd/pm_genpd_summary` shows `oxili_gx_gdsc` attached as a subdomain of `cx` scaling dynamically (`0 -> 256` at `400 MHz`), `available_frequencies: 19200000 270000000 400000000`, and `es2gears_wayland` runs `1,855+` consecutive hardware `FD308` 3D frames with `0` hangs.
+    - Persisted `pmos/device-cat-s22flip/90-cat-s22flip-adreno.sh` and updated `sway-cat-s22flip-session` with `WLR_RENDERER=gles2`, `WLR_DRM_NO_ATOMIC=1`, `WLR_DRM_NO_MODIFIERS=1`, `FD_MESA_DEBUG=inorder`, `GSK_RENDERER=cairo`, and `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
+- **Fused Native Rust App Suite & Real Notification Center (`ui/cat-s22flip-shell/`, `1.8 MB` static `aarch64-musl`):**
+  - **`--notifs` (`ui_notifs.rs`) + Top Bar badge (`ui_bar.rs`):** Real Notification Center backed by `dunstctl history`, live unread badge `[! N]` & `DND` indicator in the top status bar, Home hero `ALERTS` button, DND toggle, per-item dismiss, Clear All, and test alert trigger.
+  - **`--gallery` (`ui_gallery.rs`):** Pure-Rust JPEG (`zune-jpeg`) + PNG (`png`) decoder with background thumbnail worker, 3-column media grid (`~/Pictures`, `~/Videos`, `~/Downloads`), fullscreen viewer (Zoom `1x/2x`, Rotate `90°`, Delete confirm, Prev/Next), and `mpv` video playback. Replaces `imv`.
+  - **`--files` (`ui_files.rs`):** Directory browser with `Home | Pics | DLs | SD | /` shortcuts, live `statvfs` disk usage bar, hidden files toggle, built-in text viewer, `+ Folder`, `Copy/Paste`, `Delete`, and Gallery/`mpv` integration. Replaces `pcmanfm`.
+  - **`--calc` (`ui_calc.rs`):** Auto-`[123]` keypad mode, recursive-descent expression parser (`+ - * / % ^ () sqrt sin cos tan ln log pi ans`), live preview, Sci toggle, and history. Replaces `galculator`.
+  - **`--apps` (`ui_apps.rs`):** 2-tab App Manager (`Installed` `.desktop` launcher + `Store (apk)` with curated catalog, live `apk search`, and passwordless `sudo -n apk add|del` via `/etc/sudoers.d/cat-s22flip-apk`).
+  - **`--terminal` (`ui_terminal.rs`):** Real Linux PTY (`libc::openpty` + `/bin/sh`) with `DejaVuSansMono`, ANSI/VT100 CSI + 16-color SGR parser, blinking cursor, physical keypad input, and 2-row mobile quick-key toolbar (`ESC | TAB | CTRL | UP | DN | LT | RT` + `/ | - | ~ | | | ; | OSK | EXIT`).
+  - **Modern Lightweight Browser:** Installed `badwolf-1.4.0` (WebKitGTK) and `mpv-0.42.0`, wired into Home tile `4 Browser` and Sway workspace `3`.
+- **System & Repo Cleanup + Open-Source Attribution:**
+  - Purged 24 obsolete Phosh, GNOME, Catacomb, and legacy GTK packages (`phosh`, `phoc`, `catacomb`, `epitaph`, `gorm`, `tabula`, `tzompantli`, `squeekboard`, `gnome-control-center`, `gnome-session`, `gnome-settings-daemon`, `imv`, `pcmanfm`, `galculator`, `netsurf`) on live hardware.
+  - Removed obsolete `pmos/device-cat-s22flip/phosh/`, `catacomb/`, and legacy Python GTK `ui/` directories; organized `.desktop` files under `pmos/device-cat-s22flip/apps/`, bumped `APKBUILD` to `pkgrel=3`, and ran `scripts/pmos-sync.sh`.
+  - Added full open-source attribution in `CREDITS.md` and in the `System` tab.
+  - **Live hardware verification:** Visually verified live `grim` screenshots of Home, Notifications (with `[! 2]` unread badge), Gallery (6 decoded camera JPEGs), Files, Calculator (auto `[123]`), Apps & Store (`Installed (18)` + `Store (apk)`), Terminal (`cat-s22flip:~$`), and BadWolf (`https://example.com/`) with **`FINAL_HANGS=0`** on Adreno 308 `WLR_RENDERER=gles2`.
+

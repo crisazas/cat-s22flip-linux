@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Calculator
+Comment=Native Rust Scientific Calculator
+Exec=/usr/local/bin/cat-s22flip-shell --calc
+Icon=accessories-calculator
+Terminal=false
+Type=Application
+Categories=Utility;Calculator;

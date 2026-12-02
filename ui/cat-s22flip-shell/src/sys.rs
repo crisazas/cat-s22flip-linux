@@ -603,24 +603,11 @@ pub fn launch_detached(program: &str, args: &[&str]) {
 }
 
 pub fn launch_photos() {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
-    let pics = format!("{}/Pictures", home);
-    let mut files: Vec<String> = fs::read_dir(&pics)
-        .ok()
-        .into_iter()
-        .flatten()
-        .filter_map(|e| e.ok())
-        .map(|e| e.path().to_string_lossy().to_string())
-        .filter(|p| p.ends_with(".jpg") || p.ends_with(".png"))
-        .collect();
-    files.sort();
-    files.reverse();
-    if files.is_empty() {
-        launch_detached("pcmanfm", &[&pics]);
-    } else {
-        let refs: Vec<&str> = files.iter().map(|s| s.as_str()).collect();
-        launch_detached("imv", &refs);
-    }
+    crate::sway::sway_launch_or_focus(
+        "cat-s22flip-gallery",
+        "/usr/local/bin/cat-s22flip-shell",
+        &["--gallery"],
+    );
 }
 
 pub fn read_pid(pid_path: &str) -> Option<u32> {
@@ -761,16 +748,22 @@ pub fn list_running_apps() -> Vec<RunningApp> {
         let matched: Option<(&str, &'static str, &'static str, &'static [&'static str])> =
             if cmdline.contains("cat-s22flip-shell --camera") {
                 Some(("Camera", "camera", "/usr/local/bin/cat-s22flip-shell", &["--camera"]))
-            } else if comm == "netsurf" || comm.starts_with("netsurf") {
-                Some(("Browser (NetSurf)", "browser", "netsurf", &[]))
-            } else if comm == "pcmanfm" {
-                Some(("Files (PCManFM)", "files", "pcmanfm", &[]))
-            } else if comm == "foot" {
-                Some(("Terminal (Foot)", "terminal", "foot", &[]))
-            } else if comm == "galculator" {
-                Some(("Calculator", "calc", "galculator", &[]))
-            } else if comm == "imv" || comm == "imv-wayland" {
-                Some(("Photos (imv)", "photos", "imv", &[]))
+            } else if cmdline.contains("cat-s22flip-shell --gallery") {
+                Some(("Gallery", "photos", "/usr/local/bin/cat-s22flip-shell", &["--gallery"]))
+            } else if cmdline.contains("cat-s22flip-shell --files") {
+                Some(("Files", "files", "/usr/local/bin/cat-s22flip-shell", &["--files"]))
+            } else if cmdline.contains("cat-s22flip-shell --terminal") {
+                Some(("Terminal", "terminal", "/usr/local/bin/cat-s22flip-shell", &["--terminal"]))
+            } else if cmdline.contains("cat-s22flip-shell --calc") {
+                Some(("Calculator", "calc", "/usr/local/bin/cat-s22flip-shell", &["--calc"]))
+            } else if cmdline.contains("cat-s22flip-shell --apps") {
+                Some(("Apps & Store", "apps", "/usr/local/bin/cat-s22flip-shell", &["--apps"]))
+            } else if cmdline.contains("cat-s22flip-shell --notifs") {
+                Some(("Notifications", "bell", "/usr/local/bin/cat-s22flip-shell", &["--notifs"]))
+            } else if comm == "badwolf" {
+                Some(("Browser (BadWolf)", "browser", "badwolf", &[]))
+            } else if comm == "mpv" {
+                Some(("Video (mpv)", "photos", "mpv", &[]))
             } else {
                 None
             };

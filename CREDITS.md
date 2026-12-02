@@ -1,0 +1,56 @@
+# Open-Source Credits & Attribution
+
+The **cats22** mainline Linux port and native Rust mobile shell for the Cat S22 Flip
+are built upon the work of many free and open-source software projects and contributors.
+
+## Kernel, Firmware & Hardware Enablement
+
+- **Linux Kernel (`v7.0`) & `msm8916-mainline` community** — ARM64 kernel, Qualcomm
+  QM215 / MSM8917 SoC support, `drm/msm` Adreno 3xx & MDP5 display drivers, `qcom-camss`
+  camera subsystem, `wcn36xx` Wi-Fi, `btqcomsmd` Bluetooth, `qcom_q6v5_mss` / `qcom_q6v5_adsp`
+  remoteproc, `qcom-smd-rpm`, `rpmpd`, `pm8916-bms-vm`, and `pm8916-lbc-chgr` (GPL-2.0).
+- **lk2nd (`msm8916-mainline/lk2nd`)** — Secondary Little Kernel bootloader enabling
+  64-bit ARM64 mainline Linux boot on the Cat S22 Flip (BSD-3-Clause).
+- **Mesa & Freedreno** — Open-source OpenGL ES 2.0/3.0 Gallium3D driver (`FD308`) for
+  Qualcomm Adreno 308 (MIT).
+- **Qualcomm Linux Firmware (`linux-firmware`)** — Adreno `a300_pm4.fw` / `a300_pfp.fw`
+  microcode and WCNSS/QDSP6 firmware infrastructure.
+- **GalaxyCore Camera Drivers & Community References:**
+  - `gc5035` rear 5 MP sensor driver (GPL-2.0).
+  - `gc02m2` front 2 MP sensor driver reference ([`cringeops/gc02m2`](https://github.com/cringeops/gc02m2) & Rockchip Linux kernel, GPL-2.0).
+- **Cat S22 Flip Keypad & Device Research:**
+  - Matrix keypad pinout & bring-up reference ([`axelwar716/cat-shit22-kernel`](https://github.com/axelwar716/cat-shit22-kernel), GPL-2.0).
+  - Chipsemi `chsc5x` capacitive touchscreen protocol & Awinic `aw88194` SmartPA codec bring-up.
+
+## Distribution, Compositor & Userspace Engines
+
+- **postmarketOS (`pmaports`, `soc-qcom-msm89x7`)** — Mobile Linux distribution, device
+  packaging, UCM2 audio integration, and official Adreno 308 Freedreno/GTK4 quirk
+  research (`FD_MESA_DEBUG=inorder`, `GSK_RENDERER=cairo`) (GPL-3.0 / BSD-3-Clause).
+- **Alpine Linux & musl libc** — Lightweight, secure root filesystem, `apk` package
+  manager, OpenRC init, and static musl toolchain (MIT).
+- **Sway & wlroots** — Lightweight Wayland tiling compositor, IPC protocol, and native
+  flip-lid / hardware keybind support (MIT).
+- **BadWolf & WebKitGTK** (`hacktivis.me/projects/badwolf`) — Minimalist, privacy-focused
+  modern web browser powered by WebKitGTK (BSD-3-Clause / LGPL-2.1).
+- **mpv & FFmpeg** — Hardware/software video and audio playback engine (GPL-2.0+ / LGPL-2.1+).
+- **dunst (`dunst` / `dunstctl`)** — Lightweight Wayland notification daemon backing the
+  native Rust Notification Center (BSD-3-Clause).
+- **wvkbd (`wvkbd-mobintl`)** — Minimalist Wayland on-screen keyboard (GPL-3.0).
+- **PipeWire, WirePlumber, ModemManager, NetworkManager, BlueZ, `rmtfs`, `qrtr`, `tqftpserv`** —
+  Core audio, cellular modem, networking, and Bluetooth services.
+- **tremor, grim, swayidle, swaybg** — Haptic vibration motor helper, Wayland screenshot
+  capture, idle management, and background utilities.
+- **DejaVu Fonts** — Crisp sans-serif (`DejaVuSans`) and monospace (`DejaVuSansMono`)
+  typography (Bitstream Vera / Public Domain).
+
+## Native Rust Mobile Shell (`ui/cat-s22flip-shell`) Crates
+
+- **`wayland-client`, `wayland-protocols`, `wayland-protocols-wlr` (`wayland-rs`)** —
+  Pure-Rust Wayland client & layer-shell / xdg-shell protocol bindings (MIT).
+- **`tiny-skia`** — Fast, safe 2D vector rasterizer (BSD-3-Clause).
+- **`fontdue`** — Fast pure-Rust TrueType font rasterizer (MIT / Apache-2.0 / Zlib).
+- **`jpeg-encoder`** — Pure-Rust JPEG encoder for dual-camera photo capture (MIT / Apache-2.0).
+- **`zune-jpeg` & `zune-core`** — High-speed pure-Rust JPEG decoder for Gallery (MIT / Apache-2.0 / Zlib).
+- **`png`** — Pure-Rust PNG decoder for Gallery (MIT / Apache-2.0).
+- **`libc`** — Raw POSIX / Linux PTY, `statvfs`, and `ioctl` bindings (MIT / Apache-2.0).

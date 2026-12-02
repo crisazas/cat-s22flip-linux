@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Terminal
+Comment=Native Rust PTY Terminal
+Exec=/usr/local/bin/cat-s22flip-shell --terminal
+Icon=utilities-terminal
+Terminal=false
+Type=Application
+Categories=System;TerminalEmulator;

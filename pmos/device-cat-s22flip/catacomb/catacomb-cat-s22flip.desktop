@@ -1,5 +1,0 @@
-[Desktop Entry]
-Name=Catacomb (Cat S22 Flip)
-Comment=Lightweight Rust Wayland mobile shell for Cat S22 Flip
-Exec=/usr/local/bin/catacomb-session
-Type=Application

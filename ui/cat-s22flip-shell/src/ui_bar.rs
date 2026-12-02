@@ -8,6 +8,7 @@ use crate::sys::{
     poll_fast, spawn_background_poller, SysState,
 };
 use crate::theme::{Prefs, Theme};
+use crate::ui_notifs::{notif_history_count, notif_is_paused};
 use crate::wayland::{InputEvent, WaylandWindow, WindowMode};
 
 pub fn run_bar() {
@@ -25,6 +26,9 @@ pub fn run_bar() {
     let mut prefs = Prefs::load();
     let mut last_draw = Instant::now() - Duration::from_secs(10);
     let mut last_guard = Instant::now();
+    let mut last_notif_poll = Instant::now() - Duration::from_secs(10);
+    let mut notif_cnt: usize = 0;
+    let mut notif_dnd = false;
     let mut missing_ticks: u32 = 0;
     let mut empty_ws_ticks: u32 = 0;
 
@@ -36,15 +40,19 @@ pub fn run_bar() {
         for ev in events {
             if let InputEvent::TouchUp(x, _y) = ev {
                 if is_sway() {
-                    if x < 120.0 {
+                    if x < 115.0 {
                         handle_hardware_button("home");
+                    } else if x < 260.0 {
+                        handle_hardware_button("notifs");
                     } else {
                         handle_hardware_button("quick");
                     }
                 } else {
                     haptic_if(prefs.haptics, 22);
-                    if x < 120.0 {
+                    if x < 115.0 {
                         launch_detached("/usr/local/bin/cat-s22flip-shell", &["--home"]);
+                    } else if x < 260.0 {
+                        launch_detached("/usr/local/bin/cat-s22flip-shell", &["--notifs"]);
                     } else {
                         launch_detached("/usr/local/bin/cat-s22flip-shell", &["--settings"]);
                     }
@@ -58,7 +66,7 @@ pub fn run_bar() {
             last_guard = Instant::now();
             if sway_focused_ws_is_empty() {
                 empty_ws_ticks = empty_ws_ticks.saturating_add(1);
-                if empty_ws_ticks >= 4 {
+                if empty_ws_ticks >= 14 {
                     sway_cmd("workspace number 1");
                     empty_ws_ticks = 0;
                 }
@@ -80,6 +88,12 @@ pub fn run_bar() {
             }
         }
 
+        if last_notif_poll.elapsed() >= Duration::from_secs(2) {
+            last_notif_poll = Instant::now();
+            notif_cnt = notif_history_count();
+            notif_dnd = notif_is_paused();
+        }
+
         if last_draw.elapsed() >= Duration::from_millis(450) {
             prefs = Prefs::load();
             let th = prefs.theme_colors();
@@ -92,14 +106,21 @@ pub fn run_bar() {
                 st.clone()
             };
             canvas.resize(win.state.width, win.state.height);
-            draw_bar(&mut canvas, &mut fonts, &snap, &th);
+            draw_bar(&mut canvas, &mut fonts, &snap, &th, notif_cnt, notif_dnd);
             win.present(&canvas);
             last_draw = Instant::now();
         }
     }
 }
 
-fn draw_bar(c: &mut Canvas, fonts: &mut FontCache, st: &SysState, th: &Theme) {
+fn draw_bar(
+    c: &mut Canvas,
+    fonts: &mut FontCache,
+    st: &SysState,
+    th: &Theme,
+    notif_cnt: usize,
+    notif_dnd: bool,
+) {
     let w = c.w as f32;
     let h = c.h as f32;
     c.clear(th.bar_bg);
@@ -131,11 +152,20 @@ fn draw_bar(c: &mut Canvas, fonts: &mut FontCache, st: &SysState, th: &Theme) {
     }
     c.draw_text_centered(fonts, mode_lbl, pill_x + 21.0, 22.5, 12.0, true, pill_fg);
 
-    // Torch badge if ON
+    // Torch badge if ON, else Notification Center badge pill
+    let bx_pill = pill_x + 48.0;
     if st.torch_on {
-        let tx = pill_x + 48.0;
-        c.fill_rrect(tx, 7.0, 54.0, 22.0, 5.0, th.accent);
-        c.draw_text_centered(fonts, "TORCH", tx + 27.0, 22.5, 11.0, true, th.accent_fg);
+        c.fill_rrect(bx_pill, 7.0, 54.0, 22.0, 5.0, th.accent);
+        c.draw_text_centered(fonts, "TORCH", bx_pill + 27.0, 22.5, 11.0, true, th.accent_fg);
+    } else if notif_dnd {
+        c.fill_rrect(bx_pill, 7.0, 44.0, 22.0, 5.0, th.danger);
+        c.draw_text_centered(fonts, "DND", bx_pill + 22.0, 22.5, 11.0, true, Rgba(255, 255, 255, 255));
+    } else if notif_cnt > 0 {
+        let lbl = format!("! {}", notif_cnt.min(99));
+        c.fill_rrect(bx_pill, 7.0, 46.0, 22.0, 5.0, th.accent);
+        c.draw_text_centered(fonts, &lbl, bx_pill + 23.0, 22.5, 11.5, true, th.accent_fg);
+    } else {
+        c.draw_icon_themed("bell", bx_pill + 12.0, 18.0, 16.0, th.muted, th.bar_bg, th.accent);
     }
 
     // Right side icons (right-to-left)

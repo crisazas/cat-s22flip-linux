@@ -1,5 +1,0 @@
-[Desktop Entry]
-Name=Phosh (Cat S22 Flip)
-Comment=GNOME Mobile Wayland shell for Cat S22 Flip
-Exec=/usr/local/bin/phosh-cat-s22flip-session
-Type=Application

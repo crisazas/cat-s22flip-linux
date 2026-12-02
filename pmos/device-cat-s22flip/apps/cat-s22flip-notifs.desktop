@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Notifications
+Comment=Native Rust Notification Center
+Exec=/usr/local/bin/cat-s22flip-shell --notifs
+Icon=preferences-system-notifications
+Terminal=false
+Type=Application
+Categories=Utility;

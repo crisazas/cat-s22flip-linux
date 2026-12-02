@@ -1,0 +1,2 @@
+# Allow the native Rust Apps & Store UI to install/remove Alpine/pmOS packages cleanly.
+cat ALL=(root) NOPASSWD: /sbin/apk

@@ -8,7 +8,7 @@ use crate::sway::{
 };
 use crate::sys::{
     bt_connect, bt_refresh, bt_scan_start, bt_toggle, close_all_apps, haptic_if,
-    is_shell_window_alive, kill_pid, launch_detached, launch_photos, list_running_apps,
+    is_shell_window_alive, kill_pid, launch_detached, list_running_apps,
     local_time_date_fmt, modem_dial, modem_hangup, poll_fast, power_action, read_pid,
     send_shell_ipc, set_audio_port, set_brightness, set_input_mode_req, set_volume,
     spawn_background_poller, take_shell_ipc, toggle_kbd_bl, toggle_osk, toggle_torch,
@@ -130,10 +130,10 @@ const APPS: [AppTile; 9] = [
     AppTile { name: "Settings", icon: "settings", tone: 2 },
     AppTile { name: "Browser", icon: "browser", tone: 2 },
     AppTile { name: "Files", icon: "files", tone: 0 },
-    AppTile { name: "Photos", icon: "photos", tone: 3 },
+    AppTile { name: "Gallery", icon: "photos", tone: 3 },
     AppTile { name: "Terminal", icon: "terminal", tone: 4 },
     AppTile { name: "Calc", icon: "calc", tone: 2 },
-    AppTile { name: "Torch", icon: "torch", tone: 0 },
+    AppTile { name: "Apps", icon: "apps", tone: 1 },
 ];
 
 const DIAL_KEYS: [&str; 15] = [
@@ -383,12 +383,21 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
 
                     match tab {
                         Tab::Home => {
-                            // Hero flash pill (top right of hero card)
-                            let flash_r = RectF { x: w - 122.0, y: 24.0, w: 94.0, h: 40.0 };
+                            // Hero flash pill (top right of hero card) & Alerts pill right below it
+                            let flash_r = RectF { x: w - 122.0, y: 20.0, w: 94.0, h: 38.0 };
+                            let alerts_r = RectF { x: w - 122.0, y: 66.0, w: 94.0, h: 36.0 };
                             if flash_r.contains(x, y) {
                                 haptic_if(prefs.haptics, 30);
                                 anim.trigger_flash(flash_r, prefs.animations);
                                 toggle_torch(Arc::clone(&state));
+                            } else if alerts_r.contains(x, y) {
+                                haptic_if(prefs.haptics, 22);
+                                anim.trigger_flash(alerts_r, prefs.animations);
+                                sway_launch_or_focus(
+                                    "cat-s22flip-notifs",
+                                    "/usr/local/bin/cat-s22flip-shell",
+                                    &["--notifs"],
+                                );
                             } else {
                                 for idx in 0..9 {
                                     let r = home_tile_rect(idx, w, body_h);
@@ -1211,7 +1220,7 @@ fn apply_slider(state: &Arc<Mutex<SysState>>, kind: &str, x: f32, r: RectF) {
 
 fn activate_home_app(
     idx: usize,
-    state: &Arc<Mutex<SysState>>,
+    _state: &Arc<Mutex<SysState>>,
     tab: &mut Tab,
     qsub: &mut QuickSub,
     prefs: &Prefs,
@@ -1233,24 +1242,32 @@ fn activate_home_app(
             *qsub = QuickSub::Main;
             anim.trigger_slide(1.0, prefs.animations);
         }
-        3 => sway_launch_or_focus("netsurf", "netsurf", &[]),
-        4 => sway_launch_or_focus("pcmanfm", "pcmanfm", &[]),
-        5 => {
-            if is_sway() {
-                let wins = sway_list_apps();
-                if let Some(w) = wins.iter().find(|w| w.app_id.to_ascii_lowercase().contains("imv")) {
-                    sway_focus_window(w.con_id);
-                    return;
-                }
-                let used: Vec<i32> = wins.iter().map(|w| w.workspace).collect();
-                let ws = (2..=19).find(|n| !used.contains(n)).unwrap_or(2);
-                sway_cmd(&format!("workspace number {}", ws));
-            }
-            launch_photos();
-        }
-        6 => sway_launch_or_focus("foot", "foot", &[]),
-        7 => sway_launch_or_focus("galculator", "galculator", &[]),
-        8 => toggle_torch(Arc::clone(state)),
+        3 => sway_launch_or_focus("badwolf", "badwolf", &["https://duckduckgo.com"]),
+        4 => sway_launch_or_focus(
+            "cat-s22flip-files",
+            "/usr/local/bin/cat-s22flip-shell",
+            &["--files"],
+        ),
+        5 => sway_launch_or_focus(
+            "cat-s22flip-gallery",
+            "/usr/local/bin/cat-s22flip-shell",
+            &["--gallery"],
+        ),
+        6 => sway_launch_or_focus(
+            "cat-s22flip-terminal",
+            "/usr/local/bin/cat-s22flip-shell",
+            &["--terminal"],
+        ),
+        7 => sway_launch_or_focus(
+            "cat-s22flip-calc",
+            "/usr/local/bin/cat-s22flip-shell",
+            &["--calc"],
+        ),
+        8 => sway_launch_or_focus(
+            "cat-s22flip-apps",
+            "/usr/local/bin/cat-s22flip-shell",
+            &["--apps"],
+        ),
         _ => {}
     }
 }
@@ -2339,45 +2356,36 @@ fn draw_home(
 
     // Quick Flashlight pill in hero card
     let fx = w - 122.0 + ox;
-    let fy = 24.0;
+    let fy = 20.0;
     let fbg = if st.torch_on { th.accent } else { th.surface_hi };
     let ffg = if st.torch_on { th.accent_fg } else { th.text };
-    c.fill_rrect(fx, fy, 94.0, 40.0, th.radius.min(12.0), fbg);
-    c.stroke_rrect(fx, fy, 94.0, 40.0, th.radius.min(12.0), th.border_w, th.accent);
+    c.fill_rrect(fx, fy, 94.0, 38.0, th.radius.min(12.0), fbg);
+    c.stroke_rrect(fx, fy, 94.0, 38.0, th.radius.min(12.0), th.border_w, th.accent);
     c.draw_text_centered(
         fonts,
         if st.torch_on { "FLASH ON" } else { "FLASH" },
         fx + 47.0,
-        fy + 25.0,
-        13.5,
+        fy + 24.0,
+        13.0,
         true,
         ffg,
     );
 
-    // Battery pill under flash
-    let bat_txt = if st.bat_charging {
-        format!("BAT {}% CHG", st.bat_pct)
-    } else {
-        format!("BAT {}%", st.bat_pct)
-    };
-    c.draw_text_right(fonts, &bat_txt, w - 28.0 + ox, 94.0, 13.5 * ts, true, th.ok);
+    // Notifications (Alerts) pill right under flash
+    let ay = 66.0;
+    c.fill_rrect(fx, ay, 94.0, 36.0, th.radius.min(12.0), th.surface_hi);
+    c.stroke_rrect(fx, ay, 94.0, 36.0, th.radius.min(12.0), th.border_w, th.info);
+    c.draw_text_centered(fonts, "ALERTS", fx + 47.0, ay + 23.0, 12.5, true, th.info);
 
     // 3x3 App Grid
     for (idx, app) in APPS.iter().enumerate() {
         let r = home_tile_rect(idx, w, body_h);
         let rx = r.x + ox;
         let is_foc = idx == focus;
-        let active_torch = idx == 8 && st.torch_on;
         let (fg, badge_bg) = tile_colors(app.tone, th);
 
-        let bg = if active_torch {
-            th.accent_dim
-        } else if is_foc {
-            th.surface_hi
-        } else {
-            th.surface
-        };
-        let border = if active_torch { th.accent } else { th.border };
+        let bg = if is_foc { th.surface_hi } else { th.surface };
+        let border = th.border;
 
         c.fill_rrect(rx, r.y, r.w, r.h, th.radius, bg);
         c.stroke_rrect(rx, r.y, r.w, r.h, th.radius, th.border_w, border);
@@ -2977,7 +2985,7 @@ fn draw_system(
         ),
         ("Uptime", st.uptime_str.clone()),
         ("Wi-Fi / USB", format!("{}  |  {}", st.ip_wlan, st.ip_usb)),
-        ("Cameras", "Rear 5MP GC5035 + Front 2MP GC02M2".into()),
+        ("Credits", "Linux/MSM, pmOS, Sway, BadWolf, mpv, Rust".into()),
     ];
     for (i, (k, v)) in rows.iter().enumerate() {
         let ry = 70.0 + (i as f32) * 28.0;

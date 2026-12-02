@@ -10,7 +10,7 @@ use crate::theme::Prefs;
 // =========================================================================
 
 #[derive(Clone, Debug)]
-enum JVal {
+pub(crate) enum JVal {
     Null,
     Bool(bool),
     Num(i64),
@@ -20,22 +20,22 @@ enum JVal {
 }
 
 impl JVal {
-    fn as_obj(&self) -> Option<&HashMap<String, JVal>> {
+    pub(crate) fn as_obj(&self) -> Option<&HashMap<String, JVal>> {
         if let JVal::Obj(m) = self { Some(m) } else { None }
     }
-    fn as_arr(&self) -> Option<&[JVal]> {
+    pub(crate) fn as_arr(&self) -> Option<&[JVal]> {
         if let JVal::Arr(a) = self { Some(a) } else { None }
     }
-    fn get(&self, k: &str) -> Option<&JVal> {
+    pub(crate) fn get(&self, k: &str) -> Option<&JVal> {
         self.as_obj()?.get(k)
     }
-    fn as_str(&self) -> Option<&str> {
+    pub(crate) fn as_str(&self) -> Option<&str> {
         if let JVal::Str(s) = self { Some(s.as_str()) } else { None }
     }
-    fn as_i64(&self) -> Option<i64> {
+    pub(crate) fn as_i64(&self) -> Option<i64> {
         if let JVal::Num(n) = self { Some(*n) } else { None }
     }
-    fn as_bool(&self) -> Option<bool> {
+    pub(crate) fn as_bool(&self) -> Option<bool> {
         if let JVal::Bool(b) = self { Some(*b) } else { None }
     }
 }
@@ -170,7 +170,7 @@ impl<'a> JParser<'a> {
     }
 }
 
-fn parse_json(raw: &str) -> Option<JVal> {
+pub(crate) fn parse_json(raw: &str) -> Option<JVal> {
     JParser {
         b: raw.as_bytes(),
         i: 0,
@@ -236,16 +236,20 @@ fn icon_for_app(app_id: &str, title: &str) -> &'static str {
     let low = format!("{} {}", app_id, title).to_ascii_lowercase();
     if low.contains("camera") {
         "camera"
-    } else if low.contains("netsurf") || low.contains("firefox") || low.contains("browser") {
+    } else if low.contains("badwolf") || low.contains("netsurf") || low.contains("firefox") || low.contains("browser") {
         "browser"
-    } else if low.contains("pcmanfm") || low.contains("files") {
+    } else if low.contains("files") || low.contains("pcmanfm") {
         "files"
-    } else if low.contains("foot") || low.contains("term") {
+    } else if low.contains("terminal") || low.contains("foot") || low.contains("term") {
         "terminal"
     } else if low.contains("calc") {
         "calc"
-    } else if low.contains("imv") || low.contains("photo") {
+    } else if low.contains("gallery") || low.contains("imv") || low.contains("photo") || low.contains("mpv") {
         "photos"
+    } else if low.contains("apps") || low.contains("store") {
+        "apps"
+    } else if low.contains("notif") {
+        "bell"
     } else if low.contains("phone") || low.contains("dialer") {
         "phone"
     } else {
@@ -258,20 +262,29 @@ fn pretty_title(app_id: &str, title: &str) -> String {
     if low.contains("cat-s22flip-camera") {
         return "Camera".into();
     }
-    if low.contains("netsurf") {
-        return if title.is_empty() { "Browser (NetSurf)".into() } else { format!("NetSurf: {}", title) };
+    if low.contains("cat-s22flip-gallery") {
+        return "Gallery".into();
     }
-    if low == "foot" {
-        return "Terminal (Foot)".into();
+    if low.contains("cat-s22flip-files") {
+        return "Files".into();
     }
-    if low.contains("pcmanfm") {
-        return "Files (PCManFM)".into();
-    }
-    if low.contains("galculator") {
+    if low.contains("cat-s22flip-calc") {
         return "Calculator".into();
     }
-    if low.contains("imv") {
-        return "Photos (imv)".into();
+    if low.contains("cat-s22flip-terminal") {
+        return "Terminal".into();
+    }
+    if low.contains("cat-s22flip-apps") {
+        return "Apps & Store".into();
+    }
+    if low.contains("cat-s22flip-notifs") {
+        return "Notifications".into();
+    }
+    if low.contains("badwolf") {
+        return if title.is_empty() { "Browser (BadWolf)".into() } else { format!("BadWolf: {}", title) };
+    }
+    if low.contains("mpv") {
+        return if title.is_empty() { "Video Player (mpv)".into() } else { format!("mpv: {}", title) };
     }
     if !title.is_empty() {
         title.to_string()
@@ -384,14 +397,17 @@ pub fn sway_launch_or_focus(app_id_needle: &str, bin: &str, args: &[&str]) {
 
     let ws = match needle.as_str() {
         "cat-s22flip-camera" => 2,
-        "netsurf" => 3,
-        "pcmanfm" => 4,
-        "foot" => 5,
-        "galculator" => 6,
-        "imv" => 7,
+        "badwolf" | "org.hacktivis.badwolf" => 3,
+        "cat-s22flip-files" => 4,
+        "cat-s22flip-terminal" => 5,
+        "cat-s22flip-calc" => 6,
+        "cat-s22flip-gallery" => 7,
+        "cat-s22flip-apps" => 8,
+        "cat-s22flip-notifs" => 9,
+        "mpv" => 10,
         _ => {
             let used: Vec<i32> = wins.iter().map(|w| w.workspace).collect();
-            (8..=19).find(|n| !used.contains(n)).unwrap_or(8)
+            (11..=19).find(|n| !used.contains(n)).unwrap_or(11)
         }
     };
     sway_cmd(&format!("workspace number {}", ws));
@@ -497,12 +513,29 @@ pub fn handle_hardware_button(btn: &str) {
             send_shell_ipc("system");
             sway_cmd("workspace number 1");
         }
+        "notifs" => {
+            haptic_if(prefs.haptics, 20);
+            if let Some(w) = focused.as_ref() {
+                if w.app_id.starts_with("cat-s22flip-notifs") {
+                    sway_kill_window(w.con_id);
+                    sway_cmd("workspace number 1");
+                    return;
+                }
+            }
+            sway_launch_or_focus(
+                "cat-s22flip-notifs",
+                "/usr/local/bin/cat-s22flip-shell",
+                &["--notifs"],
+            );
+        }
         "back" => {
             haptic_if(prefs.haptics, 16);
             if let Some(w) = focused {
                 if w.app_id.starts_with("cat-s22flip-home") {
                     send_shell_ipc("back");
-                } else if w.app_id.starts_with("cat-s22flip-camera") {
+                } else if w.app_id.starts_with("cat-s22flip-camera")
+                    || w.app_id.starts_with("cat-s22flip-notifs")
+                {
                     sway_kill_window(w.con_id);
                     sway_cmd("workspace number 1");
                 } else {

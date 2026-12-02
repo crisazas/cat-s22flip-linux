@@ -805,8 +805,37 @@
 	};
 };
 
+&gcc {
+	compatible = "qcom,gcc-qm215";
+	power-domains = <&rpmpd RPMPD_VDDCX>;
+};
+
 &gpu {
 	status = "okay";
+};
+
+&gpu_opp_table {
+	opp-19200000 {
+		required-opps = <&rpmpd_opp_svs>;
+	};
+
+	opp-270000000 {
+		required-opps = <&rpmpd_opp_svs_plus>;
+	};
+
+	opp-400000000 {
+		required-opps = <&rpmpd_opp_nom>;
+	};
+
+	/*
+	 * GPLL3 in upstream gcc-msm8917.c is missing postdiv .width = 4, causing
+	 * dynamic GPLL3 OPPs (484.8/523.2/598 MHz) to clamp VCO to 700 MHz
+	 * (350 MHz output) and glitch gfx3d_clk_src on resume/devfreq transitions.
+	 * Keep the rock-solid XO / GPLL6 (270 MHz) / GPLL0 (400 MHz) OPPs.
+	 */
+	/delete-node/ opp-484800000;
+	/delete-node/ opp-523200000;
+	/delete-node/ opp-598000000;
 };
 
 &mdss {

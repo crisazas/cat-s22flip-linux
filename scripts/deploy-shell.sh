@@ -1,6 +1,6 @@
 #!/bin/sh
-# Deploy the native Rust shell, Sway 1.12 session, multitap daemon, lid handlers,
-# and .desktop files from this repository onto a connected Cat S22 Flip over USB SSH.
+# Deploy the native Rust shell + app suite, Sway 1.12 session, Adreno 308 Mesa quirks,
+# multitap daemon, lid handlers, and .desktop files onto a connected Cat S22 Flip.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -32,27 +32,34 @@ scp_cmd \
 	"$root/pmos/device-cat-s22flip/sway/sway.conf" \
 	"$root/pmos/device-cat-s22flip/sway/sway-cat-s22flip-session" \
 	"$root/pmos/device-cat-s22flip/sway/sway-cat-s22flip.desktop" \
+	"$root/pmos/device-cat-s22flip/sway/dunstrc" \
+	"$root/pmos/device-cat-s22flip/sway/cat-s22flip-osd.sh" \
+	"$root/pmos/device-cat-s22flip/90-cat-s22flip-adreno.sh" \
+	"$root/pmos/device-cat-s22flip/cat-s22flip-apk.sudoers" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-multitap.py" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-lid-close" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-lid-open" \
 	"$root/pmos/device-cat-s22flip/99-cat-s22flip.rules" \
-	"$root/pmos/device-cat-s22flip/catacomb/apps/cat-s22flip-camera.desktop" \
-	"$root/pmos/device-cat-s22flip/catacomb/apps/cat-s22flip-settings.desktop" \
-	"$root/pmos/device-cat-s22flip/catacomb/apps/cat-s22flip-dialer.desktop" \
+	"$root/pmos/device-cat-s22flip/apps/"*.desktop \
 	"$host:/tmp/"
 
 ssh_cmd "echo '$pass' | sudo -S sh -c '
-mkdir -p /etc/cat-s22flip /usr/share/wayland-sessions /usr/share/applications
+mkdir -p /etc/cat-s22flip /etc/profile.d /etc/sudoers.d /usr/share/wayland-sessions /usr/share/applications
 install -m 0755 /tmp/cat-s22flip-shell /usr/local/bin/cat-s22flip-shell
 install -m 0644 /tmp/sway.conf /etc/cat-s22flip/sway.conf
+install -m 0644 /tmp/dunstrc /etc/cat-s22flip/dunstrc
+install -m 0755 /tmp/cat-s22flip-osd.sh /usr/local/bin/cat-s22flip-osd
 install -m 0755 /tmp/sway-cat-s22flip-session /usr/local/bin/sway-cat-s22flip-session
 install -m 0644 /tmp/sway-cat-s22flip.desktop /usr/share/wayland-sessions/sway-cat-s22flip.desktop
+install -m 0644 /tmp/90-cat-s22flip-adreno.sh /etc/profile.d/90-cat-s22flip-adreno.sh
+install -m 0440 /tmp/cat-s22flip-apk.sudoers /etc/sudoers.d/cat-s22flip-apk
 install -m 0755 /tmp/cat-s22flip-multitap.py /usr/local/bin/cat-s22flip-multitap
 install -m 0755 /tmp/cat-s22flip-lid-close /usr/local/bin/cat-s22flip-lid-close
 install -m 0755 /tmp/cat-s22flip-lid-open /usr/local/bin/cat-s22flip-lid-open
 install -m 0644 /tmp/99-cat-s22flip.rules /etc/udev/rules.d/99-cat-s22flip.rules
-install -m 0644 /tmp/cat-s22flip-camera.desktop /tmp/cat-s22flip-settings.desktop /tmp/cat-s22flip-dialer.desktop /usr/share/applications/
+install -m 0644 /tmp/cat-s22flip-*.desktop /usr/share/applications/
 rm -f /tmp/cat-s22flip-shell /tmp/sway.conf /tmp/sway-cat-s22flip-session /tmp/sway-cat-s22flip.desktop \
+	/tmp/dunstrc /tmp/cat-s22flip-osd.sh /tmp/90-cat-s22flip-adreno.sh /tmp/cat-s22flip-apk.sudoers \
 	/tmp/cat-s22flip-multitap.py /tmp/cat-s22flip-lid-close /tmp/cat-s22flip-lid-open \
 	/tmp/99-cat-s22flip.rules /tmp/cat-s22flip-*.desktop /tmp/cat-s22flip-*.pid /tmp/cat-s22flip-*.ipc /tmp/cat-s22flip-*.tab
 ln -sf /usr/share/wayland-sessions/sway-cat-s22flip.desktop /var/lib/tinydm/default-session.desktop
@@ -60,16 +67,15 @@ udevadm control --reload-rules || true
 rc-service cat-s22flip-multitap restart
 rc-service tinydm stop || true
 # Graceful SIGTERM first so Adreno 308 GPU ringbuffer drains cleanly before restart
-for p in sway catacomb cat-s22flip-she dunst wvkbd-mobintl swayidle initrc; do
+for p in sway cat-s22flip-she dunst wvkbd-mobintl swayidle; do
 	pkill -TERM -x \"\$p\" 2>/dev/null || true
 done
 sleep 1.2
-for p in sway catacomb cat-s22flip-she dunst wvkbd-mobintl swayidle initrc; do
+for p in sway cat-s22flip-she dunst wvkbd-mobintl swayidle; do
 	pkill -9 -x \"\$p\" 2>/dev/null || true
 done
-pkill -9 -f \"[c]at-s22flip-lid-watch\" 2>/dev/null || true
 sleep 0.5
 rc-service tinydm start
 '"
 
-echo "OK: deployed Sway 1.12 + cat-s22flip-shell to $host"
+echo "OK: deployed Sway 1.12 + cat-s22flip-shell suite to $host"
