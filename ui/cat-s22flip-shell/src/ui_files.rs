@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use crate::gfx::{Canvas, FontCache, Rgba};
 use crate::sway::{sway_cmd, sway_launch_or_focus};
 use crate::sys::{
-    bt_share_file, claim_single_instance, haptic_if, inspect_apk_file, install_local_apk,
-    launch_detached, list_bt_paired, take_app_ipc, ApkKind,
+    bt_share_file, claim_single_instance, find_mounted_sd_dir, haptic_if, inspect_apk_file,
+    install_local_apk, launch_detached, list_bt_paired, scan_mount_sd, take_app_ipc, ApkKind,
 };
 use crate::theme::{Prefs, Theme};
 use crate::ui_gallery::draw_bt_picker;
@@ -93,22 +93,27 @@ fn copy_path_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
     }
 }
 
-fn find_sd_dir() -> PathBuf {
-    for p in ["/media", "/run/media", "/mnt"] {
-        if let Ok(rd) = fs::read_dir(p) {
-            for e in rd.flatten() {
-                if e.path().is_dir() {
-                    return e.path();
-                }
-            }
-        }
+fn move_path_cross_fs(src: &Path, dst: &Path) -> std::io::Result<()> {
+    if fs::rename(src, dst).is_ok() {
+        return Ok(());
     }
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
-    let extra = PathBuf::from(home).join("Storage");
-    if extra.is_dir() {
-        return extra;
+    copy_path_recursive(src, dst)?;
+    if src.is_dir() {
+        fs::remove_dir_all(src)
+    } else {
+        fs::remove_file(src)
     }
-    PathBuf::from("/mnt")
+}
+
+fn build_shortcuts(home: &Path) -> [(&'static str, Option<PathBuf>); 6] {
+    [
+        ("Home", Some(home.to_path_buf())),
+        ("Pics", Some(home.join("Pictures"))),
+        ("DLs", Some(home.join("Downloads"))),
+        ("Data", Some(home.join("Storage"))),
+        ("SD", find_mounted_sd_dir()),
+        ("/", Some(PathBuf::from("/"))),
+    ]
 }
 
 fn ext_of(p: &Path) -> String {
@@ -134,7 +139,7 @@ pub fn run_files() {
     let mut entries = read_dir_entries(&cur_dir, show_hidden);
     let mut selected: usize = 0;
     let mut scroll: usize = 0;
-    let mut clipboard: Option<PathBuf> = None;
+    let mut clipboard: Option<(PathBuf, bool)> = None; // (path, is_move)
     let mut del_confirm: Option<PathBuf> = None;
     let mut status_msg = String::new();
     let mut text_viewer: Option<(String, Vec<String>, usize)> = None;
@@ -144,13 +149,8 @@ pub fn run_files() {
     let mut dirty = true;
     let mut last_tick = Instant::now();
 
-    let shortcuts: [(&str, PathBuf); 5] = [
-        ("Home", home.clone()),
-        ("Pics", home.join("Pictures")),
-        ("DLs", home.join("Downloads")),
-        ("SD", find_sd_dir()),
-        ("/", PathBuf::from("/")),
-    ];
+    scan_mount_sd();
+    let mut shortcuts = build_shortcuts(&home);
 
     loop {
         let events = win.poll_events(120);
@@ -248,6 +248,8 @@ pub fn run_files() {
             match ev {
                 InputEvent::Close => win.state.closed = true,
                 InputEvent::FocusGained => {
+                    scan_mount_sd();
+                    shortcuts = build_shortcuts(&home);
                     entries = read_dir_entries(&cur_dir, show_hidden);
                     if selected >= entries.len() && !entries.is_empty() {
                         selected = entries.len() - 1;
@@ -378,6 +380,42 @@ pub fn run_files() {
                             );
                             dirty = true;
                         }
+                        KeyAction::Char('c') => {
+                            if let Some(item) = entries.get(selected) {
+                                clipboard = Some((item.path.clone(), false));
+                                status_msg = format!("Copy: {}", item.name);
+                                dirty = true;
+                            }
+                        }
+                        KeyAction::Char('m') | KeyAction::Char('x') => {
+                            if let Some(item) = entries.get(selected) {
+                                clipboard = Some((item.path.clone(), true));
+                                status_msg = format!("Move: {}", item.name);
+                                dirty = true;
+                            }
+                        }
+                        KeyAction::Char('v') | KeyAction::Char('p') => {
+                            if let Some((src, is_move)) = clipboard.take() {
+                                let name = src.file_name().unwrap_or_default();
+                                let mut dst = cur_dir.join(name);
+                                if dst == src {
+                                    dst = cur_dir.join(format!("copy_{}", name.to_string_lossy()));
+                                }
+                                let res = if is_move {
+                                    move_path_cross_fs(&src, &dst)
+                                } else {
+                                    copy_path_recursive(&src, &dst)
+                                };
+                                match res {
+                                    Ok(_) => {
+                                        status_msg = if is_move { "Moved".into() } else { "Copied".into() };
+                                        entries = read_dir_entries(&cur_dir, show_hidden);
+                                    }
+                                    Err(e) => status_msg = format!("Failed: {}", e),
+                                }
+                                dirty = true;
+                            }
+                        }
                         KeyAction::SoftRight | KeyAction::Char('b') | KeyAction::Char('s') => {
                             if let Some(item) = entries.get(selected) {
                                 if item.is_dir {
@@ -472,19 +510,26 @@ pub fn run_files() {
                             dirty = true;
                         }
                     } else if y >= 54.0 && y < 92.0 {
-                        // Shortcut pills
-                        let pw = (w - 20.0) / 5.0;
-                        let idx = (((x - 10.0) / pw).floor() as i32).clamp(0, 4) as usize;
-                        let target = shortcuts[idx].1.clone();
-                        if target.is_dir() {
-                            cur_dir = target;
-                            entries = read_dir_entries(&cur_dir, show_hidden);
-                            selected = 0;
-                            scroll = 0;
-                            del_confirm = None;
-                            status_msg.clear();
+                        // Shortcut pills (6: Home | Pics | DLs | Data | SD | /)
+                        let pw = (w - 20.0) / 6.0;
+                        let idx = (((x - 10.0) / pw).floor() as i32).clamp(0, 5) as usize;
+                        if idx == 4 {
+                            scan_mount_sd();
+                            shortcuts = build_shortcuts(&home);
+                        }
+                        if let Some(target) = shortcuts[idx].1.clone() {
+                            if target.is_dir() {
+                                cur_dir = target;
+                                entries = read_dir_entries(&cur_dir, show_hidden);
+                                selected = 0;
+                                scroll = 0;
+                                del_confirm = None;
+                                status_msg.clear();
+                            } else {
+                                status_msg = format!("{} not mounted", shortcuts[idx].0);
+                            }
                         } else {
-                            status_msg = format!("{} not mounted", shortcuts[idx].0);
+                            status_msg = "No microSD card inserted".into();
                         }
                         dirty = true;
                     } else if y >= list_top && y < list_bot {
@@ -520,40 +565,36 @@ pub fn run_files() {
                                 status_msg.clear();
                             }
                         } else if x < bw * 2.0 {
-                            // Create New Folder
-                            let mut n = 1u32;
-                            let mut cand = cur_dir.join("NewFolder");
-                            while cand.exists() {
-                                n += 1;
-                                cand = cur_dir.join(format!("NewFolder_{}", n));
-                            }
-                            match fs::create_dir(&cand) {
-                                Ok(_) => {
-                                    status_msg = format!(
-                                        "Created {}",
-                                        cand.file_name().unwrap_or_default().to_string_lossy()
-                                    );
-                                    entries = read_dir_entries(&cur_dir, show_hidden);
-                                }
-                                Err(_) => status_msg = "Permission denied".into(),
+                            // Move (Cut) or Cancel active clipboard
+                            if clipboard.is_some() {
+                                clipboard = None;
+                                status_msg = "Clipboard cleared".into();
+                            } else if let Some(item) = entries.get(selected) {
+                                clipboard = Some((item.path.clone(), true));
+                                status_msg = format!("Move: {} -> go & Paste", item.name);
                             }
                         } else if x < bw * 3.0 {
-                            if let Some(src) = clipboard.take() {
+                            if let Some((src, is_move)) = clipboard.take() {
                                 let name = src.file_name().unwrap_or_default();
                                 let mut dst = cur_dir.join(name);
                                 if dst == src {
                                     dst = cur_dir.join(format!("copy_{}", name.to_string_lossy()));
                                 }
-                                match copy_path_recursive(&src, &dst) {
+                                let res = if is_move {
+                                    move_path_cross_fs(&src, &dst)
+                                } else {
+                                    copy_path_recursive(&src, &dst)
+                                };
+                                match res {
                                     Ok(_) => {
-                                        status_msg = "Pasted".into();
+                                        status_msg = if is_move { "Moved!".into() } else { "Copied!".into() };
                                         entries = read_dir_entries(&cur_dir, show_hidden);
                                     }
-                                    Err(_) => status_msg = "Paste failed".into(),
+                                    Err(e) => status_msg = format!("Error: {}", e),
                                 }
                             } else if let Some(item) = entries.get(selected) {
-                                clipboard = Some(item.path.clone());
-                                status_msg = format!("Copied {}", item.name);
+                                clipboard = Some((item.path.clone(), false));
+                                status_msg = format!("Copy: {} -> go & Paste", item.name);
                             }
                         } else if x < bw * 4.0 {
                             if let Some(item) = entries.get(selected) {
@@ -644,7 +685,7 @@ pub fn run_files() {
                     scroll,
                     vis_rows,
                     show_hidden,
-                    clipboard.is_some(),
+                    clipboard.as_ref().map(|(_, m)| *m),
                     del_confirm.is_some(),
                     &status_msg,
                     &shortcuts,
@@ -704,10 +745,10 @@ fn draw_files(
     scroll: usize,
     vis_rows: usize,
     show_hidden: bool,
-    has_clip: bool,
+    clip_mode: Option<bool>,
     del_confirm: bool,
     status_msg: &str,
-    shortcuts: &[(&str, PathBuf); 5],
+    shortcuts: &[(&str, Option<PathBuf>); 6],
 ) {
     let w = c.w as f32;
     let h = c.h as f32;
@@ -740,20 +781,37 @@ fn draw_files(
     );
 
     // Shortcut pills (y: 56..90)
-    let pw = (w - 20.0) / 5.0;
+    let pw = (w - 20.0) / 6.0;
     for (i, (lbl, target)) in shortcuts.iter().enumerate() {
         let bx = 10.0 + (i as f32) * pw + 2.0;
-        let active = cur_dir == target.as_path();
+        let present = target.as_ref().map(|p| p.is_dir()).unwrap_or(false);
+        let active = target.as_deref() == Some(cur_dir);
         c.fill_rrect(bx, 56.0, pw - 4.0, 32.0, th.radius_sm, if active { th.accent } else { th.surface });
-        c.stroke_rrect(bx, 56.0, pw - 4.0, 32.0, th.radius_sm, 1.0, th.border);
+        c.stroke_rrect(
+            bx,
+            56.0,
+            pw - 4.0,
+            32.0,
+            th.radius_sm,
+            1.0,
+            if i == 4 && present && !active { th.ok } else { th.border },
+        );
         c.draw_text_centered(
             fonts,
             lbl,
             bx + (pw - 4.0) * 0.5,
             77.0,
-            12.5,
+            12.0,
             true,
-            if active { th.accent_fg } else { th.text },
+            if active {
+                th.accent_fg
+            } else if i == 4 && !present {
+                th.muted
+            } else if i == 4 && present {
+                th.ok
+            } else {
+                th.text
+            },
         );
     }
 
@@ -831,15 +889,27 @@ fn draw_files(
         }
     }
 
-    // Bottom action bar (5 buttons: Up .. | +Dir | Copy/Paste | BT | Del)
+    // Bottom action bar (5 buttons: Up .. | Move/Cancel | Copy/Paste | BT | Del)
+    let has_clip = clip_mode.is_some();
+    let is_move = clip_mode == Some(true);
     c.fill_rect(0.0, h - 54.0, w, 54.0, th.bar_bg);
     c.fill_rect(0.0, h - 54.0, w, th.border_w, th.border);
     let bw = (w - 16.0) / 5.0;
     let actions = [
         ("Up ..", th.surface_hi, th.text),
-        ("+Dir", th.surface_hi, th.accent),
         (
-            if has_clip { "Paste" } else { "Copy" },
+            if has_clip { "Cancel" } else { "Move" },
+            th.surface_hi,
+            if has_clip { th.muted } else { th.accent },
+        ),
+        (
+            if is_move {
+                "MoveHere"
+            } else if has_clip {
+                "Paste"
+            } else {
+                "Copy"
+            },
             if has_clip { th.accent } else { th.surface_hi },
             if has_clip { th.accent_fg } else { th.text },
         ),

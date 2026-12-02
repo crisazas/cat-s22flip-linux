@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use crate::gfx::{Canvas, FontCache, Rgba};
 use crate::sway::sway_cmd;
 use crate::sys::{
-    claim_single_instance, haptic_if, set_input_mode_req, take_app_ipc, toggle_osk, ui_sound_if,
+    claim_single_instance, haptic_if, hide_osk, set_input_mode_req, take_app_ipc, toggle_osk,
+    ui_sound_if,
 };
 use crate::theme::{Prefs, Theme};
 use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
@@ -214,6 +215,7 @@ pub fn run_messages() {
                     dirty = true;
                 }
                 InputEvent::FocusLost => {
+                    hide_osk();
                     set_input_mode_req("abc");
                 }
                 InputEvent::Key(act) => {
@@ -416,6 +418,7 @@ pub fn run_messages() {
                         MsgView::Compose => {
                             if y < 52.0 {
                                 if x < 92.0 {
+                                    hide_osk();
                                     view = MsgView::List;
                                     sync_compose_mode(view, compose_field);
                                 } else if x >= w - 88.0 {
@@ -427,8 +430,8 @@ pub fn run_messages() {
                             } else if y >= 154.0 && y < 326.0 {
                                 compose_field = 1;
                                 sync_compose_mode(view, compose_field);
-                                toggle_osk();
                             } else if y >= 344.0 && y < 406.0 {
+                                hide_osk();
                                 match send_sms(&compose_num, &compose_txt) {
                                     Ok(okm) => {
                                         status = okm;

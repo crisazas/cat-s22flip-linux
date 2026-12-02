@@ -782,8 +782,6 @@ pub fn run_apps() {
                             selected = 0;
                             scroll = 0;
                             dirty = true;
-                        } else {
-                            toggle_osk();
                         }
                     } else if tab == AppsTab::Local && y >= 100.0 && y < 136.0 {
                         let pw = (w - 24.0) / 4.0;

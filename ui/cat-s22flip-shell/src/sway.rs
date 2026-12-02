@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::process::Command;
 
-use crate::sys::{haptic_if, launch_detached, send_app_ipc, send_shell_ipc};
+use crate::sys::{haptic_if, hide_osk, launch_detached, send_app_ipc, send_shell_ipc, set_input_mode_req};
 use crate::theme::Prefs;
 
 // =========================================================================
@@ -530,11 +530,15 @@ pub fn handle_hardware_button(btn: &str) {
 
     match btn {
         "home" => {
+            hide_osk();
+            set_input_mode_req("abc");
             haptic_if(prefs.haptics, 20);
             send_shell_ipc("home");
             sway_cmd("workspace number 1");
         }
         "quick" => {
+            hide_osk();
+            set_input_mode_req("abc");
             haptic_if(prefs.haptics, 22);
             if on_home_ws && cur_tab == "quick" {
                 let apps = sway_list_apps();
@@ -552,6 +556,8 @@ pub fn handle_hardware_button(btn: &str) {
             }
         }
         "tasks" => {
+            hide_osk();
+            set_input_mode_req("abc");
             haptic_if(prefs.haptics, 22);
             if on_home_ws && cur_tab == "tasks" {
                 let apps = sway_list_apps();
@@ -569,16 +575,21 @@ pub fn handle_hardware_button(btn: &str) {
             }
         }
         "phone" => {
+            hide_osk();
             haptic_if(prefs.haptics, 22);
             send_shell_ipc("phone");
             sway_cmd("workspace number 1");
         }
         "system" => {
+            hide_osk();
+            set_input_mode_req("abc");
             haptic_if(prefs.haptics, 75);
             send_shell_ipc("system");
             sway_cmd("workspace number 1");
         }
         "notifs" => {
+            hide_osk();
+            set_input_mode_req("abc");
             haptic_if(prefs.haptics, 20);
             if let Some(w) = focused.as_ref() {
                 if w.app_id.starts_with("cat-s22flip-notifs") {
@@ -595,6 +606,10 @@ pub fn handle_hardware_button(btn: &str) {
         }
         "back" => {
             haptic_if(prefs.haptics, 16);
+            // Always dismiss the on-screen virtual keyboard first if it is visible!
+            if hide_osk() {
+                return;
+            }
             if let Some(w) = focused {
                 let low = w.app_id.to_ascii_lowercase();
                 if low.starts_with("cat-s22flip-home") {

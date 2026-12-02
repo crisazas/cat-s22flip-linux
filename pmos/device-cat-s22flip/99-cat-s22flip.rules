@@ -6,3 +6,7 @@ SUBSYSTEM=="graphics", KERNEL=="fb*", GROUP="video", MODE="0660"
 # Keep the 128x128 SPI outer cover display off seat0 so Wayland compositors
 # (Catacomb, etc.) bind exclusively to the 480x640 DSI-1 display controller (msm).
 SUBSYSTEM=="drm", KERNEL=="card*", DRIVERS=="cat-s22flip-cover", ENV{ID_SEAT}="cover", TAG-="seat", TAG-="master-of-seat"
+
+# Automatic read/write mount & unmount of external microSD card (mmcblk1 / mmcblk1p*)
+SUBSYSTEM=="block", KERNEL=="mmcblk1*", ACTION=="add", RUN+="/usr/local/bin/cat-s22flip-sd-mount add %k"
+SUBSYSTEM=="block", KERNEL=="mmcblk1*", ACTION=="remove", RUN+="/usr/local/bin/cat-s22flip-sd-mount remove %k"

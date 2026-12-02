@@ -46,6 +46,8 @@ scp_cmd \
 	"$root/pmos/device-cat-s22flip/90-cat-s22flip-wifi.conf" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-apk.sudoers" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-multitap.py" \
+	"$root/pmos/device-cat-s22flip/cat-s22flip-sd-mount.sh" \
+	"$root/pmos/device-cat-s22flip/cat-s22flip-time.sh" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-lid-close" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-lid-open" \
 	"$root/pmos/device-cat-s22flip/99-cat-s22flip.rules" \
@@ -72,6 +74,8 @@ install -m 0644 /tmp/90-cat-s22flip-adreno.sh /etc/profile.d/90-cat-s22flip-adre
 install -m 0644 /tmp/90-cat-s22flip-wifi.conf /etc/NetworkManager/conf.d/90-cat-s22flip-wifi.conf
 install -m 0440 /tmp/cat-s22flip-apk.sudoers /etc/sudoers.d/cat-s22flip-apk
 install -m 0755 /tmp/cat-s22flip-multitap.py /usr/local/bin/cat-s22flip-multitap
+install -m 0755 /tmp/cat-s22flip-sd-mount.sh /usr/local/bin/cat-s22flip-sd-mount
+install -m 0755 /tmp/cat-s22flip-time.sh /usr/local/bin/cat-s22flip-time
 install -m 0755 /tmp/cat-s22flip-lid-close /usr/local/bin/cat-s22flip-lid-close
 install -m 0755 /tmp/cat-s22flip-lid-open /usr/local/bin/cat-s22flip-lid-open
 install -m 0644 /tmp/99-cat-s22flip.rules /etc/udev/rules.d/99-cat-s22flip.rules
@@ -81,11 +85,13 @@ rm -f /tmp/cat-s22flip-shell /tmp/cat-s22flip-camcap /tmp/sway.conf /tmp/sway-ca
 	/tmp/cat-s22flip-bt-share.sh /tmp/cat-s22flip-browser.sh /tmp/cat-s22flip-retroarch.sh \
 	/tmp/cat-s22flip-usb-share.py /tmp/cat-s22flip-ytc.sh \
 	/tmp/90-cat-s22flip-adreno.sh /tmp/90-cat-s22flip-wifi.conf /tmp/cat-s22flip-apk.sudoers \
-	/tmp/cat-s22flip-multitap.py /tmp/cat-s22flip-lid-close /tmp/cat-s22flip-lid-open \
+	/tmp/cat-s22flip-multitap.py /tmp/cat-s22flip-sd-mount.sh /tmp/cat-s22flip-time.sh \
+	/tmp/cat-s22flip-lid-close /tmp/cat-s22flip-lid-open \
 	/tmp/99-cat-s22flip.rules /tmp/cat-s22flip-*.desktop /tmp/cat-s22flip-*.pid /tmp/cat-s22flip-*.ipc /tmp/cat-s22flip-*.tab
 ln -sf /usr/share/wayland-sessions/sway-cat-s22flip.desktop /var/lib/tinydm/default-session.desktop
 iw dev wlan0 set power_save off 2>/dev/null || true
 udevadm control --reload-rules || true
+/usr/local/bin/cat-s22flip-sd-mount scan 2>/dev/null || true
 rc-service cat-s22flip-multitap restart
 rc-service tinydm stop || true
 # Graceful SIGTERM first so Adreno 308 GPU ringbuffer drains cleanly before restart

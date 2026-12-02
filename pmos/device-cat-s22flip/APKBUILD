@@ -3,7 +3,7 @@ maintainer="crisazas <114834266+crisazas@users.noreply.github.com>"
 pkgname=device-cat-s22flip
 pkgdesc="Cat S22 Flip"
 pkgver=1
-pkgrel=7
+pkgrel=8
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -11,10 +11,12 @@ options="!check !archcheck"
 depends="
 	bluez-obexd
 	dunst
+	exfatprogs
 	falkon
 	firmware-qcom-adreno-a300
 	firmware-qcom-db410c-wcnss-nv
 	font-dejavu
+	fuse-exfat
 	grim
 	iw
 	libcamera-tools
@@ -33,6 +35,7 @@ depends="
 	mpv
 	mpv-libs
 	msm-firmware-loader
+	ntfs-3g
 	openjdk17-jre
 	postmarketos-base
 	qmi-utils
@@ -65,6 +68,8 @@ source="
 	cat-s22flip-apk.sudoers
 	cat-s22flip-multitap.py
 	cat-s22flip-multitap.initd
+	cat-s22flip-sd-mount.sh
+	cat-s22flip-time.sh
 	sway/sway.conf
 	sway/sway-cat-s22flip-session
 	sway/sway-cat-s22flip.desktop
@@ -149,6 +154,10 @@ package() {
 		"$pkgdir"/etc/NetworkManager/conf.d/90-cat-s22flip-wifi.conf
 	install -Dm440 "$srcdir"/cat-s22flip-apk.sudoers \
 		"$pkgdir"/etc/sudoers.d/cat-s22flip-apk
+	install -Dm755 "$srcdir"/cat-s22flip-sd-mount.sh \
+		"$pkgdir"/usr/local/bin/cat-s22flip-sd-mount
+	install -Dm755 "$srcdir"/cat-s22flip-time.sh \
+		"$pkgdir"/usr/local/bin/cat-s22flip-time
 
 	install -Dm755 "$srcdir"/cat-s22flip-cover-clock.py \
 		"$pkgdir"/usr/local/bin/cat-s22flip-cover-clock

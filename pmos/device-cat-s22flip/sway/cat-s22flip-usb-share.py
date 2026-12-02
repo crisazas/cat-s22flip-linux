@@ -17,11 +17,13 @@ import socketserver
 import urllib.parse
 
 HOME = pathlib.Path(os.environ.get("HOME", "/home/cat")).resolve()
+SD_ROOT = pathlib.Path("/media/sdcard")
 PORT = int(os.environ.get("CATS22_USB_PORT", "8080"))
 PID_FILE = "/tmp/cat-s22flip-usb-share.pid"
 
 QUICK_LINKS = [
     ("Home", ""),
+    ("microSD", "SDCard"),
     ("Storage (+3.6G)", "Storage"),
     ("Pictures", "Pictures"),
     ("Downloads", "Downloads"),
@@ -30,14 +32,45 @@ QUICK_LINKS = [
 ]
 
 
+def sd_mounted() -> bool:
+    try:
+        return SD_ROOT.is_dir() and os.path.ismount(str(SD_ROOT))
+    except OSError:
+        return False
+
+
 def safe_resolve(rel: str) -> pathlib.Path:
     rel = rel.lstrip("/")
+    if rel == "SDCard" or rel.startswith("SDCard/"):
+        if sd_mounted():
+            sub = rel[6:].lstrip("/")
+            p = (SD_ROOT / sub).resolve()
+            try:
+                p.relative_to(SD_ROOT.resolve())
+                return p
+            except ValueError:
+                return SD_ROOT.resolve()
+        return HOME
     p = (HOME / rel).resolve()
     try:
         p.relative_to(HOME)
         return p
     except ValueError:
         return HOME
+
+
+def rel_from_path(p: pathlib.Path) -> str:
+    if sd_mounted():
+        try:
+            r = p.resolve().relative_to(SD_ROOT.resolve())
+            return "SDCard" if str(r) == "." else f"SDCard/{r}"
+        except ValueError:
+            pass
+    try:
+        r = p.resolve().relative_to(HOME)
+        return "" if str(r) == "." else str(r)
+    except ValueError:
+        return ""
 
 
 def fmt_size(n: int) -> str:
@@ -98,14 +131,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         nav_html = " ".join(
             f'<a class="pill" href="/{urllib.parse.quote(p)}">{html.escape(lbl)}</a>'
             for lbl, p in QUICK_LINKS
-            if (HOME / p).exists() or p == ""
+            if (p == "" or (p == "SDCard" and sd_mounted()) or (p != "SDCard" and (HOME / p).exists()))
         )
 
         rows = []
+        sd_root_res = SD_ROOT.resolve() if sd_mounted() else None
         if target != HOME:
-            parent_rel = str(target.parent.relative_to(HOME))
-            if parent_rel == ".":
+            if sd_root_res is not None and target == sd_root_res:
                 parent_rel = ""
+            else:
+                parent_rel = rel_from_path(target.parent)
             rows.append(
                 f'<tr><td><a href="/{urllib.parse.quote(parent_rel)}">📁 .. (Parent)</a></td>'
                 f"<td>Folder</td><td></td></tr>"
@@ -118,7 +153,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         for item in items:
             if item.name.startswith("."):
                 continue
-            irel = str(item.relative_to(HOME))
+            irel = rel_from_path(item)
             href = "/" + urllib.parse.quote(irel)
             del_href = "/" + urllib.parse.quote(rel) + "?del=" + urllib.parse.quote(irel)
             if item.is_dir():

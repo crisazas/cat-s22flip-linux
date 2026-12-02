@@ -139,7 +139,7 @@ MODES = ("abc", "ABC", "123")
 MODE_FILE = "/run/cat-s22flip-input-mode"
 MODE_REQ_FILE = "/run/cat-s22flip-mode-req"
 INJECT_REQ_FILE = "/run/cat-s22flip-inject"
-COMMIT_TIMEOUT = 0.80
+COMMIT_TIMEOUT = 0.90
 LONG_PRESS_SEC = 0.50
 
 
@@ -332,7 +332,13 @@ def run():
                     held_triggered = True
                     if held_code == KEY_NUMERIC_POUND:
                         reset_multitap()
-                        emit_char(ufd, "#")
+                        if dial_mode:
+                            # Long-press '#' in dial mode always escapes back to abc multitap!
+                            dial_mode = False
+                            mode_idx = 0
+                            write_mode(MODES[mode_idx])
+                        else:
+                            emit_char(ufd, "#")
                     elif held_code in DIGIT_CHAR:
                         # Replace the character emitted on initial press with digit
                         if mt_key == held_code:
@@ -369,14 +375,9 @@ def run():
                 now = time.monotonic()
                 mode = "123" if dial_mode else MODES[mode_idx]
 
-                # In dial mode (Phone app active), '#' emits '#' immediately!
-                if code == KEY_NUMERIC_POUND and dial_mode:
-                    if value == 1:
-                        reset_multitap()
-                        emit_char(ufd, "#")
-                    continue
-
-                # '#' mode toggle (short press) or '#' symbol (long press)
+                # '#' key:
+                #  - In normal mode: short press cycles abc -> ABC -> 123, long press types '#'
+                #  - In dial mode:   short press emits '#', long press escapes back to abc!
                 if code == KEY_NUMERIC_POUND:
                     if value == 1:
                         held_code = code
@@ -385,8 +386,11 @@ def run():
                     elif value == 0:
                         if held_code == code and not held_triggered:
                             reset_multitap()
-                            mode_idx = (mode_idx + 1) % len(MODES)
-                            write_mode(MODES[mode_idx])
+                            if dial_mode:
+                                emit_char(ufd, "#")
+                            else:
+                                mode_idx = (mode_idx + 1) % len(MODES)
+                                write_mode(MODES[mode_idx])
                         held_code = None
                         held_triggered = False
                     continue
@@ -408,6 +412,7 @@ def run():
                         if mt_key == code and now < mt_deadline:
                             mt_idx = (mt_idx + 1) % len(chars)
                             tap_key(ufd, KEY_BACKSPACE)
+                            time.sleep(0.008)
                         else:
                             mt_key = code
                             mt_idx = 0

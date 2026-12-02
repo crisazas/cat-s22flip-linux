@@ -8,12 +8,14 @@ use crate::sway::{
 };
 use crate::sys::{
     apply_rotation, apply_sound_profile, bt_connect, bt_scan_start, bt_toggle,
-    close_all_apps, haptic_if, is_shell_window_alive, kill_pid, launch_detached,
-    list_running_apps, local_time_date_fmt, modem_dial, modem_hangup, poll_fast, power_action,
-    read_pid, send_shell_ipc, set_audio_port, set_brightness, set_input_mode_req, set_perf_mode,
-    set_volume, spawn_background_poller, take_screenshot_delayed, take_shell_ipc, toggle_kbd_bl,
-    toggle_osk, toggle_torch, toggle_usb_share, ui_sound_if, usb_share_active, wifi_connect,
-    wifi_scan, wifi_toggle, write_pid, SysState,
+    close_all_apps, detect_timezone_geoip, get_ntp_auto, get_timezone, haptic_if, hide_osk,
+    is_shell_window_alive, kill_pid, launch_detached, list_running_apps, local_time_date_fmt,
+    local_ymd_hm, modem_dial, modem_hangup, poll_fast, power_action, read_pid, send_shell_ipc,
+    set_audio_port, set_brightness, set_input_mode_req, set_manual_datetime, set_ntp_auto,
+    set_perf_mode, set_timezone, set_volume, spawn_background_poller, sync_ntp_now,
+    take_screenshot_delayed, take_shell_ipc, toggle_kbd_bl, toggle_osk, toggle_torch,
+    toggle_usb_share, ui_sound_if, usb_share_active, wifi_connect, wifi_scan, wifi_toggle,
+    write_pid, SysState, TIMEZONES,
 };
 use crate::theme::{CoverStyle, Prefs, Theme, ThemeId};
 use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
@@ -67,6 +69,41 @@ enum QuickSub {
     BtList,
     Themes,
     CoverPrefs,
+    TimeRegion,
+}
+
+#[derive(Clone)]
+struct TimeUiState {
+    tz: String,
+    auto_ntp: bool,
+    tz_scroll: usize,
+    y: i32,
+    mo: u32,
+    d: u32,
+    h: u32,
+    mi: u32,
+    status: String,
+}
+
+impl TimeUiState {
+    fn refresh() -> Self {
+        let tz = get_timezone();
+        let auto_ntp = get_ntp_auto();
+        let (y, mo, d, h, mi) = local_ymd_hm();
+        let idx = TIMEZONES.iter().position(|&z| z == tz).unwrap_or(0);
+        let tz_scroll = idx.saturating_sub(2).min(TIMEZONES.len().saturating_sub(6));
+        Self {
+            tz,
+            auto_ntp,
+            tz_scroll,
+            y,
+            mo,
+            d,
+            h,
+            mi,
+            status: String::new(),
+        }
+    }
 }
 
 fn fetch_tasks() -> Vec<SwayWindow> {
@@ -300,6 +337,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
     let mut wifi_pass = String::new();
     let mut wifi_scroll: usize = 0;
     let mut theme_scroll: usize = 0;
+    let mut time_ui = TimeUiState::refresh();
     let mut dragging: Option<&'static str> = None;
     let mut power_confirm: Option<&'static str> = None;
     let mut last_tick = Instant::now() - Duration::from_secs(10);
@@ -512,6 +550,18 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                         &mut anim,
                                     );
                                 }
+                                QuickSub::TimeRegion => {
+                                    handle_time_region_tap(
+                                        x,
+                                        y,
+                                        w,
+                                        &mut prefs,
+                                        &mut tab,
+                                        &mut qsub,
+                                        &mut time_ui,
+                                        &mut anim,
+                                    );
+                                }
                             }
                             dirty = true;
                         }
@@ -540,6 +590,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                 &mut sub_focus,
                                 &mut theme_scroll,
                                 &mut task_focus,
+                                &mut time_ui,
                                 &prefs,
                                 &mut anim,
                             );
@@ -736,6 +787,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                 &mut wifi_pass,
                                 &mut wifi_scroll,
                                 &mut theme_scroll,
+                                &mut time_ui,
                                 &mut prefs,
                                 &mut anim,
                             );
@@ -767,6 +819,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                 &mut theme_scroll,
                                 &mut task_focus,
                                 &mut tasks,
+                                &mut time_ui,
                                 &mut power_confirm,
                                 &prefs,
                                 &mut anim,
@@ -805,6 +858,11 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         | QuickSub::BtList
                         | QuickSub::Themes
                         | QuickSub::CoverPrefs => {
+                            qsub = QuickSub::Main;
+                            anim.trigger_slide(-1.0, prefs.animations);
+                        }
+                        QuickSub::TimeRegion => {
+                            tab = Tab::System;
                             qsub = QuickSub::Main;
                             anim.trigger_slide(-1.0, prefs.animations);
                         }
@@ -914,6 +972,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
             quick_focus,
             sub_focus,
             theme_scroll,
+            &time_ui,
             dial_focus,
             sys_focus,
             task_focus,
@@ -1016,6 +1075,17 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         w,
                         ox,
                     ),
+                    QuickSub::TimeRegion => draw_time_region_view(
+                        &mut canvas,
+                        &mut fonts,
+                        &snap,
+                        &th,
+                        &prefs,
+                        &time_ui,
+                        sub_focus,
+                        w,
+                        ox,
+                    ),
                 },
                 Tab::Phone => draw_dialer(
                     &mut canvas,
@@ -1034,6 +1104,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                     &snap,
                     &th,
                     &prefs,
+                    &time_ui,
                     sys_focus,
                     power_confirm,
                     w,
@@ -1219,6 +1290,7 @@ fn current_focus_rect(
     quick_focus: usize,
     sub_focus: usize,
     theme_scroll: usize,
+    time_ui: &TimeUiState,
     dial_focus: Option<usize>,
     sys_focus: usize,
     task_focus: usize,
@@ -1281,6 +1353,35 @@ fn current_focus_rect(
                 };
                 Some(RectF { x: 16.0, y, w: w - 32.0, h: 48.0 })
             }
+            QuickSub::TimeRegion => {
+                let cw = (w - 42.0) * 0.5;
+                match sub_focus {
+                    0 => Some(RectF { x: 16.0, y: 58.0, w: cw, h: 40.0 }),
+                    1 => Some(RectF { x: 26.0 + cw, y: 58.0, w: cw, h: 40.0 }),
+                    2 => Some(RectF { x: 16.0, y: 104.0, w: cw, h: 38.0 }),
+                    3 => Some(RectF { x: 26.0 + cw, y: 104.0, w: cw, h: 38.0 }),
+                    _ => {
+                        if time_ui.auto_ntp {
+                            let idx = sub_focus - 4;
+                            let vis = idx.saturating_sub(time_ui.tz_scroll).min(5);
+                            Some(RectF {
+                                x: 16.0,
+                                y: 170.0 + (vis as f32) * 50.0,
+                                w: w - 32.0,
+                                h: 44.0,
+                            })
+                        } else {
+                            let row = (sub_focus - 4).min(6);
+                            let y = if row == 6 {
+                                448.0
+                            } else {
+                                156.0 + (row as f32) * 47.0
+                            };
+                            Some(RectF { x: 16.0, y, w: w - 32.0, h: 41.0 })
+                        }
+                    }
+                }
+            }
         },
         Tab::Phone => dial_focus.map(|i| {
             if i == 15 {
@@ -1292,15 +1393,16 @@ fn current_focus_rect(
             }
         }),
         Tab::System => {
-            let y = match sys_focus.min(5) {
-                0 => 206.0,
-                1 => 256.0,
-                2 => 306.0,
-                3 => 358.0,
-                4 => 408.0,
-                _ => 458.0,
+            let y = match sys_focus.min(6) {
+                0 => 188.0,
+                1 => 233.0,
+                2 => 278.0,
+                3 => 323.0,
+                4 => 370.0,
+                5 => 415.0,
+                _ => 460.0,
             };
-            Some(RectF { x: 16.0, y, w: w - 32.0, h: 44.0 })
+            Some(RectF { x: 16.0, y, w: w - 32.0, h: 40.0 })
         }
         Tab::Tasks => {
             let vis = task_count.min(6);
@@ -1585,6 +1687,7 @@ fn handle_quick_key(
     wifi_pass: &mut String,
     wifi_scroll: &mut usize,
     theme_scroll: &mut usize,
+    time_ui: &mut TimeUiState,
     prefs: &mut Prefs,
     anim: &mut UiAnim,
 ) {
@@ -2055,6 +2158,178 @@ fn handle_quick_key(
             }
             _ => {}
         },
+        QuickSub::TimeRegion => {
+            let max_items = if time_ui.auto_ntp {
+                4 + TIMEZONES.len()
+            } else {
+                11
+            };
+            match act {
+                KeyAction::Back => {
+                    *tab = Tab::System;
+                    *qsub = QuickSub::Main;
+                    anim.trigger_slide(-1.0, prefs.animations);
+                    haptic_if(prefs.haptics, 18);
+                    ui_sound_if(prefs.ui_sounds, 2);
+                }
+                KeyAction::Up => {
+                    *sub_focus = if *sub_focus == 0 {
+                        max_items - 1
+                    } else {
+                        *sub_focus - 1
+                    };
+                    if time_ui.auto_ntp && *sub_focus >= 4 {
+                        let idx = *sub_focus - 4;
+                        if idx < time_ui.tz_scroll {
+                            time_ui.tz_scroll = idx;
+                        } else if idx >= time_ui.tz_scroll + 6 {
+                            time_ui.tz_scroll = idx.saturating_sub(5);
+                        }
+                    }
+                    haptic_if(prefs.haptics, 12);
+                    ui_sound_if(prefs.ui_sounds, 0);
+                }
+                KeyAction::Down => {
+                    *sub_focus = (*sub_focus + 1) % max_items;
+                    if time_ui.auto_ntp && *sub_focus >= 4 {
+                        let idx = *sub_focus - 4;
+                        if idx < time_ui.tz_scroll {
+                            time_ui.tz_scroll = idx;
+                        } else if idx >= time_ui.tz_scroll + 6 {
+                            time_ui.tz_scroll = idx.saturating_sub(5);
+                        }
+                    }
+                    haptic_if(prefs.haptics, 12);
+                    ui_sound_if(prefs.ui_sounds, 0);
+                }
+                KeyAction::Left => {
+                    haptic_if(prefs.haptics, 14);
+                    if *sub_focus <= 3 {
+                        *sub_focus = match *sub_focus {
+                            0 => 1,
+                            1 => 0,
+                            2 => 3,
+                            _ => 2,
+                        };
+                    } else if !time_ui.auto_ntp {
+                        match *sub_focus {
+                            4 => {
+                                let cur = TIMEZONES.iter().position(|&z| z == time_ui.tz).unwrap_or(0);
+                                let next = (cur + TIMEZONES.len() - 1) % TIMEZONES.len();
+                                match set_timezone(TIMEZONES[next]) {
+                                    Ok(z) => {
+                                        time_ui.tz = z.clone();
+                                        time_ui.status = format!("Region: {}", z);
+                                    }
+                                    Err(e) => time_ui.status = e,
+                                }
+                            }
+                            5 => time_ui.y = (time_ui.y - 1).max(2024),
+                            6 => time_ui.mo = if time_ui.mo <= 1 { 12 } else { time_ui.mo - 1 },
+                            7 => time_ui.d = if time_ui.d <= 1 { 31 } else { time_ui.d - 1 },
+                            8 => time_ui.h = (time_ui.h + 23) % 24,
+                            9 => time_ui.mi = (time_ui.mi + 59) % 60,
+                            _ => {}
+                        }
+                    }
+                }
+                KeyAction::Right => {
+                    haptic_if(prefs.haptics, 14);
+                    if *sub_focus <= 3 {
+                        *sub_focus = match *sub_focus {
+                            0 => 1,
+                            1 => 0,
+                            2 => 3,
+                            _ => 2,
+                        };
+                    } else if !time_ui.auto_ntp {
+                        match *sub_focus {
+                            4 => {
+                                let cur = TIMEZONES.iter().position(|&z| z == time_ui.tz).unwrap_or(0);
+                                let next = (cur + 1) % TIMEZONES.len();
+                                match set_timezone(TIMEZONES[next]) {
+                                    Ok(z) => {
+                                        time_ui.tz = z.clone();
+                                        time_ui.status = format!("Region: {}", z);
+                                    }
+                                    Err(e) => time_ui.status = e,
+                                }
+                            }
+                            5 => time_ui.y = (time_ui.y + 1).min(2099),
+                            6 => time_ui.mo = if time_ui.mo >= 12 { 1 } else { time_ui.mo + 1 },
+                            7 => time_ui.d = if time_ui.d >= 31 { 1 } else { time_ui.d + 1 },
+                            8 => time_ui.h = (time_ui.h + 1) % 24,
+                            9 => time_ui.mi = (time_ui.mi + 1) % 60,
+                            _ => {}
+                        }
+                    }
+                }
+                KeyAction::Enter => {
+                    haptic_if(prefs.haptics, 24);
+                    ui_sound_if(prefs.ui_sounds, 1);
+                    match *sub_focus {
+                        0 => {
+                            let next = !time_ui.auto_ntp;
+                            match set_ntp_auto(next) {
+                                Ok(m) => {
+                                    time_ui.auto_ntp = next;
+                                    let (y, mo, d, h, mi) = local_ymd_hm();
+                                    time_ui.y = y;
+                                    time_ui.mo = mo;
+                                    time_ui.d = d;
+                                    time_ui.h = h;
+                                    time_ui.mi = mi;
+                                    time_ui.status = m;
+                                }
+                                Err(e) => time_ui.status = e,
+                            }
+                        }
+                        1 => match detect_timezone_geoip() {
+                            Ok(z) => {
+                                time_ui.tz = z.clone();
+                                if let Some(idx) = TIMEZONES.iter().position(|&t| t == z) {
+                                    time_ui.tz_scroll = idx.saturating_sub(2).min(TIMEZONES.len().saturating_sub(6));
+                                }
+                                time_ui.status = format!("Auto: {}", z);
+                            }
+                            Err(e) => time_ui.status = e,
+                        },
+                        2 => match sync_ntp_now() {
+                            Ok(m) => time_ui.status = format!("Synced: {}", m),
+                            Err(e) => time_ui.status = e,
+                        },
+                        3 => {
+                            prefs.clock_24h = !prefs.clock_24h;
+                            prefs.save();
+                            time_ui.status = if prefs.clock_24h { "24-hour clock".into() } else { "12-hour AM/PM".into() };
+                        }
+                        _ if time_ui.auto_ntp => {
+                            let idx = *sub_focus - 4;
+                            if let Some(&tz) = TIMEZONES.get(idx) {
+                                match set_timezone(tz) {
+                                    Ok(z) => {
+                                        time_ui.tz = z.clone();
+                                        time_ui.status = format!("Region set: {}", z);
+                                    }
+                                    Err(e) => time_ui.status = e,
+                                }
+                            }
+                        }
+                        10 => {
+                            match set_manual_datetime(time_ui.y, time_ui.mo, time_ui.d, time_ui.h, time_ui.mi) {
+                                Ok(m) => {
+                                    time_ui.auto_ntp = false;
+                                    time_ui.status = format!("Set: {}", m);
+                                }
+                                Err(e) => time_ui.status = e,
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 }
 
@@ -2132,13 +2407,9 @@ fn handle_wifi_pass_tap(
     prefs: &Prefs,
 ) {
     if y <= 58.0 && x < 110.0 {
+        hide_osk();
         haptic_if(prefs.haptics, 20);
         *qsub = QuickSub::WifiList;
-        return;
-    }
-    if y >= 152.0 && y <= 212.0 {
-        haptic_if(prefs.haptics, 20);
-        toggle_osk();
         return;
     }
     if y >= 228.0 && y <= 284.0 {
@@ -2148,6 +2419,7 @@ fn handle_wifi_pass_tap(
         } else if x < w * 0.64 {
             wifi_pass.clear();
         } else {
+            hide_osk();
             wifi_connect(Arc::clone(state), ssid.to_string(), wifi_pass.clone());
             *qsub = QuickSub::WifiList;
         }
@@ -2528,6 +2800,142 @@ fn handle_dialer_key(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn handle_time_region_tap(
+    x: f32,
+    y: f32,
+    w: f32,
+    prefs: &mut Prefs,
+    tab: &mut Tab,
+    qsub: &mut QuickSub,
+    time_ui: &mut TimeUiState,
+    anim: &mut UiAnim,
+) {
+    if y <= 52.0 && x < 110.0 {
+        *tab = Tab::System;
+        *qsub = QuickSub::Main;
+        anim.trigger_slide(-1.0, prefs.animations);
+        haptic_if(prefs.haptics, 18);
+        ui_sound_if(prefs.ui_sounds, 2);
+        return;
+    }
+    let cw = (w - 42.0) * 0.5;
+    if y >= 56.0 && y <= 100.0 {
+        haptic_if(prefs.haptics, 22);
+        ui_sound_if(prefs.ui_sounds, 1);
+        if x < 21.0 + cw {
+            let next = !time_ui.auto_ntp;
+            match set_ntp_auto(next) {
+                Ok(m) => {
+                    time_ui.auto_ntp = next;
+                    let (yy, mo, d, h, mi) = local_ymd_hm();
+                    time_ui.y = yy;
+                    time_ui.mo = mo;
+                    time_ui.d = d;
+                    time_ui.h = h;
+                    time_ui.mi = mi;
+                    time_ui.status = m;
+                }
+                Err(e) => time_ui.status = e,
+            }
+        } else {
+            match detect_timezone_geoip() {
+                Ok(z) => {
+                    time_ui.tz = z.clone();
+                    if let Some(idx) = TIMEZONES.iter().position(|&t| t == z) {
+                        time_ui.tz_scroll = idx.saturating_sub(2).min(TIMEZONES.len().saturating_sub(6));
+                    }
+                    time_ui.status = format!("Auto: {}", z);
+                }
+                Err(e) => time_ui.status = e,
+            }
+        }
+        return;
+    }
+    if y >= 102.0 && y <= 144.0 {
+        haptic_if(prefs.haptics, 20);
+        ui_sound_if(prefs.ui_sounds, 1);
+        if x < 21.0 + cw {
+            match sync_ntp_now() {
+                Ok(m) => time_ui.status = format!("Synced: {}", m),
+                Err(e) => time_ui.status = e,
+            }
+        } else {
+            prefs.clock_24h = !prefs.clock_24h;
+            prefs.save();
+            time_ui.status = if prefs.clock_24h { "24-hour clock".into() } else { "12-hour AM/PM".into() };
+        }
+        return;
+    }
+    if time_ui.auto_ntp {
+        if y >= 146.0 && y < 170.0 {
+            if x < w * 0.5 {
+                time_ui.tz_scroll = time_ui.tz_scroll.saturating_sub(4);
+            } else {
+                time_ui.tz_scroll = (time_ui.tz_scroll + 4).min(TIMEZONES.len().saturating_sub(6));
+            }
+            return;
+        }
+        if y >= 170.0 && y < 470.0 {
+            let row = ((y - 170.0) / 50.0) as usize;
+            let idx = time_ui.tz_scroll + row;
+            if let Some(&tz) = TIMEZONES.get(idx) {
+                haptic_if(prefs.haptics, 24);
+                ui_sound_if(prefs.ui_sounds, 1);
+                match set_timezone(tz) {
+                    Ok(z) => {
+                        time_ui.tz = z.clone();
+                        time_ui.status = format!("Region set: {}", z);
+                    }
+                    Err(e) => time_ui.status = e,
+                }
+            }
+        }
+    } else {
+        if y >= 446.0 && y <= 492.0 {
+            haptic_if(prefs.haptics, 28);
+            ui_sound_if(prefs.ui_sounds, 1);
+            match set_manual_datetime(time_ui.y, time_ui.mo, time_ui.d, time_ui.h, time_ui.mi) {
+                Ok(m) => {
+                    time_ui.auto_ntp = false;
+                    time_ui.status = format!("Set: {}", m);
+                }
+                Err(e) => time_ui.status = e,
+            }
+            return;
+        }
+        if y >= 156.0 && y < 438.0 {
+            let row = ((y - 156.0) / 47.0) as usize;
+            let inc = x >= w * 0.65;
+            let dec = x >= w * 0.35 && x < w * 0.65;
+            if !inc && !dec {
+                return;
+            }
+            haptic_if(prefs.haptics, 16);
+            match row {
+                0 => {
+                    let cur = TIMEZONES.iter().position(|&z| z == time_ui.tz).unwrap_or(0);
+                    let next = if inc {
+                        (cur + 1) % TIMEZONES.len()
+                    } else {
+                        (cur + TIMEZONES.len() - 1) % TIMEZONES.len()
+                    };
+                    if let Ok(z) = set_timezone(TIMEZONES[next]) {
+                        time_ui.tz = z.clone();
+                        time_ui.status = format!("Region: {}", z);
+                    }
+                }
+                1 => time_ui.y = if inc { (time_ui.y + 1).min(2099) } else { (time_ui.y - 1).max(2024) },
+                2 => time_ui.mo = if inc { if time_ui.mo >= 12 { 1 } else { time_ui.mo + 1 } } else { if time_ui.mo <= 1 { 12 } else { time_ui.mo - 1 } },
+                3 => time_ui.d = if inc { if time_ui.d >= 31 { 1 } else { time_ui.d + 1 } } else { if time_ui.d <= 1 { 31 } else { time_ui.d - 1 } },
+                4 => time_ui.h = if inc { (time_ui.h + 1) % 24 } else { (time_ui.h + 23) % 24 },
+                5 => time_ui.mi = if inc { (time_ui.mi + 1) % 60 } else { (time_ui.mi + 59) % 60 },
+                _ => {}
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn handle_system_tap(
     x: f32,
     y: f32,
@@ -2539,21 +2947,32 @@ fn handle_system_tap(
     sub_focus: &mut usize,
     theme_scroll: &mut usize,
     task_focus: &mut usize,
+    time_ui: &mut TimeUiState,
     prefs: &Prefs,
     anim: &mut UiAnim,
 ) {
-    let r_usb = RectF { x: 16.0, y: 206.0, w: w - 32.0, h: 44.0 };
-    let r_themes = RectF { x: 16.0, y: 256.0, w: w - 32.0, h: 44.0 };
-    let r_tasks = RectF { x: 16.0, y: 306.0, w: w - 32.0, h: 44.0 };
-    let r_susp = RectF { x: 16.0, y: 358.0, w: w - 32.0, h: 44.0 };
-    let r_reb = RectF { x: 16.0, y: 408.0, w: w - 32.0, h: 44.0 };
-    let r_off = RectF { x: 16.0, y: 458.0, w: w - 32.0, h: 44.0 };
+    let r_usb = RectF { x: 16.0, y: 188.0, w: w - 32.0, h: 40.0 };
+    let r_time = RectF { x: 16.0, y: 233.0, w: w - 32.0, h: 40.0 };
+    let r_themes = RectF { x: 16.0, y: 278.0, w: w - 32.0, h: 40.0 };
+    let r_tasks = RectF { x: 16.0, y: 323.0, w: w - 32.0, h: 40.0 };
+    let r_susp = RectF { x: 16.0, y: 370.0, w: w - 32.0, h: 40.0 };
+    let r_reb = RectF { x: 16.0, y: 415.0, w: w - 32.0, h: 40.0 };
+    let r_off = RectF { x: 16.0, y: 460.0, w: w - 32.0, h: 40.0 };
 
     if r_usb.contains(x, y) {
         haptic_if(prefs.haptics, 26);
         ui_sound_if(prefs.ui_sounds, 1);
         anim.trigger_flash(r_usb, prefs.animations);
         toggle_usb_share();
+    } else if r_time.contains(x, y) {
+        haptic_if(prefs.haptics, 22);
+        ui_sound_if(prefs.ui_sounds, 1);
+        anim.trigger_flash(r_time, prefs.animations);
+        *time_ui = TimeUiState::refresh();
+        *sub_focus = 0;
+        *tab = Tab::Quick;
+        *qsub = QuickSub::TimeRegion;
+        anim.trigger_slide(1.0, prefs.animations);
     } else if r_themes.contains(x, y) {
         haptic_if(prefs.haptics, 22);
         ui_sound_if(prefs.ui_sounds, 1);
@@ -2598,6 +3017,7 @@ fn handle_system_key(
     theme_scroll: &mut usize,
     task_focus: &mut usize,
     tasks: &mut Vec<SwayWindow>,
+    time_ui: &mut TimeUiState,
     power_confirm: &mut Option<&'static str>,
     prefs: &Prefs,
     anim: &mut UiAnim,
@@ -2611,13 +3031,13 @@ fn handle_system_key(
             ui_sound_if(prefs.ui_sounds, 2);
         }
         KeyAction::Up => {
-            *sys_focus = (*sys_focus + 5) % 6;
+            *sys_focus = (*sys_focus + 6) % 7;
             *power_confirm = None;
             haptic_if(prefs.haptics, 12);
             ui_sound_if(prefs.ui_sounds, 0);
         }
         KeyAction::Down => {
-            *sys_focus = (*sys_focus + 1) % 6;
+            *sys_focus = (*sys_focus + 1) % 7;
             *power_confirm = None;
             haptic_if(prefs.haptics, 12);
             ui_sound_if(prefs.ui_sounds, 0);
@@ -2629,6 +3049,15 @@ fn handle_system_key(
                 toggle_usb_share();
             }
             1 => {
+                *time_ui = TimeUiState::refresh();
+                *sub_focus = 0;
+                *tab = Tab::Quick;
+                *qsub = QuickSub::TimeRegion;
+                anim.trigger_slide(1.0, prefs.animations);
+                haptic_if(prefs.haptics, 22);
+                ui_sound_if(prefs.ui_sounds, 1);
+            }
+            2 => {
                 *tab = Tab::Quick;
                 *sub_focus = ThemeId::ALL
                     .iter()
@@ -2640,7 +3069,7 @@ fn handle_system_key(
                 haptic_if(prefs.haptics, 22);
                 ui_sound_if(prefs.ui_sounds, 1);
             }
-            2 => {
+            3 => {
                 *tasks = fetch_tasks();
                 *task_focus = 0;
                 *tab = Tab::Tasks;
@@ -2648,8 +3077,8 @@ fn handle_system_key(
                 haptic_if(prefs.haptics, 22);
                 ui_sound_if(prefs.ui_sounds, 1);
             }
-            3 => trigger_power("suspend", power_confirm, prefs),
-            4 => trigger_power("reboot", power_confirm, prefs),
+            4 => trigger_power("suspend", power_confirm, prefs),
+            5 => trigger_power("reboot", power_confirm, prefs),
             _ => trigger_power("poweroff", power_confirm, prefs),
         },
         _ => {}
@@ -3674,22 +4103,174 @@ fn draw_dialer(
     c.draw_text_centered(fonts, "END", r_end.x + ox + r_end.w * 0.5, r_end.y + 34.0, 16.0, true, th.accent_fg);
 }
 
+#[allow(clippy::too_many_arguments)]
+fn draw_time_region_view(
+    c: &mut Canvas,
+    fonts: &mut FontCache,
+    st: &SysState,
+    th: &Theme,
+    prefs: &Prefs,
+    tu: &TimeUiState,
+    _focus: usize,
+    w: f32,
+    ox: f32,
+) {
+    c.fill_rrect(16.0 + ox, 10.0, 84.0, 38.0, th.radius.min(10.0), th.surface_hi);
+    c.draw_text_centered(fonts, "< Back", 58.0 + ox, 34.0, 14.0, true, th.text);
+    c.draw_text(fonts, "Time & Region", 110.0 + ox, 34.0, 17.5, true, th.accent);
+    c.draw_text_right(fonts, &st.time_str, w - 16.0 + ox, 34.0, 16.0, true, th.text);
+
+    let cw = (w - 42.0) * 0.5;
+    // Row 1: Auto NTP | Auto Region (IP)
+    c.fill_rrect(
+        16.0 + ox,
+        58.0,
+        cw,
+        40.0,
+        th.radius_sm,
+        if tu.auto_ntp { th.ok_dim } else { th.surface_hi },
+    );
+    c.stroke_rrect(
+        16.0 + ox,
+        58.0,
+        cw,
+        40.0,
+        th.radius_sm,
+        th.border_w,
+        if tu.auto_ntp { th.ok } else { th.border },
+    );
+    c.draw_text_centered(
+        fonts,
+        if tu.auto_ntp { "Auto NTP: ON" } else { "Mode: Manual" },
+        16.0 + cw * 0.5 + ox,
+        83.0,
+        13.5,
+        true,
+        if tu.auto_ntp { th.ok } else { th.accent },
+    );
+
+    c.fill_rrect(26.0 + cw + ox, 58.0, cw, 40.0, th.radius_sm, th.surface_hi);
+    c.stroke_rrect(26.0 + cw + ox, 58.0, cw, 40.0, th.radius_sm, th.border_w, th.info);
+    c.draw_text_centered(
+        fonts,
+        "Auto Region (IP)",
+        26.0 + cw * 1.5 + ox,
+        83.0,
+        13.0,
+        true,
+        th.info,
+    );
+
+    // Row 2: Sync Now | 24h / 12h
+    c.fill_rrect(16.0 + ox, 104.0, cw, 38.0, th.radius_sm, th.surface_hi);
+    c.stroke_rrect(16.0 + ox, 104.0, cw, 38.0, th.radius_sm, 1.0, th.border);
+    c.draw_text_centered(fonts, "Sync Clock Now", 16.0 + cw * 0.5 + ox, 128.0, 12.8, true, th.text);
+
+    c.fill_rrect(26.0 + cw + ox, 104.0, cw, 38.0, th.radius_sm, th.surface_hi);
+    c.stroke_rrect(26.0 + cw + ox, 104.0, cw, 38.0, th.radius_sm, 1.0, th.border);
+    c.draw_text_centered(
+        fonts,
+        if prefs.clock_24h { "Clock: 24h" } else { "Clock: 12h AM/PM" },
+        26.0 + cw * 1.5 + ox,
+        128.0,
+        12.8,
+        true,
+        th.text,
+    );
+
+    if tu.auto_ntp {
+        let short_tz = if tu.tz.len() > 24 { &tu.tz[..24] } else { &tu.tz };
+        c.draw_text(fonts, &format!("Region: {}  (Up/Dn)", short_tz), 18.0 + ox, 162.0, 12.2, true, th.muted);
+        let page = format!("{}-{} / {}", tu.tz_scroll + 1, (tu.tz_scroll + 6).min(TIMEZONES.len()), TIMEZONES.len());
+        c.draw_text_right(fonts, &page, w - 18.0 + ox, 162.0, 11.5, false, th.muted);
+
+        for r in 0..6 {
+            let idx = tu.tz_scroll + r;
+            let Some(&tz) = TIMEZONES.get(idx) else { break };
+            let ry = 170.0 + (r as f32) * 50.0;
+            let active = tz == tu.tz;
+            c.fill_rrect(
+                16.0 + ox,
+                ry,
+                w - 32.0,
+                44.0,
+                th.radius_sm,
+                if active { th.accent_dim } else { th.surface },
+            );
+            c.stroke_rrect(
+                16.0 + ox,
+                ry,
+                w - 32.0,
+                44.0,
+                th.radius_sm,
+                if active { 2.0 } else { 1.0 },
+                if active { th.accent } else { th.border },
+            );
+            c.draw_text(
+                fonts,
+                &tz.replace('_', " "),
+                28.0 + ox,
+                ry + 28.0,
+                14.0,
+                active,
+                if active { th.accent } else { th.text },
+            );
+            if active {
+                c.draw_text_right(fonts, "ACTIVE", w - 28.0 + ox, ry + 27.0, 11.5, true, th.ok);
+            }
+        }
+    } else {
+        let fields = [
+            ("Region", tu.tz.replace('_', " ")),
+            ("Year", format!("{:04}", tu.y)),
+            ("Month", format!("{:02}", tu.mo)),
+            ("Day", format!("{:02}", tu.d)),
+            ("Hour", format!("{:02}", tu.h)),
+            ("Minute", format!("{:02}", tu.mi)),
+        ];
+        for (i, (lbl, val)) in fields.iter().enumerate() {
+            let ry = 156.0 + (i as f32) * 47.0;
+            c.fill_rrect(16.0 + ox, ry, w - 32.0, 41.0, th.radius_sm, th.surface);
+            c.stroke_rrect(16.0 + ox, ry, w - 32.0, 41.0, th.radius_sm, 1.0, th.border);
+            c.draw_text(fonts, lbl, 28.0 + ox, ry + 26.0, 13.5, true, th.muted);
+            let show = if val.len() > 22 { format!("{}...", &val[..20]) } else { val.clone() };
+            c.draw_text_right(fonts, &format!("<  {}  >", show), w - 28.0 + ox, ry + 26.0, 14.0, true, th.text);
+        }
+        c.fill_rrect(16.0 + ox, 448.0, w - 32.0, 41.0, th.radius_sm, th.accent);
+        c.draw_text_centered(
+            fonts,
+            "Apply Manual Date & Time",
+            w * 0.5 + ox,
+            474.0,
+            14.5,
+            true,
+            th.accent_fg,
+        );
+    }
+
+    if !tu.status.is_empty() {
+        c.draw_text_centered(fonts, &tu.status, w * 0.5 + ox, 508.0, 12.2, true, th.ok);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn draw_system(
     c: &mut Canvas,
     fonts: &mut FontCache,
     st: &SysState,
     th: &Theme,
     prefs: &Prefs,
+    tu: &TimeUiState,
     _focus: usize,
     confirm: Option<&'static str>,
     w: f32,
     ox: f32,
 ) {
-    c.draw_text(fonts, "Cat S22 Flip System", 18.0 + ox, 28.0, 19.5, true, th.accent);
+    c.draw_text(fonts, "Cat S22 Flip System", 18.0 + ox, 26.0, 18.5, true, th.accent);
 
-    // Hardware telemetry card
-    c.fill_rrect(16.0 + ox, 38.0, w - 32.0, 158.0, th.radius, th.surface);
-    c.stroke_rrect(16.0 + ox, 38.0, w - 32.0, 158.0, th.radius, th.border_w, th.border);
+    // Hardware telemetry card (compact so all 7 action rows fit cleanly)
+    c.fill_rrect(16.0 + ox, 34.0, w - 32.0, 146.0, th.radius, th.surface);
+    c.stroke_rrect(16.0 + ox, 34.0, w - 32.0, 146.0, th.radius, th.border_w, th.border);
 
     let rows = [
         ("Kernel", format!("Linux {} (QM215 arm64)", st.kernel_ver)),
@@ -3708,77 +4289,55 @@ fn draw_system(
         ("Credits", "Linux/MSM, pmOS, Sway, RetroArch, J2ME, Rust".into()),
     ];
     for (i, (k, v)) in rows.iter().enumerate() {
-        let ry = 59.0 + (i as f32) * 24.5;
-        c.draw_text(fonts, k, 28.0 + ox, ry, 12.5, true, th.muted);
-        c.draw_text_right(fonts, v, w - 28.0 + ox, ry, 12.5, true, th.text);
+        let ry = 54.0 + (i as f32) * 22.8;
+        c.draw_text(fonts, k, 28.0 + ox, ry, 12.0, true, th.muted);
+        c.draw_text_right(fonts, v, w - 28.0 + ox, ry, 12.0, true, th.text);
     }
 
-    // USB File Share (PC Cable Transfer via http://172.16.42.1:8080)
+    // 0: USB File Share (PC Cable Transfer via http://172.16.42.1:8080)
     let usb_on = usb_share_active();
-    c.fill_rrect(
-        16.0 + ox,
-        206.0,
-        w - 32.0,
-        44.0,
-        th.radius,
-        if usb_on { th.ok_dim } else { th.surface_hi },
-    );
-    c.stroke_rrect(
-        16.0 + ox,
-        206.0,
-        w - 32.0,
-        44.0,
-        th.radius,
-        th.border_w,
-        if usb_on { th.ok } else { th.border },
-    );
-    c.draw_text(
-        fonts,
-        if usb_on { "USB Share ON" } else { "USB File Share (PC)" },
-        28.0 + ox,
-        233.0,
-        14.5,
-        true,
-        if usb_on { th.ok } else { th.text },
-    );
-    c.draw_text_right(
-        fonts,
-        if usb_on { "http://172.16.42.1:8080" } else { "OFF >" },
-        w - 28.0 + ox,
-        233.0,
-        12.5,
-        true,
-        if usb_on { th.text } else { th.muted },
-    );
+    c.fill_rrect(16.0 + ox, 188.0, w - 32.0, 40.0, th.radius, if usb_on { th.ok_dim } else { th.surface_hi });
+    c.stroke_rrect(16.0 + ox, 188.0, w - 32.0, 40.0, th.radius, th.border_w, if usb_on { th.ok } else { th.border });
+    c.draw_text(fonts, if usb_on { "USB Share ON" } else { "USB File Share (PC)" }, 28.0 + ox, 213.0, 14.0, true, if usb_on { th.ok } else { th.text });
+    c.draw_text_right(fonts, if usb_on { "http://172.16.42.1:8080" } else { "OFF >" }, w - 28.0 + ox, 213.0, 12.0, true, if usb_on { th.text } else { th.muted });
 
-    // Personalization + Running Apps buttons
-    c.fill_rrect(16.0 + ox, 256.0, w - 32.0, 44.0, th.radius, th.surface_hi);
-    c.stroke_rrect(16.0 + ox, 256.0, w - 32.0, 44.0, th.radius, th.border_w, th.accent);
-    c.draw_icon_themed("palette", 38.0 + ox, 278.0, 20.0, th.accent, th.surface_hi, th.info);
-    c.draw_text(fonts, "Appearance & Themes", 60.0 + ox, 283.0, 14.5, true, th.text);
-    c.draw_text_right(fonts, &format!("{} >", prefs.theme.label()), w - 28.0 + ox, 283.0, 12.5, true, th.accent);
+    // 1: Date, Time & Region
+    c.fill_rrect(16.0 + ox, 233.0, w - 32.0, 40.0, th.radius, th.surface_hi);
+    c.stroke_rrect(16.0 + ox, 233.0, w - 32.0, 40.0, th.radius, th.border_w, th.ok);
+    c.draw_text(fonts, "Date, Time & Region", 28.0 + ox, 258.0, 14.0, true, th.text);
+    let short_tz = tu.tz.split('/').next_back().unwrap_or(&tu.tz).replace('_', " ");
+    c.draw_text_right(fonts, &format!("{} >", short_tz), w - 28.0 + ox, 258.0, 12.2, true, th.ok);
 
-    c.fill_rrect(16.0 + ox, 306.0, w - 32.0, 44.0, th.radius, th.surface_hi);
-    c.stroke_rrect(16.0 + ox, 306.0, w - 32.0, 44.0, th.radius, th.border_w, th.info);
-    c.draw_icon_themed("tasks", 38.0 + ox, 328.0, 20.0, th.info, th.surface_hi, th.accent);
-    c.draw_text(fonts, "Running Apps (Multitask)", 60.0 + ox, 333.0, 14.5, true, th.text);
-    c.draw_text_right(fonts, ">", w - 28.0 + ox, 333.0, 14.5, true, th.info);
+    // 2: Appearance & Themes
+    c.fill_rrect(16.0 + ox, 278.0, w - 32.0, 40.0, th.radius, th.surface_hi);
+    c.stroke_rrect(16.0 + ox, 278.0, w - 32.0, 40.0, th.radius, th.border_w, th.accent);
+    c.draw_icon_themed("palette", 36.0 + ox, 298.0, 19.0, th.accent, th.surface_hi, th.info);
+    c.draw_text(fonts, "Appearance & Themes", 56.0 + ox, 303.0, 14.0, true, th.text);
+    c.draw_text_right(fonts, &format!("{} >", prefs.theme.label()), w - 28.0 + ox, 303.0, 12.2, true, th.accent);
 
+    // 3: Running Apps (Multitask)
+    c.fill_rrect(16.0 + ox, 323.0, w - 32.0, 40.0, th.radius, th.surface_hi);
+    c.stroke_rrect(16.0 + ox, 323.0, w - 32.0, 40.0, th.radius, th.border_w, th.info);
+    c.draw_icon_themed("tasks", 36.0 + ox, 343.0, 19.0, th.info, th.surface_hi, th.accent);
+    c.draw_text(fonts, "Running Apps (Multitask)", 56.0 + ox, 348.0, 14.0, true, th.text);
+    c.draw_text_right(fonts, ">", w - 28.0 + ox, 348.0, 14.0, true, th.info);
+
+    // 4..6: Power controls
     let pbtns = [
-        ("suspend", 358.0, "Suspend (Sleep)", "Tap again to Suspend", th.info_dim, th.info),
-        ("reboot", 408.0, "Reboot Phone", "Tap again to Reboot!", th.accent_dim, th.accent),
-        ("poweroff", 458.0, "Power Off", "Tap again to Power Off!", th.danger_dim, th.danger),
+        ("suspend", 370.0, "Suspend (Sleep)", "Tap again to Suspend", th.info_dim, th.info),
+        ("reboot", 415.0, "Reboot Phone", "Tap again to Reboot!", th.accent_dim, th.accent),
+        ("poweroff", 460.0, "Power Off", "Tap again to Power Off!", th.danger_dim, th.danger),
     ];
     for (act, y, lbl, clbl, bg, bd) in pbtns {
         let armed = confirm == Some(act);
-        c.fill_rrect(16.0 + ox, y, w - 32.0, 44.0, th.radius, if armed { bd } else { bg });
-        c.stroke_rrect(16.0 + ox, y, w - 32.0, 44.0, th.radius, 2.0, bd);
+        c.fill_rrect(16.0 + ox, y, w - 32.0, 40.0, th.radius, if armed { bd } else { bg });
+        c.stroke_rrect(16.0 + ox, y, w - 32.0, 40.0, th.radius, 2.0, bd);
         c.draw_text_centered(
             fonts,
             if armed { clbl } else { lbl },
             w * 0.5 + ox,
-            y + 28.0,
-            15.0,
+            y + 25.0,
+            14.2,
             true,
             if armed { th.accent_fg } else { th.text },
         );

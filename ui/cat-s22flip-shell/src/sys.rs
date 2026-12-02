@@ -143,9 +143,24 @@ pub fn local_time_date() -> (String, String) {
 }
 
 #[allow(deprecated)]
+extern "C" {
+    fn tzset();
+}
+
+/// Force musl libc to pick up live `/etc/timezone` changes without restarting the process.
+fn sync_process_tz() {
+    let tz = get_timezone();
+    let val = format!(":/usr/share/zoneinfo/{}", tz);
+    if std::env::var("TZ").ok().as_deref() != Some(val.as_str()) {
+        std::env::set_var("TZ", &val);
+        unsafe { tzset(); }
+    }
+}
+
 pub fn local_time_date_fmt(clock_24h: bool) -> (String, String) {
+    sync_process_tz();
     unsafe {
-        let mut t: libc::time_t = 0;
+        let mut t: i64 = 0;
         libc::time(&mut t);
         let mut tm: libc::tm = std::mem::zeroed();
         libc::localtime_r(&t, &mut tm);
@@ -855,40 +870,57 @@ pub fn install_local_apk(path: &std::path::Path) -> Result<String, String> {
     }
 }
 
+/// Immediately dismiss the on-screen virtual keyboard (`wvkbd-mobintl`) if open.
+/// Returns `true` if a running virtual keyboard was closed.
+pub fn hide_osk() -> bool {
+    Command::new("pkill")
+        .args(["-x", "wvkbd-mobintl"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
 pub fn toggle_osk() {
     thread::spawn(|| {
-        let killed = Command::new("pkill")
-            .args(["-x", "wvkbd-mobintl"])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if !killed {
-            launch_detached(
-                "wvkbd-mobintl",
-                &[
-                    "--wayland-layer",
-                    "top",
-                    "-R",
-                    "0",
-                    "-L",
-                    "220",
-                    "--bg",
-                    "11161f",
-                    "--fg",
-                    "1e2633",
-                    "--fg-sp",
-                    "2a3444",
-                    "--press",
-                    "ffb300",
-                    "--press-sp",
-                    "ffb300",
-                    "--text",
-                    "ffffff",
-                    "--text-sp",
-                    "ffb300",
-                ],
-            );
+        if hide_osk() {
+            return;
         }
+        let th = crate::theme::Prefs::load().theme_colors();
+        let hx = |c: crate::gfx::Rgba| format!("{:02x}{:02x}{:02x}", c.0, c.1, c.2);
+        let bg = hx(th.bar_bg);
+        let fg = hx(th.surface_hi);
+        let fg_sp = hx(th.surface);
+        let press = hx(th.accent);
+        let text = hx(th.text);
+        let text_sp = hx(th.accent);
+        launch_detached(
+            "wvkbd-mobintl",
+            &[
+                "--wayland-layer",
+                "top",
+                "-R",
+                "0",
+                "-L",
+                "220",
+                "--bg",
+                &bg,
+                "--fg",
+                &fg,
+                "--fg-sp",
+                &fg_sp,
+                "--press",
+                &press,
+                "--press-sp",
+                &press,
+                "--text",
+                &text,
+                "--text-sp",
+                &text_sp,
+            ],
+        );
     });
 }
 
@@ -1133,4 +1165,148 @@ pub fn apply_sound_profile(mode: u8) {
             let _ = Command::new("dunstctl").args(["set-paused", "true"]).status();
         }
     });
+}
+
+/// Curated global + Americas/Europe/Asia timezone list for the regional clock picker.
+pub const TIMEZONES: &[&str] = &[
+    "America/Mexico_City",
+    "America/Monterrey",
+    "America/Tijuana",
+    "America/Cancun",
+    "America/Bogota",
+    "America/Lima",
+    "America/Santiago",
+    "America/Argentina/Buenos_Aires",
+    "America/Sao_Paulo",
+    "America/Caracas",
+    "America/New_York",
+    "America/Chicago",
+    "America/Denver",
+    "America/Los_Angeles",
+    "America/Toronto",
+    "Europe/Madrid",
+    "Europe/London",
+    "Europe/Paris",
+    "Europe/Berlin",
+    "Europe/Rome",
+    "Asia/Tokyo",
+    "Asia/Seoul",
+    "Asia/Shanghai",
+    "Australia/Sydney",
+    "UTC",
+];
+
+pub fn local_ymd_hm() -> (i32, u32, u32, u32, u32) {
+    sync_process_tz();
+    unsafe {
+        let mut t: i64 = 0;
+        libc::time(&mut t);
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&t, &mut tm);
+        (
+            (tm.tm_year + 1900).clamp(2024, 2099),
+            (tm.tm_mon + 1).clamp(1, 12) as u32,
+            tm.tm_mday.clamp(1, 31) as u32,
+            tm.tm_hour.clamp(0, 23) as u32,
+            tm.tm_min.clamp(0, 59) as u32,
+        )
+    }
+}
+
+pub fn get_timezone() -> String {
+    if let Ok(s) = fs::read_to_string("/etc/timezone") {
+        let t = s.trim();
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+    if let Ok(link) = fs::read_link("/etc/localtime") {
+        let ls = link.to_string_lossy();
+        if let Some(rest) = ls.strip_prefix("/usr/share/zoneinfo/") {
+            if !rest.is_empty() {
+                return rest.to_string();
+            }
+        }
+    }
+    "UTC".into()
+}
+
+pub fn get_ntp_auto() -> bool {
+    Command::new("pgrep")
+        .args(["-x", "chronyd"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn run_time_helper(args: &[&str]) -> Result<String, String> {
+    let out = Command::new("sudo")
+        .arg("-n")
+        .arg("/usr/local/bin/cat-s22flip-time")
+        .args(args)
+        .stdin(Stdio::null())
+        .output();
+    match out {
+        Ok(o) if o.status.success() => {
+            sync_process_tz();
+            Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
+        }
+        Ok(o) => {
+            let e = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            Err(if e.is_empty() { "Time command failed".into() } else { e })
+        }
+        Err(e) => Err(format!("Helper error: {}", e)),
+    }
+}
+
+pub fn set_timezone(tz: &str) -> Result<String, String> {
+    run_time_helper(&["tz", tz])
+}
+
+pub fn set_ntp_auto(on: bool) -> Result<String, String> {
+    run_time_helper(&["auto", if on { "on" } else { "off" }])
+}
+
+pub fn sync_ntp_now() -> Result<String, String> {
+    run_time_helper(&["sync"])
+}
+
+pub fn detect_timezone_geoip() -> Result<String, String> {
+    run_time_helper(&["geoip"])
+}
+
+pub fn set_manual_datetime(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> Result<String, String> {
+    let dt = format!("{:04}-{:02}-{:02} {:02}:{:02}:00", y, mo, d, h, mi);
+    run_time_helper(&["set", &dt])
+}
+
+/// Detect the real mounted external microSD mountpoint from `/proc/mounts` (never empty `/media/cdrom`).
+pub fn find_mounted_sd_dir() -> Option<std::path::PathBuf> {
+    if let Ok(mounts) = fs::read_to_string("/proc/mounts") {
+        for line in mounts.lines() {
+            let mut parts = line.split_whitespace();
+            let dev = parts.next().unwrap_or("");
+            let mp = parts.next().unwrap_or("");
+            if dev.starts_with("/dev/mmcblk1") && !mp.is_empty() {
+                let p = std::path::PathBuf::from(mp.replace("\\040", " "));
+                if p.is_dir() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Ask the root udev/SD mount helper to scan & mount any seated microSD card if not yet mounted.
+pub fn scan_mount_sd() {
+    let _ = Command::new("sudo")
+        .args(["-n", "/usr/local/bin/cat-s22flip-sd-mount", "scan"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }

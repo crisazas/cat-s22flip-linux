@@ -4,7 +4,8 @@ use std::process::Command;
 use crate::gfx::{Canvas, FontCache};
 use crate::sway::{sway_cmd, sway_launch_or_focus};
 use crate::sys::{
-    claim_single_instance, haptic_if, set_input_mode_req, take_app_ipc, toggle_osk, ui_sound_if,
+    claim_single_instance, haptic_if, hide_osk, set_input_mode_req, take_app_ipc, toggle_osk,
+    ui_sound_if,
 };
 use crate::theme::{Prefs, Theme};
 use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
@@ -331,17 +332,16 @@ pub fn run_contacts() {
                                 if y >= 84.0 && y < 142.0 {
                                     add_field = 0;
                                     set_input_mode_req("abc");
-                                    toggle_osk();
                                     dirty = true;
                                 } else if y >= 166.0 && y < 224.0 {
                                     add_field = 1;
                                     set_input_mode_req("dial");
-                                    toggle_osk();
                                     dirty = true;
                                 } else if y >= 248.0 && y < 306.0 {
                                     if x < w * 0.40 {
                                         toggle_osk();
                                     } else if !new_name.trim().is_empty() && !new_phone.trim().is_empty() {
+                                        hide_osk();
                                         list.push(Contact {
                                             name: new_name.trim().to_string(),
                                             phone: new_phone.trim().to_string(),

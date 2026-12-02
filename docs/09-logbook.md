@@ -763,6 +763,25 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
   - Scaled Falkon up (`QT_SCALE_FACTOR=1.25`, `--force-device-scale-factor=1.25`, `DefaultFontSize=19`, `MinimumFontSize=14`, `DefaultZoomLevel=12`) and visually verified live via `grim`.
   - Updated `APKBUILD` (`pkgrel=7`), `scripts/deploy-shell.sh`, and `scripts/pmos-sync.sh`.
 
+## Session 23 — 2026-12-02 (microSD Automount & exFAT/NTFS, Volume Hold-Repeat, OSK Auto-Popup/Dismiss Fix, Multitap `dial_mode` Escape, Regional Time & Timezone Settings)
+
+- **External microSD Automount, exFAT/NTFS Support & Cross-FS Copy/Move (`cat-s22flip-sd-mount.sh`, `99-cat-s22flip.rules`, `ui_files.rs`, `cat-s22flip-usb-share.py`):**
+  - Confirmed mainline `sdhci_msm 7864900.mmc` (`mmc1`) + `cd-gpios = <&tlmm 67 GPIO_ACTIVE_LOW>` is healthy (`gpio67: in high` when empty; previously verified UHS-I SDR104 55.3 GiB SDXC in `out/dmesg-mainline-1.txt`), while userspace lacked automount and exFAT/NTFS drivers.
+  - Installed `fuse-exfat`, `exfatprogs`, and `ntfs-3g`, enabled `fuse` kernel module at boot (`/etc/modules-load.d/cats22-sd.conf`), and added udev automount rules (`mmcblk1*` add/remove) + `/usr/local/bin/cat-s22flip-sd-mount` mounting FAT32/exFAT/NTFS/ext4 read-write as `uid=10000,gid=10000` at `/media/sdcard` (with `/home/cat/SDCard` symlink while mounted).
+  - Upgraded `ui_files.rs` with live `/proc/mounts` microSD detection (replacing static `/media/cdrom` bug), 6 shortcut pills (`Home | Pics | DLs | Data | SD | /`), and cross-filesystem `Move` (`m`/`x`) + `Copy` (`c`) + `Paste` (`v`) between internal storage and microSD; exposed `/media/sdcard` dynamically in `cat-s22flip-usb-share.py`.
+- **Volume Hold-to-Repeat (`cat-s22flip-osd.sh`):**
+  - Added token-guarded background hold-repeater (`320 ms` delay, `110 ms` repeat interval) on `vol-up-press`/`vol-down-press` while keeping single-tap `±5%` and simultaneous `Vol+ + Vol-` screenshot chord intact; verified live **`VOL_HOLD: 70% -> 60%`**.
+- **Virtual Keyboard (`wvkbd-mobintl`) Auto-Popup Removal & Universal Back Dismiss (`sys.rs`, `sway.rs`, `ui_messages.rs`, `ui_contacts.rs`, `ui_shell.rs`, `ui_apps.rs`):**
+  - Removed automatic `toggle_osk()` calls when tapping text boxes (OSK now opens ONLY on explicit `OSK` button / `SoftRight` and matches the active theme).
+  - Added `hide_osk()` and wired physical **Back (`XF86Back`)** in `sway.rs` to dismiss `wvkbd-mobintl` first in any app (`OSK_BEFORE=1 -> OSK_AFTER_BACK=0` verified live), plus auto-hide on Home/tab/focus changes.
+- **Physical Keypad Multitap Hardening (`cat-s22flip-multitap.py`, `cat-s22flip-browser.sh`, `sway.rs`):**
+  - Fixed `dial_mode` (`123`) trapping the keypad to 1 physical digit per key after using Calculator/YouTube/RetroArch/Phone: long-press `#` (`>= 500 ms`) in `dial_mode` now escapes back to `abc`, `sway.rs` and `cat-s22flip-browser.sh` restore `abc` when switching out of dial/game apps, `COMMIT_TIMEOUT` raised to `0.90 s` with an `8 ms` settle gap after `KEY_BACKSPACE`, and key-repeat stays strictly limited to navigation + Backspace + Volume.
+- **Regional Timezone & Auto/Manual Date & Time Settings (`cat-s22flip-time.sh`, `cat-s22flip-apk.sudoers`, `sys.rs`, `ui_shell.rs`):**
+  - Built passwordless `/usr/local/bin/cat-s22flip-time` (`tz`, `auto on|off`, `sync`, `set`, `geoip`), added `sync_process_tz()` so musl `localtime_r` updates immediately on live timezone changes, and added `Date, Time & Region` inside `System` with Auto NTP toggle, GeoIP auto-detect, 25-region scrollable timezone picker, 12h/24h toggle, and manual Year/Month/Day/Hour/Minute editor.
+  - Verified live on hardware: `GEOIP=America/Merida` switched system & top bar clock immediately from `07:26 GMT` to **`01:29 CST`** (`Merida >`), visually verified live `System` and `Files` screenshots with **`HANGS=0`**.
+  - Updated `APKBUILD` (`pkgrel=8`), `scripts/deploy-shell.sh`, and `scripts/pmos-sync.sh`.
+
+
 
 
 

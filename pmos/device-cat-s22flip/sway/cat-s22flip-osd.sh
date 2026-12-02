@@ -29,28 +29,70 @@ focus_or_launch() {
 VOL_UP_FLAG="/tmp/cat-s22flip-vol-up.held"
 VOL_DN_FLAG="/tmp/cat-s22flip-vol-dn.held"
 VOL_CHORD_FLAG="/tmp/cat-s22flip-vol-chord.flag"
+VOL_RPT_FLAG="/tmp/cat-s22flip-vol-rpt.flag"
 
 flag_fresh() {
 	# True if flag file exists and was written within the last 3 seconds
 	[ -f "$1" ] || return 1
 	now=$(date +%s)
-	ts=$(cat "$1" 2>/dev/null || echo 0)
+	ts=$(awk '{print $1}' "$1" 2>/dev/null || echo 0)
 	[ $((now - ts)) -le 3 ]
+}
+
+step_vol_up() {
+	wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
+	wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ >/dev/null 2>&1 || true
+	pct=$(get_vol_pct)
+	osd vol "Volume ${pct}%" "$pct"
+}
+
+step_vol_down() {
+	wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- >/dev/null 2>&1 || true
+	pct=$(get_vol_pct)
+	osd vol "Volume ${pct}%" "$pct"
+}
+
+spawn_vol_repeater() {
+	# $1=flag_file $2=token $3=up|down
+	flag="$1"
+	tok="$2"
+	dir="$3"
+	(
+		sleep 0.32
+		while [ -f "$flag" ] && [ "$(cat "$flag" 2>/dev/null)" = "$tok" ]; do
+			[ -f "$VOL_CHORD_FLAG" ] && exit 0
+			date +%s > "$VOL_RPT_FLAG"
+			if [ "$dir" = "up" ]; then
+				step_vol_up
+			else
+				step_vol_down
+			fi
+			sleep 0.11
+		done
+	) </dev/null >/dev/null 2>&1 &
 }
 
 case "${1:-}" in
 	vol-up-press)
-		date +%s > "$VOL_UP_FLAG"
+		tok="$(date +%s) $$"
+		rm -f "$VOL_RPT_FLAG"
+		printf '%s\n' "$tok" > "$VOL_UP_FLAG"
 		if flag_fresh "$VOL_DN_FLAG"; then
 			date +%s > "$VOL_CHORD_FLAG"
 			/usr/local/bin/cat-s22flip-shot &
+		else
+			spawn_vol_repeater "$VOL_UP_FLAG" "$tok" up
 		fi
 		;;
 	vol-down-press)
-		date +%s > "$VOL_DN_FLAG"
+		tok="$(date +%s) $$"
+		rm -f "$VOL_RPT_FLAG"
+		printf '%s\n' "$tok" > "$VOL_DN_FLAG"
 		if flag_fresh "$VOL_UP_FLAG"; then
 			date +%s > "$VOL_CHORD_FLAG"
 			/usr/local/bin/cat-s22flip-shot &
+		else
+			spawn_vol_repeater "$VOL_DN_FLAG" "$tok" down
 		fi
 		;;
 	vol-up-release)
@@ -60,10 +102,11 @@ case "${1:-}" in
 			exit 0
 		fi
 		rm -f "$VOL_CHORD_FLAG"
-		wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
-		wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ >/dev/null 2>&1 || true
-		pct=$(get_vol_pct)
-		osd vol "Volume ${pct}%" "$pct"
+		if [ -f "$VOL_RPT_FLAG" ]; then
+			rm -f "$VOL_RPT_FLAG"
+			exit 0
+		fi
+		step_vol_up
 		;;
 	vol-down-release)
 		rm -f "$VOL_DN_FLAG"
@@ -72,20 +115,17 @@ case "${1:-}" in
 			exit 0
 		fi
 		rm -f "$VOL_CHORD_FLAG"
-		wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- >/dev/null 2>&1 || true
-		pct=$(get_vol_pct)
-		osd vol "Volume ${pct}%" "$pct"
+		if [ -f "$VOL_RPT_FLAG" ]; then
+			rm -f "$VOL_RPT_FLAG"
+			exit 0
+		fi
+		step_vol_down
 		;;
 	vol-up)
-		wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
-		wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ >/dev/null 2>&1 || true
-		pct=$(get_vol_pct)
-		osd vol "Volume ${pct}%" "$pct"
+		step_vol_up
 		;;
 	vol-down)
-		wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- >/dev/null 2>&1 || true
-		pct=$(get_vol_pct)
-		osd vol "Volume ${pct}%" "$pct"
+		step_vol_down
 		;;
 	torch)
 		cur=$(cat "$TORCH" 2>/dev/null || echo 0)

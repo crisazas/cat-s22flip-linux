@@ -9,6 +9,9 @@ export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 export QT_SCALE_FACTOR=1.25
 export FD_MESA_DEBUG=inorder
 
+# Always restore physical keypad multitap text mode when launching the browser
+printf 'abc\n' > /run/cat-s22flip-mode-req 2>/dev/null || true
+
 URL="${1:-https://duckduckgo.com}"
 
 if command -v falkon >/dev/null 2>&1; then
