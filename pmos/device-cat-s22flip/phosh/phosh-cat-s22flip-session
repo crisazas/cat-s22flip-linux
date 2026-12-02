@@ -17,8 +17,7 @@ if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-run-session >/dev/n
 	exec dbus-run-session -- "$0" "$@"
 fi
 
-# Start flip-lid cover clock watcher and on-screen keyboard in background
+# Start flip-lid cover clock watcher in background (gnome-session manages squeekboard)
 /usr/local/bin/cat-s22flip-lid-watch >/dev/null 2>&1 &
-(sleep 3 && exec squeekboard) >/dev/null 2>&1 &
 
 exec phosh-session

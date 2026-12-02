@@ -17,3 +17,7 @@ sleep-inactive-battery-type='nothing'
 [org.gnome.desktop.interface]
 color-scheme='prefer-dark'
 enable-animations=false
+
+[org.gnome.desktop.background]
+picture-uri='file:///usr/share/wallpapers/postmarketos.jpg'
+picture-uri-dark='file:///usr/share/wallpapers/postmarketos.jpg'
