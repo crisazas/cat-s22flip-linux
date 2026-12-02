@@ -19,7 +19,7 @@ if [ ! -f "$cfg" ]; then
 aports = $aports
 work = $work
 device = cat-s22flip
-ui = sxmo-de-sway
+ui = sway
 user = cat
 hostname = cat-s22flip
 boot_size = 512

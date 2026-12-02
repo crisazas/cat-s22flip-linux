@@ -1,7 +1,16 @@
 #!/bin/sh
-# Non-blocking background modem WWAN port opener for Cat S22 Flip.
+# Non-blocking background modem WWAN port opener & boot housekeeping for Cat S22 Flip.
 # Avoids qmicli -p (qmi-proxy) holding OpenRC stdout open during boot.
 (
+	# Mount any microSD card already inserted at boot
+	[ -x /usr/local/bin/cat-s22flip-sd-mount ] && /usr/local/bin/cat-s22flip-sd-mount scan >/dev/null 2>&1 || true
+
+	# Ensure iio-sensor-proxy stays disabled (no I2C accel DT node yet)
+	if rc-service iio-sensor-proxy status >/dev/null 2>&1; then
+		rc-service iio-sensor-proxy stop >/dev/null 2>&1 || true
+		rc-update del iio-sensor-proxy default >/dev/null 2>&1 || true
+	fi
+
 	i=0
 	while [ "$i" -lt 30 ]; do
 		if qmicli -d qrtr://0 --dms-get-ids >/dev/null 2>&1; then

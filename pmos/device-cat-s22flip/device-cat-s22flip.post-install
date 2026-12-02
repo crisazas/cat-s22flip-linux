@@ -1,0 +1,32 @@
+#!/bin/sh
+# Post-install configuration for Cat S22 Flip native Sway + Rust Shell image.
+set -e
+
+# Pin tinydm default Wayland session to our native Cat S22 Flip Sway + Rust Shell
+mkdir -p /var/lib/tinydm
+ln -sfn /usr/share/wayland-sessions/sway-cat-s22flip.desktop \
+	/var/lib/tinydm/default-session.desktop
+
+# Enable core hardware & system services in OpenRC default runlevel
+if command -v rc-update >/dev/null 2>&1; then
+	for svc in \
+		cat-s22flip-multitap \
+		bluetooth \
+		chronyd \
+		local \
+		modemmanager \
+		networkmanager \
+		rmtfs \
+		seatd \
+		tinydm \
+		tqftpserv
+	do
+		if [ -x "/etc/init.d/$svc" ]; then
+			rc-update add "$svc" default >/dev/null 2>&1 || true
+		fi
+	done
+	# Disable iio-sensor-proxy (no upstream I2C accel node yet; avoids idle CPU/log spam)
+	rc-update del iio-sensor-proxy default >/dev/null 2>&1 || true
+fi
+
+exit 0

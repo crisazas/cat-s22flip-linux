@@ -3,13 +3,20 @@ maintainer="crisazas <114834266+crisazas@users.noreply.github.com>"
 pkgname=device-cat-s22flip
 pkgdesc="Cat S22 Flip"
 pkgver=1
-pkgrel=9
+pkgrel=10
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
-options="!check !archcheck"
+options="!check !archcheck !fhs !strip !tracedeps"
+install="$pkgname.post-install"
 depends="
+	alsa-utils
+	bluez
 	bluez-obexd
+	bluez-openrc
+	chrony
+	chrony-openrc
+	curl
 	dunst
 	exfatprogs
 	falkon
@@ -17,9 +24,11 @@ depends="
 	firmware-qcom-db410c-wcnss-nv
 	font-dejavu
 	fuse-exfat
+	glib
 	grim
 	iw
 	libcamera-tools
+	libnotify
 	libretro-beetle-pce-fast
 	libretro-core-info
 	libretro-fbneo
@@ -32,12 +41,21 @@ depends="
 	libretro-stella2014
 	linux-postmarketos-cat-s22flip
 	mesa-dri-gallium
+	modemmanager
+	modemmanager-openrc
 	mpv
 	mpv-libs
 	msm-firmware-loader
+	networkmanager
+	networkmanager-cli
 	ntfs-3g
 	openjdk17-jre
+	pipewire
+	pipewire-pulse
+	polkit
 	postmarketos-base
+	pulseaudio-utils
+	python3
 	qmi-utils
 	qrtr
 	retroarch
@@ -50,18 +68,24 @@ depends="
 	tqftpserv
 	tqftpserv-openrc
 	tremor
+	tzdata
+	v4l-utils
+	wireplumber
 	wvkbd
+	xdg-user-dirs
 "
 makedepends="devicepkg-dev"
 source="
 	deviceinfo
 	kernel-cmdline.conf
-	sxmo_deviceprofile_cat,s22flip.sh
+	sxmo_deviceprofile_cat_s22flip.sh
 	cat-s22flip.conf
 	HiFi.conf
 	cat-s22flip-cover-clock.py
 	cat-s22flip-lid-close
 	cat-s22flip-lid-open
+	50-cat-s22flip-logind.conf
+	50-cat-s22flip-modem.start
 	90-cat-s22flip-adreno.sh
 	90-cat-s22flip-wifi.conf
 	99-cat-s22flip.rules
@@ -102,6 +126,7 @@ source="
 	apps/cat-s22flip-ytc.desktop
 	cat-s22flip-shell
 	cat-s22flip-camcap
+	freej2me_plus-lr.jar
 "
 
 build() {
@@ -111,7 +136,7 @@ build() {
 package() {
 	devicepkg_package $startdir $pkgname
 
-	install -Dm755 "$srcdir"/sxmo_deviceprofile_cat,s22flip.sh \
+	install -Dm755 "$srcdir"/sxmo_deviceprofile_cat_s22flip.sh \
 		"$pkgdir"/usr/bin/sxmo_deviceprofile_cat,s22flip.sh
 
 	install -Dm644 "$srcdir"/cat-s22flip.conf \
@@ -151,6 +176,10 @@ package() {
 		install -Dm644 "$f" "$pkgdir/usr/share/applications/$(basename "$f")"
 	done
 
+	install -Dm644 "$srcdir"/50-cat-s22flip-logind.conf \
+		"$pkgdir"/etc/elogind/logind.conf.d/50-cat-s22flip-logind.conf
+	install -Dm755 "$srcdir"/50-cat-s22flip-modem.start \
+		"$pkgdir"/etc/local.d/50-cat-s22flip-modem.start
 	install -Dm644 "$srcdir"/90-cat-s22flip-adreno.sh \
 		"$pkgdir"/etc/profile.d/90-cat-s22flip-adreno.sh
 	install -Dm644 "$srcdir"/90-cat-s22flip-wifi.conf \
@@ -161,6 +190,10 @@ package() {
 		"$pkgdir"/usr/local/bin/cat-s22flip-sd-mount
 	install -Dm755 "$srcdir"/cat-s22flip-time.sh \
 		"$pkgdir"/usr/local/bin/cat-s22flip-time
+	install -Dm644 "$srcdir"/freej2me_plus-lr.jar \
+		"$pkgdir"/usr/local/share/freej2me/freej2me_plus-lr.jar
+	mkdir -p "$pkgdir"/etc/modules-load.d
+	printf '%s\n' fuse > "$pkgdir"/etc/modules-load.d/cats22-sd.conf
 
 	install -Dm755 "$srcdir"/cat-s22flip-cover-clock.py \
 		"$pkgdir"/usr/local/bin/cat-s22flip-cover-clock

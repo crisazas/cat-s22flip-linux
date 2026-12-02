@@ -799,6 +799,21 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
   - Rewrote `README.md` in English with 8 live on-device screenshots in `docs/images/`, complete hardware matrix, reproducible build steps, and Next Phase kernel roadmap (also recorded in `PLAN.md`).
   - Updated `.gitignore` to exclude `AGENTS.md` and private/local files, untracked `AGENTS.md`, and scrubbed device serial numbers, hardcoded test passwords, and local network/city strings from tracked files.
 
+## Session 25 — 2026-12-02 (Green Mainline Kernel CI, Clean `pmbootstrap` Pre-Release Image `v0.1.0-alpha.1` & Publishing)
+
+- **GitHub Actions Mainline Kernel & Shell CI Verified Live (`.github/workflows/ci.yml`, Run `#46838685378`):**
+  - Published repository to `https://github.com/crisazas/cat-s22flip-linux` (`main`) with a two-job CI pipeline that cross-compiles both the static Rust shell + 5 MP camera C ISP (`1m 08s`) and the real Mainline Linux 7.0.0 `arm64` kernel + `qm215-cat-s22flip.dtb` + out-of-tree drivers + modules (`11m 37s`, verified `dtc` round-trip). Both jobs passed 100% green on first run.
+- **Self-Contained `device-cat-s22flip` (`pkgrel=10`) & Clean Sway-Only `pmbootstrap` Image:**
+  - Added `pmos/device-cat-s22flip/device-cat-s22flip.post-install` to automatically pin `/var/lib/tinydm/default-session.desktop -> /usr/share/wayland-sessions/sway-cat-s22flip.desktop`, enable required OpenRC services (`cat-s22flip-multitap`, `bluetooth`, `chronyd`, `local`, `modemmanager`, `networkmanager`, `rmtfs`, `seatd`, `tinydm`, `tqftpserv`), and disable `iio-sensor-proxy`.
+  - Updated `pmos/device-cat-s22flip/APKBUILD` (`pkgrel=10`, `options="!check !archcheck !fhs !strip !tracedeps"` for `abuild 3.18.0`), added all runtime dependencies (`alsa-utils`, `bluez`, `bluez-openrc`, `chrony`, `chrony-openrc`, `curl`, `glib`, `libnotify`, `modemmanager`, `modemmanager-openrc`, `networkmanager`, `networkmanager-cli`, `pipewire`, `pipewire-pulse`, `polkit`, `pulseaudio-utils`, `python3`, `tzdata`, `v4l-utils`, `wireplumber`, `xdg-user-dirs`), packaged `50-cat-s22flip-logind.conf`, `50-cat-s22flip-modem.start`, `/etc/modules-load.d/cats22-sd.conf`, and `freej2me_plus-lr.jar`, renamed `sxmo_deviceprofile_cat,s22flip.sh` -> `sxmo_deviceprofile_cat_s22flip.sh` (comma forbidden by `abuild 3.18.0`), and updated `scripts/pmos-sync.sh` to emit basename `sha512sums`.
+  - Switched `scripts/pmb.sh` from `ui = sxmo-de-sway` to pure `ui = sway` (eliminating Sxmo bloat and Alpine `edge`'s broken `yt-dlp` -> `py3-pycryptodomex` dependency).
+  - Built pristine flashable image via `./scripts/pmb.sh -y install --no-firewall --password 147147` (`3.82 GiB` MBR image with `487M` `pmOS_boot` + `3.3G` `pmOS_root`, verified `/boot/vmlinuz`, `/boot/initramfs`, `/boot/qm215-cat-s22flip.dtb`, `/boot/extlinux/extlinux.conf`, `tinydm` symlink, OpenRC runlevels, binaries, and empty `/home/cat`).
+- **Pre-Release `v0.1.0-alpha.1` Compressed Assets (`out/release-v0.1.0-alpha.1/`):**
+  - `cat-s22flip-pmos-v0.1.0-alpha.1.img.xz` (`737 MB`, `xz -T0 -6`, `xz -t` OK, sha256 `dcb3c5ad...`)
+  - `lk2nd-cat-s22flip-v0.1.0-alpha.1.img` (`504 KB`, sha256 `5b9a18b1...`)
+  - `vbmeta-disabled-cat-s22flip.img` (`64 KB`, sha256 `f6435d87...`)
+  - Verified `sha256sum -c SHA256SUMS` (`OK` on all three assets) and published as GitHub pre-release `v0.1.0-alpha.1`.
+
 
 
 

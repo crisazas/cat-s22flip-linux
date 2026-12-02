@@ -25,6 +25,9 @@ if [ ! -x "$root/out/cat-s22flip-camcap" ] && command -v aarch64-linux-gnu-gcc >
 		"$root/pmos/device-cat-s22flip/cat-s22flip-camcap.c" -lm \
 		-o "$root/out/cat-s22flip-camcap"
 fi
+if [ ! -f "$root/out/freej2me_plus-lr.jar" ] && [ -x "$root/scripts/build-freej2me.sh" ]; then
+	"$root/scripts/build-freej2me.sh"
+fi
 
 rm -rf "$dev_dst" "$krn_dst"
 mkdir -p "$dev_dst" "$krn_dst"
@@ -32,6 +35,7 @@ mkdir -p "$dev_dst" "$krn_dst"
 cp -a "$root/pmos/device-cat-s22flip/"* "$dev_dst/"
 cp "$root/out/cat-s22flip-shell" "$dev_dst/cat-s22flip-shell"
 [ -x "$root/out/cat-s22flip-camcap" ] && cp "$root/out/cat-s22flip-camcap" "$dev_dst/cat-s22flip-camcap"
+[ -f "$root/out/freej2me_plus-lr.jar" ] && cp "$root/out/freej2me_plus-lr.jar" "$dev_dst/freej2me_plus-lr.jar"
 cp -a "$root/pmos/linux-postmarketos-cat-s22flip/"* "$krn_dst/"
 
 cp "$kd/arch/arm64/boot/Image.gz" "$krn_dst/vmlinuz"
@@ -39,7 +43,8 @@ cp "$kd/arch/arm64/boot/dts/qcom/qm215-cat-s22flip.dtb" "$krn_dst/qm215-cat-s22f
 cp "$kd/include/config/kernel.release" "$krn_dst/kernel.release"
 tar -C "$mod_out" -czf "$krn_dst/modules.tar.gz" .
 
-# Append sha512sums directly to local APKBUILDs (no chroot required)
+# Append sha512sums directly to local APKBUILDs (no chroot required).
+# abuild 3.18+ matches checksum entries by basename even for subdirectory sources.
 add_sums() {
 	dir=$1
 	shift
@@ -47,13 +52,16 @@ add_sums() {
 		cd "$dir"
 		echo "" >> APKBUILD
 		echo 'sha512sums="' >> APKBUILD
-		sha512sum "$@" >> APKBUILD
+		for f in "$@"; do
+			printf '%s  %s\n' "$(sha512sum "$f" | awk '{print $1}')" "$(basename "$f")" >> APKBUILD
+		done
 		echo '"' >> APKBUILD
 	)
 }
 
-add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat,s22flip.sh cat-s22flip.conf HiFi.conf \
+add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat_s22flip.sh cat-s22flip.conf HiFi.conf \
 	cat-s22flip-cover-clock.py cat-s22flip-lid-close cat-s22flip-lid-open \
+	50-cat-s22flip-logind.conf 50-cat-s22flip-modem.start \
 	90-cat-s22flip-adreno.sh 90-cat-s22flip-wifi.conf 99-cat-s22flip.rules cat-s22flip-apk.sudoers \
 	cat-s22flip-multitap.py cat-s22flip-multitap.initd cat-s22flip-sd-mount.sh cat-s22flip-time.sh \
 	sway/sway.conf sway/sway-cat-s22flip-session sway/sway-cat-s22flip.desktop \
@@ -67,7 +75,7 @@ add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat,s22fli
 	apps/cat-s22flip-messages.desktop apps/cat-s22flip-notifs.desktop apps/cat-s22flip-retroarch.desktop \
 	apps/cat-s22flip-settings.desktop apps/cat-s22flip-terminal.desktop \
 	apps/cat-s22flip-torch.desktop apps/cat-s22flip-ytc.desktop \
-	cat-s22flip-shell cat-s22flip-camcap
+	cat-s22flip-shell cat-s22flip-camcap freej2me_plus-lr.jar
 add_sums "$krn_dst" vmlinuz qm215-cat-s22flip.dtb kernel.release modules.tar.gz
 
 echo "OK: packages synced to $pmaports/device/testing/"
