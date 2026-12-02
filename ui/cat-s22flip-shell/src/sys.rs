@@ -1,0 +1,668 @@
+use std::fs;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+pub const BL_PATH: &str = "/sys/class/backlight/backlight/brightness";
+pub const BL_MAX_PATH: &str = "/sys/class/backlight/backlight/max_brightness";
+pub const TORCH_PATH: &str = "/sys/class/leds/white:torch/brightness";
+pub const KBD_BL_PATH: &str = "/sys/class/leds/white:kbd_backlight/brightness";
+pub const INPUT_MODE_PATH: &str = "/run/cat-s22flip-input-mode";
+
+fn find_battery_dir() -> Option<String> {
+    for candidate in [
+        "/sys/class/power_supply/pm8916-bms-vm",
+        "/sys/class/power_supply/battery",
+    ] {
+        if fs::metadata(format!("{}/capacity", candidate)).is_ok() {
+            return Some(candidate.to_string());
+        }
+    }
+    if let Ok(rd) = fs::read_dir("/sys/class/power_supply") {
+        for entry in rd.flatten() {
+            let p = entry.path();
+            let ty = read_trim(&format!("{}/type", p.display()));
+            if ty.eq_ignore_ascii_case("battery")
+                && fs::metadata(format!("{}/capacity", p.display())).is_ok()
+            {
+                return Some(p.to_string_lossy().to_string());
+            }
+        }
+    }
+    None
+}
+
+#[derive(Clone, Debug)]
+pub struct WifiNet {
+    pub ssid: String,
+    pub signal: u8,
+    pub secure: bool,
+    pub active: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct BtDev {
+    pub mac: String,
+    pub name: String,
+    pub connected: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct SysState {
+    pub time_str: String,
+    pub date_str: String,
+    pub input_mode: String,
+    pub bat_pct: i32,
+    pub bat_charging: bool,
+    pub brightness: i32,
+    pub brightness_max: i32,
+    pub torch_on: bool,
+    pub kbd_bl_on: bool,
+    pub volume_pct: i32,
+    pub audio_port: String,
+    pub wifi_enabled: bool,
+    pub wifi_ssid: String,
+    pub wifi_nets: Vec<WifiNet>,
+    pub wifi_scanning: bool,
+    pub wifi_status: String,
+    pub bt_enabled: bool,
+    pub bt_devs: Vec<BtDev>,
+    pub bt_scanning: bool,
+    pub bt_status: String,
+    pub modem_summary: String,
+    pub modem_state: String,
+    pub cpu_temp_c: i32,
+    pub ram_used_mb: u64,
+    pub ram_total_mb: u64,
+    pub uptime_str: String,
+    pub ip_wlan: String,
+    pub ip_usb: String,
+    pub kernel_ver: String,
+}
+
+impl Default for SysState {
+    fn default() -> Self {
+        Self {
+            time_str: "--:--".into(),
+            date_str: "---".into(),
+            input_mode: "abc".into(),
+            bat_pct: 0,
+            bat_charging: false,
+            brightness: 140,
+            brightness_max: 255,
+            torch_on: false,
+            kbd_bl_on: true,
+            volume_pct: 60,
+            audio_port: "Speaker".into(),
+            wifi_enabled: true,
+            wifi_ssid: String::new(),
+            wifi_nets: Vec::new(),
+            wifi_scanning: false,
+            wifi_status: String::new(),
+            bt_enabled: false,
+            bt_devs: Vec::new(),
+            bt_scanning: false,
+            bt_status: String::new(),
+            modem_summary: "Checking modem...".into(),
+            modem_state: "idle".into(),
+            cpu_temp_c: 0,
+            ram_used_mb: 0,
+            ram_total_mb: 1847,
+            uptime_str: "0m".into(),
+            ip_wlan: "-".into(),
+            ip_usb: "-".into(),
+            kernel_ver: "7.0.0".into(),
+        }
+    }
+}
+
+fn read_trim(path: &str) -> String {
+    fs::read_to_string(path)
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}
+
+fn read_i32(path: &str, default: i32) -> i32 {
+    read_trim(path).parse::<i32>().unwrap_or(default)
+}
+
+fn run_out(cmd: &str, args: &[&str]) -> String {
+    Command::new(cmd)
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default()
+}
+
+#[allow(deprecated)]
+pub fn local_time_date() -> (String, String) {
+    unsafe {
+        let mut t: libc::time_t = 0;
+        libc::time(&mut t);
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&t, &mut tm);
+        let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+        let months = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        let d = days.get(tm.tm_wday as usize).copied().unwrap_or("Day");
+        let m = months.get(tm.tm_mon as usize).copied().unwrap_or("Mon");
+        let time_s = format!("{:02}:{:02}", tm.tm_hour, tm.tm_min);
+        let date_s = format!("{}, {} {}", d, m, tm.tm_mday);
+        (time_s, date_s)
+    }
+}
+
+pub fn poll_fast(st: &mut SysState) {
+    let (ts, ds) = local_time_date();
+    st.time_str = ts;
+    st.date_str = ds;
+
+    let mode = read_trim(INPUT_MODE_PATH);
+    if !mode.is_empty() {
+        st.input_mode = mode;
+    }
+
+    if let Some(bdir) = find_battery_dir() {
+        st.bat_pct = read_i32(&format!("{}/capacity", bdir), st.bat_pct).clamp(0, 100);
+        let bstat = read_trim(&format!("{}/status", bdir));
+        st.bat_charging = bstat == "Charging" || bstat == "Full";
+    }
+
+    st.brightness_max = read_i32(BL_MAX_PATH, 255).max(1);
+    st.brightness = read_i32(BL_PATH, st.brightness).clamp(0, st.brightness_max);
+    st.torch_on = read_i32(TORCH_PATH, 0) > 0;
+    st.kbd_bl_on = read_i32(KBD_BL_PATH, 0) > 0;
+
+    let temp_mc = read_i32("/sys/class/thermal/thermal_zone0/temp", 0);
+    st.cpu_temp_c = if temp_mc > 1000 { temp_mc / 1000 } else { temp_mc };
+
+    let mem = fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let mut total_kb = 0u64;
+    let mut avail_kb = 0u64;
+    for line in mem.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            total_kb = rest.split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+            avail_kb = rest.split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        }
+    }
+    if total_kb > 0 {
+        st.ram_total_mb = total_kb / 1024;
+        st.ram_used_mb = total_kb.saturating_sub(avail_kb) / 1024;
+    }
+
+    let up = read_trim("/proc/uptime");
+    if let Some(secs_s) = up.split_whitespace().next() {
+        let secs = secs_s.parse::<f64>().unwrap_or(0.0) as u64;
+        let h = secs / 3600;
+        let m = (secs % 3600) / 60;
+        st.uptime_str = if h > 0 {
+            format!("{}h {}m", h, m)
+        } else {
+            format!("{}m", m)
+        };
+    }
+
+    let k = read_trim("/proc/sys/kernel/osrelease");
+    if !k.is_empty() {
+        st.kernel_ver = k.split('-').next().unwrap_or(&k).to_string();
+    }
+}
+
+pub fn spawn_background_poller(state: Arc<Mutex<SysState>>) {
+    thread::spawn(move || loop {
+        // Volume
+        let vol_out = run_out("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]);
+        let vol_pct = vol_out
+            .split_whitespace()
+            .nth(1)
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|v| (v * 100.0 + 0.5) as i32);
+
+        // Wi-Fi radio + active SSID (no active rescan on background poll)
+        let wifi_radio = run_out("nmcli", &["-t", "-f", "WIFI", "general"]);
+        let wifi_on = wifi_radio.trim().eq_ignore_ascii_case("enabled");
+        let mut active_ssid = String::new();
+        if wifi_on {
+            let cons = run_out("nmcli", &["-t", "-f", "NAME,TYPE", "con", "show", "--active"]);
+            for line in cons.lines() {
+                if let Some((name, kind)) = line.rsplit_once(':') {
+                    if kind == "802-11-wireless" && !name.is_empty() {
+                        active_ssid = name.to_string();
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Bluetooth
+        let bt_out = run_out("bluetoothctl", &["show"]);
+        let bt_on = bt_out.contains("Powered: yes");
+
+        // ModemManager (-K key-value output avoids ANSI color escape codes)
+        let mm_out = run_out("mmcli", &["-m", "any", "-K"]);
+        let mut modem_state = String::from("offline");
+        let mut failed_reason = String::new();
+        let mut operator = String::new();
+        if !mm_out.is_empty() {
+            for line in mm_out.lines() {
+                if let Some((k, v)) = line.split_once(':') {
+                    let key = k.trim();
+                    let val = v.trim();
+                    if key == "modem.generic.state" {
+                        modem_state = val.to_string();
+                    } else if key == "modem.generic.state-failed-reason" && val != "--" {
+                        failed_reason = val.to_string();
+                    } else if key == "modem.3gpp.operator-name" && val != "--" {
+                        operator = val.to_string();
+                    }
+                }
+            }
+        }
+        let modem_summary = if !failed_reason.is_empty() {
+            let pretty = match failed_reason.as_str() {
+                "sim-missing" => "No SIM",
+                other => other,
+            };
+            format!("4G Modem ({})", pretty)
+        } else if !operator.is_empty() {
+            format!("4G {} ({})", operator, modem_state)
+        } else if mm_out.is_empty() {
+            "Modem starting...".to_string()
+        } else {
+            format!("4G Modem: {}", modem_state)
+        };
+
+        // IPs
+        let ip_out = run_out("ip", &["-4", "-o", "addr", "show"]);
+        let mut ip_wlan = "-".to_string();
+        let mut ip_usb = "-".to_string();
+        for line in ip_out.lines() {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() >= 4 {
+                let iface = parts[1];
+                let addr = parts[3].split('/').next().unwrap_or("-");
+                if iface == "wlan0" {
+                    ip_wlan = addr.to_string();
+                } else if iface.starts_with("usb") {
+                    ip_usb = addr.to_string();
+                }
+            }
+        }
+
+        if let Ok(mut st) = state.lock() {
+            if let Some(vp) = vol_pct {
+                st.volume_pct = vp.clamp(0, 100);
+            }
+            st.wifi_enabled = wifi_on;
+            st.wifi_ssid = active_ssid;
+            st.bt_enabled = bt_on;
+            st.modem_state = modem_state;
+            st.modem_summary = modem_summary;
+            st.ip_wlan = ip_wlan;
+            st.ip_usb = ip_usb;
+        }
+
+        thread::sleep(Duration::from_millis(2500));
+    });
+}
+
+pub fn set_brightness(val: i32, max_val: i32) {
+    // Enforce safe floor (20) so screen can never accidentally go pitch black
+    let v = val.clamp(20, max_val.max(20));
+    let _ = fs::write(BL_PATH, format!("{}\n", v));
+}
+
+pub fn set_volume(pct: i32) {
+    let p = pct.clamp(0, 100);
+    thread::spawn(move || {
+        let _ = Command::new("wpctl")
+            .args(["set-mute", "@DEFAULT_AUDIO_SINK@", "0"])
+            .status();
+        let _ = Command::new("wpctl")
+            .args(["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{}%", p)])
+            .status();
+    });
+}
+
+pub fn set_audio_port(state: Arc<Mutex<SysState>>, port_label: &'static str) {
+    if let Ok(mut st) = state.lock() {
+        st.audio_port = port_label.to_string();
+    }
+    thread::spawn(move || {
+        let port = match port_label {
+            "Earpiece" => "[Out] Earpiece",
+            "Headset" => "[Out] Headphones",
+            _ => "[Out] Speaker",
+        };
+        let _ = Command::new("pactl")
+            .args(["set-sink-port", "@DEFAULT_SINK@", port])
+            .status();
+    });
+}
+
+pub fn toggle_torch(state: Arc<Mutex<SysState>>) {
+    let next = {
+        let mut st = state.lock().unwrap();
+        st.torch_on = !st.torch_on;
+        st.torch_on
+    };
+    let _ = fs::write(TORCH_PATH, if next { "1\n" } else { "0\n" });
+    haptic(45);
+}
+
+pub fn toggle_kbd_bl(state: Arc<Mutex<SysState>>) {
+    let next = {
+        let mut st = state.lock().unwrap();
+        st.kbd_bl_on = !st.kbd_bl_on;
+        st.kbd_bl_on
+    };
+    let _ = fs::write(KBD_BL_PATH, if next { "1\n" } else { "0\n" });
+}
+
+pub fn wifi_toggle(state: Arc<Mutex<SysState>>) {
+    let target = {
+        let mut st = state.lock().unwrap();
+        st.wifi_enabled = !st.wifi_enabled;
+        st.wifi_enabled
+    };
+    thread::spawn(move || {
+        if target {
+            let _ = Command::new("rfkill").args(["unblock", "wifi"]).status();
+        }
+        let _ = Command::new("nmcli")
+            .args(["radio", "wifi", if target { "on" } else { "off" }])
+            .status();
+    });
+}
+
+pub fn wifi_scan(state: Arc<Mutex<SysState>>) {
+    {
+        let mut st = state.lock().unwrap();
+        if st.wifi_scanning {
+            return;
+        }
+        st.wifi_scanning = true;
+        st.wifi_status = "Scanning networks...".into();
+    }
+    thread::spawn(move || {
+        let _ = Command::new("nmcli")
+            .args(["dev", "wifi", "rescan"])
+            .status();
+        let out = run_out(
+            "nmcli",
+            &["-t", "-f", "ACTIVE,SIGNAL,SECURITY,SSID", "dev", "wifi", "list"],
+        );
+        let mut nets: Vec<WifiNet> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for line in out.lines() {
+            let parts: Vec<&str> = line.splitn(4, ':').collect();
+            if parts.len() == 4 {
+                let ssid = parts[3].trim();
+                if ssid.is_empty() || !seen.insert(ssid.to_string()) {
+                    continue;
+                }
+                nets.push(WifiNet {
+                    ssid: ssid.to_string(),
+                    signal: parts[1].parse().unwrap_or(0),
+                    secure: !parts[2].is_empty() && parts[2] != "--",
+                    active: parts[0] == "yes",
+                });
+            }
+        }
+        nets.sort_by(|a, b| b.active.cmp(&a.active).then(b.signal.cmp(&a.signal)));
+        if let Ok(mut st) = state.lock() {
+            st.wifi_status = format!("{} networks found", nets.len());
+            st.wifi_nets = nets;
+            st.wifi_scanning = false;
+        }
+    });
+}
+
+pub fn wifi_connect(state: Arc<Mutex<SysState>>, ssid: String, pass: String) {
+    {
+        let mut st = state.lock().unwrap();
+        st.wifi_status = format!("Connecting to {}...", ssid);
+    }
+    thread::spawn(move || {
+        let mut cmd = Command::new("nmcli");
+        if pass.is_empty() {
+            cmd.args(["dev", "wifi", "connect", &ssid]);
+        } else {
+            cmd.args(["dev", "wifi", "connect", &ssid, "password", &pass]);
+        }
+        let res = cmd.output();
+        let msg = match res {
+            Ok(o) if o.status.success() => format!("Connected to {}", ssid),
+            Ok(o) => {
+                let err = String::from_utf8_lossy(&o.stderr);
+                format!("Failed: {}", err.lines().next().unwrap_or("auth error"))
+            }
+            Err(_) => "nmcli error".into(),
+        };
+        if let Ok(mut st) = state.lock() {
+            st.wifi_status = msg;
+        }
+    });
+}
+
+pub fn bt_toggle(state: Arc<Mutex<SysState>>) {
+    let target = {
+        let mut st = state.lock().unwrap();
+        st.bt_enabled = !st.bt_enabled;
+        st.bt_enabled
+    };
+    thread::spawn(move || {
+        let _ = Command::new("bluetoothctl")
+            .args(["power", if target { "on" } else { "off" }])
+            .status();
+    });
+}
+
+pub fn bt_refresh(state: Arc<Mutex<SysState>>) {
+    {
+        let mut st = state.lock().unwrap();
+        st.bt_scanning = true;
+        st.bt_status = "Listing devices...".into();
+    }
+    thread::spawn(move || {
+        let out = run_out("bluetoothctl", &["devices"]);
+        let conn = run_out("bluetoothctl", &["devices", "Connected"]);
+        let mut devs = Vec::new();
+        for line in out.lines() {
+            let rest = line.strip_prefix("Device ").unwrap_or("");
+            let mut it = rest.splitn(2, ' ');
+            if let (Some(mac), Some(name)) = (it.next(), it.next()) {
+                devs.push(BtDev {
+                    mac: mac.to_string(),
+                    name: name.to_string(),
+                    connected: conn.contains(mac),
+                });
+            }
+        }
+        if let Ok(mut st) = state.lock() {
+            st.bt_status = if devs.is_empty() {
+                "No paired devices (tap Scan)".into()
+            } else {
+                format!("{} devices", devs.len())
+            };
+            st.bt_devs = devs;
+            st.bt_scanning = false;
+        }
+    });
+}
+
+pub fn bt_scan_start(state: Arc<Mutex<SysState>>) {
+    {
+        let mut st = state.lock().unwrap();
+        st.bt_status = "Scanning 6s...".into();
+    }
+    thread::spawn(move || {
+        let _ = Command::new("bluetoothctl")
+            .args(["--timeout", "6", "scan", "on"])
+            .status();
+        bt_refresh(state);
+    });
+}
+
+pub fn bt_connect(state: Arc<Mutex<SysState>>, mac: String, name: String) {
+    {
+        let mut st = state.lock().unwrap();
+        st.bt_status = format!("Connecting {}...", name);
+    }
+    thread::spawn(move || {
+        let _ = Command::new("bluetoothctl").args(["trust", &mac]).status();
+        let out = Command::new("bluetoothctl").args(["connect", &mac]).output();
+        let ok = out.map(|o| o.status.success()).unwrap_or(false);
+        if let Ok(mut st) = state.lock() {
+            st.bt_status = if ok {
+                format!("Connected: {}", name)
+            } else {
+                format!("Connect failed: {}", name)
+            };
+        }
+    });
+}
+
+pub fn modem_dial(state: Arc<Mutex<SysState>>, number: String) {
+    if number.is_empty() {
+        return;
+    }
+    {
+        let mut st = state.lock().unwrap();
+        st.modem_summary = format!("Dialing {}...", number);
+    }
+    thread::spawn(move || {
+        let arg = format!("number={}", number);
+        let out = Command::new("mmcli")
+            .args(["-m", "any", "--voice-create-call", &arg])
+            .output();
+        let msg = match out {
+            Ok(o) if o.status.success() => format!("Calling {}", number),
+            Ok(o) => {
+                let err = String::from_utf8_lossy(&o.stderr);
+                let first = err.lines().next().unwrap_or("No SIM / modem busy");
+                format!("Call failed: {}", first)
+            }
+            Err(_) => "mmcli unavailable".into(),
+        };
+        if let Ok(mut st) = state.lock() {
+            st.modem_summary = msg;
+        }
+    });
+}
+
+pub fn modem_hangup(state: Arc<Mutex<SysState>>) {
+    thread::spawn(move || {
+        let _ = Command::new("mmcli")
+            .args(["-m", "any", "--voice-hangup-all"])
+            .status();
+        if let Ok(mut st) = state.lock() {
+            st.modem_summary = "Call ended".into();
+        }
+    });
+}
+
+pub fn power_action(action: &'static str) {
+    thread::spawn(move || {
+        let _ = Command::new("loginctl").arg(action).status();
+    });
+}
+
+pub fn launch_detached(program: &str, args: &[&str]) {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let _ = cmd.spawn();
+}
+
+pub fn launch_photos() {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
+    let pics = format!("{}/Pictures", home);
+    let mut files: Vec<String> = fs::read_dir(&pics)
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path().to_string_lossy().to_string())
+        .filter(|p| p.ends_with(".jpg") || p.ends_with(".png"))
+        .collect();
+    files.sort();
+    files.reverse();
+    if files.is_empty() {
+        launch_detached("pcmanfm", &[&pics]);
+    } else {
+        let refs: Vec<&str> = files.iter().map(|s| s.as_str()).collect();
+        launch_detached("imv", &refs);
+    }
+}
+
+/// Replace any prior instance holding `pid_path` so window stack stays clean.
+pub fn claim_single_instance(pid_path: &str) {
+    let my_pid = std::process::id();
+    if let Ok(s) = fs::read_to_string(pid_path) {
+        if let Ok(old_pid) = s.trim().parse::<u32>() {
+            if old_pid > 1 && old_pid != my_pid {
+                unsafe {
+                    libc::kill(old_pid as libc::pid_t, libc::SIGTERM);
+                }
+            }
+        }
+    }
+    let _ = fs::write(pid_path, format!("{}\n", my_pid));
+}
+
+pub fn toggle_osk() {
+    thread::spawn(|| {
+        let killed = Command::new("pkill")
+            .args(["-x", "wvkbd-mobintl"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !killed {
+            launch_detached(
+                "wvkbd-mobintl",
+                &[
+                    "--wayland-layer",
+                    "top",
+                    "-R",
+                    "0",
+                    "-L",
+                    "220",
+                    "--bg",
+                    "11161f",
+                    "--fg",
+                    "1e2633",
+                    "--fg-sp",
+                    "2a3444",
+                    "--press",
+                    "ffb300",
+                    "--press-sp",
+                    "ffb300",
+                    "--text",
+                    "ffffff",
+                    "--text-sp",
+                    "ffb300",
+                ],
+            );
+        }
+    });
+}
+
+pub fn haptic(ms: u32) {
+    let s = ms.to_string();
+    launch_detached("tremor", &[&s, "0", "1"]);
+}

@@ -1,0 +1,444 @@
+use fontdue::{Font, FontSettings, Metrics};
+use std::collections::HashMap;
+use std::fs;
+use tiny_skia::{
+    Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
+};
+
+#[derive(Clone, Copy)]
+pub struct Rgba(pub u8, pub u8, pub u8, pub u8);
+
+impl Rgba {
+    pub fn to_color(self) -> Color {
+        Color::from_rgba8(self.0, self.1, self.2, self.3)
+    }
+}
+
+pub const C_BG: Rgba = Rgba(11, 15, 23, 255);
+pub const C_SURFACE: Rgba = Rgba(21, 28, 40, 255);
+pub const C_SURFACE_HI: Rgba = Rgba(31, 41, 58, 255);
+pub const C_BORDER: Rgba = Rgba(45, 58, 78, 255);
+pub const C_AMBER: Rgba = Rgba(255, 179, 0, 255);
+pub const C_AMBER_DIM: Rgba = Rgba(64, 46, 12, 255);
+pub const C_GREEN: Rgba = Rgba(34, 197, 94, 255);
+pub const C_GREEN_DIM: Rgba = Rgba(20, 48, 32, 255);
+pub const C_BLUE: Rgba = Rgba(56, 189, 248, 255);
+pub const C_BLUE_DIM: Rgba = Rgba(18, 42, 62, 255);
+pub const C_PURPLE: Rgba = Rgba(167, 139, 250, 255);
+pub const C_RED: Rgba = Rgba(239, 68, 68, 255);
+pub const C_RED_DIM: Rgba = Rgba(64, 22, 26, 255);
+pub const C_TEXT: Rgba = Rgba(244, 247, 252, 255);
+pub const C_MUTED: Rgba = Rgba(148, 163, 184, 255);
+pub const C_BAR_BG: Rgba = Rgba(13, 17, 25, 255);
+
+pub struct FontCache {
+    regular: Font,
+    bold: Font,
+    glyphs: HashMap<(bool, u32, char), (Metrics, Vec<u8>)>,
+}
+
+impl FontCache {
+    pub fn load() -> Self {
+        let reg_paths = [
+            "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/droid/DroidSans.ttf",
+            "/usr/share/fonts/ttf-dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+        ];
+        let bold_paths = [
+            "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/droid/DroidSans-Bold.ttf",
+            "/usr/share/fonts/ttf-dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/Adwaita/AdwaitaSans-Bold.ttf",
+        ];
+
+        let reg_bytes = reg_paths
+            .iter()
+            .find_map(|p| fs::read(p).ok())
+            .expect("No system sans font found");
+        let bold_bytes = bold_paths
+            .iter()
+            .find_map(|p| fs::read(p).ok())
+            .unwrap_or_else(|| reg_bytes.clone());
+
+        let regular = Font::from_bytes(reg_bytes, FontSettings::default()).expect("parse font");
+        let bold = Font::from_bytes(bold_bytes, FontSettings::default()).expect("parse bold font");
+
+        Self {
+            regular,
+            bold,
+            glyphs: HashMap::with_capacity(512),
+        }
+    }
+
+    fn get(&mut self, bold: bool, px: f32, ch: char) -> &(Metrics, Vec<u8>) {
+        let key = (bold, (px * 2.0) as u32, ch);
+        if !self.glyphs.contains_key(&key) {
+            let f = if bold { &self.bold } else { &self.regular };
+            let g = f.rasterize(ch, px);
+            self.glyphs.insert(key, g);
+        }
+        self.glyphs.get(&key).unwrap()
+    }
+
+    pub fn measure(&mut self, text: &str, px: f32, bold: bool) -> f32 {
+        let mut w = 0.0f32;
+        for ch in text.chars() {
+            let (m, _) = self.get(bold, px, ch);
+            w += m.advance_width;
+        }
+        w
+    }
+}
+
+pub struct Canvas {
+    pub pixmap: Pixmap,
+    pub w: u32,
+    pub h: u32,
+}
+
+impl Canvas {
+    pub fn new(w: u32, h: u32) -> Self {
+        let w = w.max(1);
+        let h = h.max(1);
+        Self {
+            pixmap: Pixmap::new(w, h).expect("pixmap alloc"),
+            w,
+            h,
+        }
+    }
+
+    pub fn resize(&mut self, w: u32, h: u32) {
+        let w = w.max(1);
+        let h = h.max(1);
+        if self.w != w || self.h != h {
+            self.pixmap = Pixmap::new(w, h).expect("pixmap resize");
+            self.w = w;
+            self.h = h;
+        }
+    }
+
+    pub fn clear(&mut self, c: Rgba) {
+        self.pixmap.fill(c.to_color());
+    }
+
+    pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, c: Rgba) {
+        if let Some(r) = Rect::from_xywh(x, y, w, h) {
+            let mut p = Paint::default();
+            p.set_color(c.to_color());
+            p.anti_alias = true;
+            self.pixmap.fill_rect(r, &p, Transform::identity(), None);
+        }
+    }
+
+    fn rrect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
+        let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
+        let k = r * 0.55228475;
+        let mut pb = PathBuilder::new();
+        pb.move_to(x + r, y);
+        pb.line_to(x + w - r, y);
+        pb.cubic_to(x + w - r + k, y, x + w, y + r - k, x + w, y + r);
+        pb.line_to(x + w, y + h - r);
+        pb.cubic_to(x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h);
+        pb.line_to(x + r, y + h);
+        pb.cubic_to(x + r - k, y + h, x, y + h - r + k, x, y + h - r);
+        pb.line_to(x, y + r);
+        pb.cubic_to(x, y + r - k, x + r - k, y, x + r, y);
+        pb.close();
+        pb.finish()
+    }
+
+    pub fn fill_rrect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, c: Rgba) {
+        if let Some(path) = Self::rrect_path(x, y, w, h, r) {
+            let mut p = Paint::default();
+            p.set_color(c.to_color());
+            p.anti_alias = true;
+            self.pixmap
+                .fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
+        }
+    }
+
+    pub fn stroke_rrect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, c: Rgba) {
+        if let Some(path) = Self::rrect_path(x, y, w, h, r) {
+            let mut p = Paint::default();
+            p.set_color(c.to_color());
+            p.anti_alias = true;
+            let mut st = Stroke::default();
+            st.width = width;
+            self.pixmap
+                .stroke_path(&path, &p, &st, Transform::identity(), None);
+        }
+    }
+
+    pub fn fill_circle(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
+        if let Some(path) = PathBuilder::from_circle(cx, cy, r) {
+            let mut p = Paint::default();
+            p.set_color(c.to_color());
+            p.anti_alias = true;
+            self.pixmap
+                .fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
+        }
+    }
+
+    pub fn stroke_circle(&mut self, cx: f32, cy: f32, r: f32, width: f32, c: Rgba) {
+        if let Some(path) = PathBuilder::from_circle(cx, cy, r) {
+            let mut p = Paint::default();
+            p.set_color(c.to_color());
+            p.anti_alias = true;
+            let mut st = Stroke::default();
+            st.width = width;
+            self.pixmap
+                .stroke_path(&path, &p, &st, Transform::identity(), None);
+        }
+    }
+
+    pub fn draw_line(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, width: f32, c: Rgba) {
+        let mut pb = PathBuilder::new();
+        pb.move_to(x1, y1);
+        pb.line_to(x2, y2);
+        if let Some(path) = pb.finish() {
+            let mut p = Paint::default();
+            p.set_color(c.to_color());
+            p.anti_alias = true;
+            let mut st = Stroke::default();
+            st.width = width;
+            st.line_cap = LineCap::Round;
+            st.line_join = LineJoin::Round;
+            self.pixmap
+                .stroke_path(&path, &p, &st, Transform::identity(), None);
+        }
+    }
+
+    pub fn draw_text(
+        &mut self,
+        fonts: &mut FontCache,
+        text: &str,
+        x: f32,
+        baseline_y: f32,
+        px: f32,
+        bold: bool,
+        c: Rgba,
+    ) {
+        let w = self.w as i32;
+        let h = self.h as i32;
+        let data = self.pixmap.data_mut();
+        let mut pen_x = x;
+
+        for ch in text.chars() {
+            let (m, bmp) = fonts.get(bold, px, ch);
+            let gx0 = (pen_x + m.xmin as f32).round() as i32;
+            let gy0 = (baseline_y - m.height as f32 - m.ymin as f32).round() as i32;
+            let gw = m.width as i32;
+            let gh = m.height as i32;
+            let adv = m.advance_width;
+
+            for row in 0..gh {
+                let dy = gy0 + row;
+                if dy < 0 || dy >= h {
+                    continue;
+                }
+                let src_row = (row * gw) as usize;
+                let dst_row = (dy * w) as usize;
+                for col in 0..gw {
+                    let dx = gx0 + col;
+                    if dx < 0 || dx >= w {
+                        continue;
+                    }
+                    let cov = bmp[src_row + col as usize];
+                    if cov == 0 {
+                        continue;
+                    }
+                    let alpha = ((cov as u32) * (c.3 as u32) + 127) / 255;
+                    let inv = 255 - alpha;
+                    let idx = (dst_row + dx as usize) * 4;
+                    // tiny-skia stores premultiplied RGBA
+                    let sr = (c.0 as u32 * alpha + 127) / 255;
+                    let sg = (c.1 as u32 * alpha + 127) / 255;
+                    let sb = (c.2 as u32 * alpha + 127) / 255;
+                    data[idx] = (sr + (data[idx] as u32 * inv + 127) / 255).min(255) as u8;
+                    data[idx + 1] = (sg + (data[idx + 1] as u32 * inv + 127) / 255).min(255) as u8;
+                    data[idx + 2] = (sb + (data[idx + 2] as u32 * inv + 127) / 255).min(255) as u8;
+                    data[idx + 3] = 255;
+                }
+            }
+            pen_x += adv;
+        }
+    }
+
+    pub fn draw_text_centered(
+        &mut self,
+        fonts: &mut FontCache,
+        text: &str,
+        cx: f32,
+        baseline_y: f32,
+        px: f32,
+        bold: bool,
+        c: Rgba,
+    ) {
+        let tw = fonts.measure(text, px, bold);
+        self.draw_text(fonts, text, cx - tw * 0.5, baseline_y, px, bold, c);
+    }
+
+    pub fn draw_text_right(
+        &mut self,
+        fonts: &mut FontCache,
+        text: &str,
+        rx: f32,
+        baseline_y: f32,
+        px: f32,
+        bold: bool,
+        c: Rgba,
+    ) {
+        let tw = fonts.measure(text, px, bold);
+        self.draw_text(fonts, text, rx - tw, baseline_y, px, bold, c);
+    }
+
+    /// Blit packed RGB24 image into canvas rect (dst_x, dst_y, dst_w, dst_h) using nearest scaling.
+    pub fn blit_rgb24(
+        &mut self,
+        src: &[u8],
+        src_w: usize,
+        src_h: usize,
+        dst_x: i32,
+        dst_y: i32,
+        dst_w: i32,
+        dst_h: i32,
+    ) {
+        if src_w == 0 || src_h == 0 || dst_w <= 0 || dst_h <= 0 {
+            return;
+        }
+        let cw = self.w as i32;
+        let ch = self.h as i32;
+        let out = self.pixmap.data_mut();
+        for dy in 0..dst_h {
+            let py = dst_y + dy;
+            if py < 0 || py >= ch {
+                continue;
+            }
+            let sy = (dy as usize * src_h) / dst_h as usize;
+            let srow = sy * src_w * 3;
+            let drow = (py * cw) as usize;
+            for dx in 0..dst_w {
+                let px = dst_x + dx;
+                if px < 0 || px >= cw {
+                    continue;
+                }
+                let sx = (dx as usize * src_w) / dst_w as usize;
+                let si = srow + sx * 3;
+                let di = (drow + px as usize) * 4;
+                out[di] = src[si];
+                out[di + 1] = src[si + 1];
+                out[di + 2] = src[si + 2];
+                out[di + 3] = 255;
+            }
+        }
+    }
+
+    /// Copy RGBA pixmap into Wayland XRGB8888 (little-endian B, G, R, X) shared memory buffer.
+    pub fn copy_to_xrgb8888(&self, dst: &mut [u8]) {
+        let src = self.pixmap.data();
+        let n = src.len().min(dst.len()) / 4;
+        for i in 0..n {
+            let o = i * 4;
+            dst[o] = src[o + 2]; // B
+            dst[o + 1] = src[o + 1]; // G
+            dst[o + 2] = src[o]; // R
+            dst[o + 3] = 255; // X
+        }
+    }
+
+    /// Draw crisp vector icons for the Cat S22 Flip app grid and nav bar.
+    pub fn draw_icon(&mut self, kind: &str, cx: f32, cy: f32, s: f32, color: Rgba) {
+        match kind {
+            "camera" => {
+                self.fill_rrect(cx - s * 0.45, cy - s * 0.25, s * 0.9, s * 0.62, s * 0.12, color);
+                self.fill_rrect(cx - s * 0.2, cy - s * 0.40, s * 0.4, s * 0.2, s * 0.06, color);
+                self.fill_circle(cx, cy + s * 0.06, s * 0.21, C_BG);
+                self.fill_circle(cx, cy + s * 0.06, s * 0.12, C_BLUE);
+            }
+            "phone" => {
+                self.fill_rrect(cx - s * 0.24, cy - s * 0.42, s * 0.48, s * 0.84, s * 0.12, color);
+                self.fill_rrect(cx - s * 0.17, cy - s * 0.28, s * 0.34, s * 0.48, s * 0.04, C_BG);
+                self.fill_circle(cx, cy + s * 0.30, s * 0.06, C_BG);
+            }
+            "settings" => {
+                self.stroke_circle(cx, cy, s * 0.30, s * 0.14, color);
+                for i in 0..8 {
+                    let a = (i as f32) * std::f32::consts::FRAC_PI_4;
+                    let x1 = cx + a.cos() * s * 0.30;
+                    let y1 = cy + a.sin() * s * 0.30;
+                    let x2 = cx + a.cos() * s * 0.44;
+                    let y2 = cy + a.sin() * s * 0.44;
+                    self.draw_line(x1, y1, x2, y2, s * 0.11, color);
+                }
+            }
+            "browser" => {
+                self.stroke_circle(cx, cy, s * 0.38, s * 0.08, color);
+                self.draw_line(cx - s * 0.38, cy, cx + s * 0.38, cy, s * 0.06, color);
+                self.draw_line(cx, cy - s * 0.38, cx, cy + s * 0.38, s * 0.06, color);
+                self.stroke_circle(cx, cy, s * 0.20, s * 0.05, color);
+            }
+            "files" => {
+                self.fill_rrect(cx - s * 0.42, cy - s * 0.34, s * 0.38, s * 0.20, s * 0.06, color);
+                self.fill_rrect(cx - s * 0.42, cy - s * 0.20, s * 0.84, s * 0.56, s * 0.10, color);
+                self.fill_rrect(cx - s * 0.36, cy - s * 0.04, s * 0.72, s * 0.34, s * 0.06, C_BG);
+            }
+            "photos" => {
+                self.stroke_rrect(cx - s * 0.42, cy - s * 0.32, s * 0.84, s * 0.64, s * 0.10, s * 0.08, color);
+                self.fill_circle(cx - s * 0.16, cy - s * 0.10, s * 0.09, C_AMBER);
+                self.draw_line(cx - s * 0.32, cy + s * 0.22, cx - s * 0.06, cy - s * 0.02, s * 0.08, color);
+                self.draw_line(cx - s * 0.06, cy - s * 0.02, cx + s * 0.12, cy + s * 0.14, s * 0.08, color);
+                self.draw_line(cx + s * 0.12, cy + s * 0.14, cx + s * 0.32, cy - s * 0.04, s * 0.08, color);
+            }
+            "terminal" => {
+                self.stroke_rrect(cx - s * 0.42, cy - s * 0.32, s * 0.84, s * 0.64, s * 0.10, s * 0.08, color);
+                self.draw_line(cx - s * 0.24, cy - s * 0.10, cx - s * 0.08, cy + s * 0.02, s * 0.08, color);
+                self.draw_line(cx - s * 0.08, cy + s * 0.02, cx - s * 0.24, cy + s * 0.14, s * 0.08, color);
+                self.draw_line(cx + s * 0.02, cy + s * 0.14, cx + s * 0.26, cy + s * 0.14, s * 0.08, C_AMBER);
+            }
+            "calc" => {
+                self.stroke_rrect(cx - s * 0.34, cy - s * 0.42, s * 0.68, s * 0.84, s * 0.10, s * 0.08, color);
+                self.fill_rrect(cx - s * 0.22, cy - s * 0.30, s * 0.44, s * 0.16, s * 0.04, color);
+                for r in 0..2 {
+                    for c in 0..3 {
+                        let bx = cx - s * 0.18 + (c as f32) * s * 0.18;
+                        let by = cy + s * 0.02 + (r as f32) * s * 0.18;
+                        self.fill_circle(bx, by, s * 0.055, color);
+                    }
+                }
+            }
+            "torch" => {
+                self.fill_rrect(cx - s * 0.26, cy - s * 0.42, s * 0.52, s * 0.20, s * 0.06, color);
+                self.fill_rrect(cx - s * 0.14, cy - s * 0.22, s * 0.28, s * 0.64, s * 0.08, color);
+                self.fill_circle(cx, cy + s * 0.06, s * 0.07, C_BG);
+            }
+            "home" => {
+                self.draw_line(cx - s * 0.40, cy, cx, cy - s * 0.38, s * 0.10, color);
+                self.draw_line(cx, cy - s * 0.38, cx + s * 0.40, cy, s * 0.10, color);
+                self.fill_rrect(cx - s * 0.28, cy, s * 0.56, s * 0.38, s * 0.06, color);
+                self.fill_rrect(cx - s * 0.08, cy + s * 0.14, s * 0.16, s * 0.24, s * 0.03, C_BG);
+            }
+            "power" => {
+                self.stroke_circle(cx, cy + s * 0.05, s * 0.32, s * 0.09, color);
+                self.draw_line(cx, cy - s * 0.40, cx, cy, s * 0.10, color);
+            }
+            "wifi" => {
+                self.fill_circle(cx, cy + s * 0.28, s * 0.08, color);
+                self.draw_line(cx - s * 0.18, cy + s * 0.10, cx, cy - s * 0.02, s * 0.08, color);
+                self.draw_line(cx, cy - s * 0.02, cx + s * 0.18, cy + s * 0.10, s * 0.08, color);
+                self.draw_line(cx - s * 0.36, cy - s * 0.08, cx, cy - s * 0.28, s * 0.08, color);
+                self.draw_line(cx, cy - s * 0.28, cx + s * 0.36, cy - s * 0.08, s * 0.08, color);
+            }
+            "bt" => {
+                self.draw_line(cx, cy - s * 0.38, cx, cy + s * 0.38, s * 0.08, color);
+                self.draw_line(cx, cy - s * 0.38, cx + s * 0.24, cy - s * 0.14, s * 0.08, color);
+                self.draw_line(cx + s * 0.24, cy - s * 0.14, cx - s * 0.20, cy + s * 0.18, s * 0.08, color);
+                self.draw_line(cx - s * 0.20, cy - s * 0.18, cx + s * 0.24, cy + s * 0.14, s * 0.08, color);
+                self.draw_line(cx + s * 0.24, cy + s * 0.14, cx, cy + s * 0.38, s * 0.08, color);
+            }
+            _ => {
+                self.fill_circle(cx, cy, s * 0.30, color);
+            }
+        }
+    }
+}

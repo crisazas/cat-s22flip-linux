@@ -1,12 +1,12 @@
 #!/bin/sh
 # Cat S22 Flip Catacomb compositor startup & hardware bindings (/etc/catacomb/initrc)
 
-# Lock portrait orientation and crisp 1.25 scale for 480x640 (2.8") DSI panel.
+# Lock portrait orientation and native 1:1 scale (480x640) for our native Rust shell.
 # Delay 1s so the real DSI-1 output is initialized before setting scale.
 (
 	sleep 1
 	catacomb msg orientation --lock portrait
-	catacomb msg scale 1.25
+	catacomb msg scale 1
 ) &
 
 # Reusable themed on-screen keyboard command
@@ -15,15 +15,15 @@ WVKBD="wvkbd-mobintl --wayland-layer top -R 0 -L 220 \
 	--press ffb300 --press-sp ffb300 \
 	--text ffffff --text-sp ffb300 --text-press 0b0e14 --text-press-sp 0b0e14"
 
-# Power button: hold 0.5s -> vibrate + open tzompantli app drawer
+# Power button: hold 0.5s -> vibrate + open System & Power tab
 catacomb msg bind-key --trigger press '*' XF86PowerOff sh -c \
 	'sleep 0 0 0 0 0 0 0 0.5 &&
 		if [ "$(catacomb msg dpms)" = "on" ]; then
-			tremor 90 0 1; tzompantli
+			tremor 90 0 1; /usr/local/bin/cat-s22flip-shell --system
 		fi'
 
 # Power button: short tap -> toggle display DPMS + keypad backlight
-# (also rescues screen brightness if slider was dragged to 0)
+# (also rescues brightness >= 25 and scale = 1 if ever altered)
 catacomb msg bind-key --trigger release '*' XF86PowerOff sh -c \
 	'if pkill -SIGINT -xf "sleep 0 0 0 0 0 0 0 0.5"; then
 		if [ "$(catacomb msg dpms)" = "on" ]; then
@@ -32,8 +32,8 @@ catacomb msg bind-key --trigger release '*' XF86PowerOff sh -c \
 		else
 			bl=$(cat /sys/class/backlight/backlight/brightness 2>/dev/null || echo 140)
 			[ "$bl" -lt 25 ] && echo 140 > /sys/class/backlight/backlight/brightness 2>/dev/null || true
-			sc=$(catacomb msg scale 2>/dev/null || echo 1.25)
-			[ "$sc" = "0" ] && catacomb msg scale 1.25 2>/dev/null || true
+			sc=$(catacomb msg scale 2>/dev/null || echo 1)
+			[ "$sc" = "0" ] && catacomb msg scale 1 2>/dev/null || true
 			echo 1 > /sys/class/leds/white:kbd_backlight/brightness 2>/dev/null || true
 			catacomb msg dpms on
 		fi
@@ -43,7 +43,7 @@ catacomb msg bind-key --trigger release '*' XF86PowerOff sh -c \
 catacomb msg bind-key --trigger press '*' XF86PowerOff+XF86AudioRaiseVolume sh -c \
 	'pkill -SIGINT -xf "sleep 0 0 0 0 0 0 0 0.5";
 	echo 160 > /sys/class/backlight/backlight/brightness 2>/dev/null || true;
-	catacomb msg scale 1.25 2>/dev/null || true;
+	catacomb msg scale 1 2>/dev/null || true;
 	catacomb msg dpms on 2>/dev/null || true;
 	dunstify -t 1200 "Display" "Brightness & Scale restored"'
 
@@ -65,13 +65,13 @@ catacomb msg bind-key --trigger repeat '*' XF86AudioLowerVolume \
 catacomb msg bind-key '*' XF86AudioMicMute sh -c \
 	'tremor 60 0 1; /usr/local/bin/cat-s22flip-osd torch'
 
-# Physical Home button & bottom-corner swipe-up gestures -> open tzompantli app drawer
-catacomb msg bind-key '*' XF86HomePage sh -c \
-	'pkill -x tzompantli 2>/dev/null || tzompantli'
-catacomb msg bind-gesture '*' bottom-right middle-right sh -c \
-	'pkill -x tzompantli 2>/dev/null || tzompantli'
-catacomb msg bind-gesture '*' bottom-left middle-left sh -c \
-	'pkill -x tzompantli 2>/dev/null || tzompantli'
+# Physical Home button & bottom-corner swipe-up gestures -> bring Rust Home shell forward
+catacomb msg bind-key '*' XF86HomePage /usr/local/bin/cat-s22flip-shell --home
+catacomb msg bind-gesture '*' bottom-right middle-right /usr/local/bin/cat-s22flip-shell --home
+catacomb msg bind-gesture '*' bottom-left middle-left /usr/local/bin/cat-s22flip-shell --home
+
+# Physical Call / Phone button -> open Phone Dialer tab
+catacomb msg bind-key '*' XF86Phone /usr/local/bin/cat-s22flip-shell --dialer
 
 # Virtual keyboard lifecycle managed by Catacomb
 catacomb msg bind-key '*' EnableVirtualKeyboard \
@@ -86,14 +86,13 @@ swayidle -w \
 	timeout 180 'echo 0 > /sys/class/leds/white:kbd_backlight/brightness 2>/dev/null || true; catacomb msg dpms off' \
 	resume 'echo 1 > /sys/class/leds/white:kbd_backlight/brightness 2>/dev/null || true; catacomb msg dpms on' &
 
-# Wallpaper, notifications, top panel (quick settings), OSK, and flip-lid watcher
-tabula -i /usr/share/wallpapers/postmarketos.jpg &
+# Notifications, OSK, and flip-lid watcher
 dunst -conf /etc/cat-s22flip/dunstrc &
 $WVKBD --hidden --auto &
-epitaph &
 /usr/local/bin/cat-s22flip-lid-watch &
 
-# Show app drawer on startup so apps are immediately visible
-(sleep 1.4 && tzompantli) &
+# Native Rust top status bar (480x36 Layer::Top) and Home desktop shell
+(sleep 1.1 && /usr/local/bin/cat-s22flip-shell --bar) &
+(sleep 1.4 && /usr/local/bin/cat-s22flip-shell --home) &
 
 wait

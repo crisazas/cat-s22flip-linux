@@ -1,0 +1,21 @@
+[package]
+name = "cat-s22flip-shell"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Native Rust Wayland mobile shell, status bar, quick settings, dialer, and dual-camera app for Cat S22 Flip on Catacomb"
+
+[dependencies]
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+tiny-skia = "0.11"
+fontdue = "0.9"
+jpeg-encoder = "0.6"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

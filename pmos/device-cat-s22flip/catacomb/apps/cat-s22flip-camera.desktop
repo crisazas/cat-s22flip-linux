@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Camera
 Comment=Rear 5MP & Front 2MP Camera
-Exec=/usr/local/bin/cat-s22flip-camera
+Exec=/usr/local/bin/cat-s22flip-shell --camera
 Icon=cat-s22flip-camera
 Terminal=false
 Type=Application

@@ -467,3 +467,65 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
     used out of `1847 MiB` (`1.48 GiB` available), crisp `grim` lockscreen
     rendering with SIM, Wi-Fi, Bluetooth, and battery charging indicators on
     Adreno 308 GPU.
+
+
+## Session 16 — Native Rust Wayland Shell (`cat-s22flip-shell`) on Catacomb
+
+- **Why:** Phosh 0.59 on Adreno 308 / QM215 suffered from GTK4 GL GPU lockups
+  (`hangcheck detected gpu lockup rb 0`) and launcher stutter, while stock
+  Catacomb (`tabula` + `epitaph` + `tzompantli`) left an empty desktop and
+  included an `epitaph` display-scale slider that could be dragged to `0`.
+- **Built 100% Native Rust Wayland Mobile Shell (`ui/cat-s22flip-shell/`):**
+  - Cross-compiled statically for `aarch64-unknown-linux-musl` (`rustc 1.100.0`,
+    `rust-lld` + `+crt-static`, `1.3 MiB` stripped static ELF, zero Python/GTK
+    runtime dependencies).
+  - Pure Rust `wayland-client 0.31` + `wlr-layer-shell` + `xdg-shell` +
+    double-buffered `memfd_create` `wl_shm` (`XRGB8888`), anti-aliased
+    `tiny-skia 0.11` vector graphics/icons, `fontdue 0.9` TTF rendering
+    (`/usr/share/fonts/dejavu/DejaVuSans{,-Bold}.ttf`), and pure-Rust
+    `jpeg-encoder 0.6` photo saving.
+  - Modes:
+    - `--bar`: `wlr-layer-shell` `Layer::Top` `480x36` (`exclusive_zone = 36`)
+      live status bar (clock, `[abc/ABC/123]` multitap indicator, torch badge,
+      volume, Bluetooth, Wi-Fi, and battery `%` + charging state from
+      `/sys/class/power_supply/pm8916-bms-vm`). Tap left for Home, tap right
+      for Quick Settings.
+    - `--home` / `--settings` / `--dialer` / `--system`: Single-instance
+      `xdg-shell` fullscreen shell (`480x604` at native `catacomb msg scale 1`)
+      with 4 bottom navigation tabs:
+      - **Home:** Hero clock/date/Wi-Fi/Torch/Battery card + 3×3 tactile &
+        D-pad/1–9 app grid (`Camera`, `Phone`, `Settings`, `Browser`/`netsurf`,
+        `Files`/`pcmanfm`, `Photos`/`imv`, `Terminal`/`foot`, `Calc`/`galculator`,
+        `Torch`).
+      - **Quick Settings:** Safe-minimum brightness slider (`20..255`), PipeWire
+        volume slider, 3-way audio port switcher (`Speaker`/`Earpiece`/`Headset`),
+        Wi-Fi ON/OFF + built-in network scanner & password dialog, Bluetooth
+        ON/OFF + device scanner, Flashlight, Keypad Backlight, and Outer Cover
+        Clock preview.
+      - **Phone:** Touch + physical keypad dialer + ANSI-clean `mmcli -m any -K`
+        4G modem status.
+      - **System:** Live kernel/RAM/battery/CPU temp/uptime/IPs/camera status +
+        2-tap confirmed Suspend, Reboot, and Power Off.
+    - `--camera`: Native Wayland dual-camera viewfinder streaming directly from
+      `cat-s22flip-camcap` (`Rear 5MP GC5035` ↔ `Front 2MP GC02M2`), LED torch
+      toggle, instant JPEG save to `~/Pictures/`, gallery (`imv`), and Back.
+- **Catacomb Integration (`pmos/device-cat-s22flip/catacomb/`):**
+  - Updated `/etc/catacomb/initrc` to native `scale 1` (`480x640`), replacing
+    `tabula` + `epitaph` + `tzompantli` with `cat-s22flip-shell --bar` and
+    `cat-s22flip-shell --home`, and binding `XF86HomePage`/bottom corner swipes
+    to `--home`, `XF86Phone` to `--dialer`, and `XF86PowerOff` hold to
+    `--system` (short tap toggles DPMS with brightness `>= 25` and `scale 1`
+    guard).
+  - Added `GSK_RENDERER=cairo` to `catacomb-session` to protect against Adreno
+    308 GTK4 GL hangs in any third-party GTK4 app.
+- **Live Hardware Verification (`cat@172.16.42.1`, `tinydm` -> `catacomb-cat-s22flip.desktop`):**
+  - Verified live via `grim` screenshots of all views (`Home`, `Quick Settings`,
+    `Phone`, `System`, `Camera`): crisp 1:1 `480x640` rendering, `+100%` live
+    battery charging indicator, `4G Modem (No SIM)` ANSI-free status, live rear
+    `GC5035` viewfinder, `362 MiB` used / `1385 MiB` available RAM (`free -m`),
+    zero flicker, zero GPU hangs.
+- **Pending:**
+  - Verify live voice call audio and SIM registration once a SIM card is
+    inserted.
+  - Package `cat-s22flip-shell` + Catacomb session cleanly into `APKBUILD` for
+    reproducible `pmbootstrap` builds.

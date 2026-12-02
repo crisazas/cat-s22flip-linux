@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Settings
 Comment=Display, Audio, Bluetooth & System Controls
-Exec=/usr/local/bin/cat-s22flip-settings
+Exec=/usr/local/bin/cat-s22flip-shell --settings
 Icon=cat-s22flip-settings
 Terminal=false
 Type=Application

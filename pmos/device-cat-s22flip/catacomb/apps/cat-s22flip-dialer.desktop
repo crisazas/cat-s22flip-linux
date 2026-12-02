@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Phone
 Comment=Cellular Dialer & Modem Status
-Exec=/usr/local/bin/cat-s22flip-dialer
+Exec=/usr/local/bin/cat-s22flip-shell --dialer
 Icon=cat-s22flip-phone
 Terminal=false
 Type=Application
