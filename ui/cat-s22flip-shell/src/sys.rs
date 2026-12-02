@@ -705,6 +705,101 @@ pub fn take_screenshot_delayed() {
     launch_detached("/usr/local/bin/cat-s22flip-shot", &["--delay"]);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ApkKind {
+    Alpine,
+    Android,
+    Unknown,
+}
+
+/// Inspect magic bytes of a `.apk` file to distinguish Alpine Linux packages
+/// (gzip 0x1f 0x8b or apk v3 ADB "ADB") from Android APK ZIP archives ("PK\x03\x04").
+pub fn inspect_apk_file(path: &std::path::Path) -> ApkKind {
+    let Ok(mut f) = fs::File::open(path) else {
+        return ApkKind::Unknown;
+    };
+    use std::io::Read;
+    let mut hdr = [0u8; 4];
+    let n = f.read(&mut hdr).unwrap_or(0);
+    if n >= 2 && hdr[0] == 0x1f && hdr[1] == 0x8b {
+        ApkKind::Alpine
+    } else if n >= 3 && &hdr[..3] == b"ADB" {
+        ApkKind::Alpine
+    } else if n >= 4 && hdr[0] == b'P' && hdr[1] == b'K' && hdr[2] == 3 && hdr[3] == 4 {
+        ApkKind::Android
+    } else {
+        ApkKind::Unknown
+    }
+}
+
+fn summarize_apk_error(stdout: &[u8], stderr: &[u8]) -> String {
+    let se = String::from_utf8_lossy(stderr);
+    let so = String::from_utf8_lossy(stdout);
+    for text in [&se, &so] {
+        for line in text.lines() {
+            let l = line.trim();
+            if l.starts_with("ERROR:") || l.contains("no such package") || l.contains("permission") || l.contains("password") {
+                return l.trim_start_matches("ERROR:").trim().to_string();
+            }
+        }
+    }
+    for text in [&se, &so] {
+        if let Some(l) = text.lines().map(|x| x.trim()).find(|x| !x.is_empty()) {
+            return l.to_string();
+        }
+    }
+    "apk command failed".to_string()
+}
+
+pub fn apk_manage_pkg(pkg: &str, remove: bool) -> Result<String, String> {
+    let sub = if remove { "del" } else { "add" };
+    let res = Command::new("sudo")
+        .args(["-n", "/sbin/apk", sub, pkg])
+        .stdin(Stdio::null())
+        .output();
+    match res {
+        Ok(o) if o.status.success() => Ok(if remove {
+            format!("Removed {}", pkg)
+        } else {
+            format!("Installed {}", pkg)
+        }),
+        Ok(o) => Err(summarize_apk_error(&o.stdout, &o.stderr)),
+        Err(e) => Err(format!("sudo/apk error: {}", e)),
+    }
+}
+
+pub fn apk_update_index() -> Result<String, String> {
+    let res = Command::new("sudo")
+        .args(["-n", "/sbin/apk", "update"])
+        .stdin(Stdio::null())
+        .output();
+    match res {
+        Ok(o) if o.status.success() => Ok("apk repository index updated".into()),
+        Ok(o) => Err(summarize_apk_error(&o.stdout, &o.stderr)),
+        Err(e) => Err(format!("sudo/apk error: {}", e)),
+    }
+}
+
+pub fn install_local_apk(path: &std::path::Path) -> Result<String, String> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("package.apk");
+    if inspect_apk_file(path) == ApkKind::Android {
+        return Err("Android .apk (ZIP) needs Waydroid, not Alpine apk".into());
+    }
+    let ps = path.to_string_lossy().to_string();
+    let res = Command::new("sudo")
+        .args(["-n", "/sbin/apk", "add", "--allow-untrusted", &ps])
+        .stdin(Stdio::null())
+        .output();
+    match res {
+        Ok(o) if o.status.success() => Ok(format!("Installed {}", name)),
+        Ok(o) => Err(summarize_apk_error(&o.stdout, &o.stderr)),
+        Err(e) => Err(format!("sudo/apk error: {}", e)),
+    }
+}
+
 pub fn toggle_osk() {
     thread::spawn(|| {
         let killed = Command::new("pkill")

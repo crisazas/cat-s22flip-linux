@@ -543,6 +543,8 @@ pub fn handle_hardware_button(btn: &str) {
                     send_app_ipc("files", "back");
                 } else if w.app_id.starts_with("cat-s22flip-games") {
                     send_app_ipc("games", "back");
+                } else if w.app_id.starts_with("cat-s22flip-apps") {
+                    send_app_ipc("apps", "back");
                 } else if w.app_id.starts_with("cat-s22flip-camera")
                     || w.app_id.starts_with("cat-s22flip-notifs")
                 {

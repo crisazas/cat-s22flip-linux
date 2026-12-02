@@ -1,12 +1,15 @@
 use std::ffi::CString;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::gfx::{Canvas, FontCache, Rgba};
 use crate::sway::{sway_cmd, sway_launch_or_focus};
 use crate::sys::{
-    bt_share_file, claim_single_instance, haptic_if, launch_detached, list_bt_paired, take_app_ipc,
+    bt_share_file, claim_single_instance, haptic_if, inspect_apk_file, install_local_apk,
+    launch_detached, list_bt_paired, take_app_ipc, ApkKind,
 };
 use crate::theme::{Prefs, Theme};
 use crate::ui_gallery::draw_bt_picker;
@@ -131,6 +134,8 @@ pub fn run_files() {
     let mut status_msg = String::new();
     let mut text_viewer: Option<(String, Vec<String>, usize)> = None;
     let mut bt_modal: Option<(PathBuf, Vec<(String, String)>, usize)> = None;
+    let mut apk_modal: Option<(PathBuf, String, u64, ApkKind, usize)> = None; // usize: 0=Cancel, 1=Install
+    let apk_job: Arc<Mutex<(bool, Option<String>)>> = Arc::new(Mutex::new((false, None)));
     let mut dirty = true;
     let mut last_tick = Instant::now();
 
@@ -161,6 +166,7 @@ pub fn run_files() {
                              scroll: &mut usize,
                              show_hidden: bool,
                              text_viewer: &mut Option<(String, Vec<String>, usize)>,
+                             apk_modal: &mut Option<(PathBuf, String, u64, ApkKind, usize)>,
                              status_msg: &mut String| {
             let Some(item) = entries.get(*selected).cloned() else {
                 return;
@@ -174,7 +180,10 @@ pub fn run_files() {
             } else {
                 let ext = ext_of(&item.path);
                 let ps = item.path.to_string_lossy().to_string();
-                if matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
+                if ext == "apk" {
+                    let kind = inspect_apk_file(&item.path);
+                    *apk_modal = Some((item.path, item.name, item.size, kind, 1));
+                } else if matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
                     launch_detached("/usr/local/bin/cat-s22flip-shell", &["--gallery", &ps]);
                     sway_cmd("workspace number 7");
                 } else if matches!(
@@ -196,6 +205,37 @@ pub fn run_files() {
             }
         };
 
+        let start_apk_install = |path: PathBuf, name: String, job: Arc<Mutex<(bool, Option<String>)>>, status_msg: &mut String| {
+            {
+                let mut g = job.lock().unwrap();
+                if g.0 {
+                    return;
+                }
+                g.0 = true;
+                g.1 = None;
+            }
+            *status_msg = format!("Installing {}...", name);
+            thread::spawn(move || {
+                let res = install_local_apk(&path);
+                let msg = match res {
+                    Ok(m) => m,
+                    Err(e) => e,
+                };
+                let mut g = job.lock().unwrap();
+                g.0 = false;
+                g.1 = Some(msg);
+            });
+        };
+
+        // Pick up completed background .apk installation message
+        {
+            let mut g = apk_job.lock().unwrap();
+            if let Some(done_msg) = g.1.take() {
+                status_msg = done_msg;
+                dirty = true;
+            }
+        }
+
         for ev in events {
             match ev {
                 InputEvent::Close => win.state.closed = true,
@@ -208,6 +248,32 @@ pub fn run_files() {
                 }
                 InputEvent::Key(act) => {
                     haptic_if(prefs.haptics, 12);
+                    if let Some((fpath, fname, _, _, btn_sel)) = apk_modal.as_mut() {
+                        match act {
+                            KeyAction::Back => {
+                                apk_modal = None;
+                            }
+                            KeyAction::Left | KeyAction::Right | KeyAction::Up | KeyAction::Down => {
+                                *btn_sel = if *btn_sel == 0 { 1 } else { 0 };
+                            }
+                            KeyAction::Enter => {
+                                let do_inst = *btn_sel == 1;
+                                let p = fpath.clone();
+                                let n = fname.clone();
+                                apk_modal = None;
+                                if do_inst {
+                                    start_apk_install(p, n, Arc::clone(&apk_job), &mut status_msg);
+                                }
+                            }
+                            KeyAction::Home => {
+                                apk_modal = None;
+                                sway_cmd("workspace number 1");
+                            }
+                            _ => {}
+                        }
+                        dirty = true;
+                        continue;
+                    }
                     if let Some((fpath, devs, bsel)) = bt_modal.as_mut() {
                         match act {
                             KeyAction::Back | KeyAction::Left => {
@@ -299,6 +365,7 @@ pub fn run_files() {
                                 &mut scroll,
                                 show_hidden,
                                 &mut text_viewer,
+                                &mut apk_modal,
                                 &mut status_msg,
                             );
                             dirty = true;
@@ -338,6 +405,20 @@ pub fn run_files() {
                 }
                 InputEvent::TouchUp(x, y) => {
                     haptic_if(prefs.haptics, 14);
+                    if let Some((fpath, fname, _, _, _)) = apk_modal.clone() {
+                        if y >= 316.0 && y <= 370.0 {
+                            if x < w * 0.5 {
+                                apk_modal = None;
+                            } else {
+                                apk_modal = None;
+                                start_apk_install(fpath, fname, Arc::clone(&apk_job), &mut status_msg);
+                            }
+                        } else if x < 28.0 || x > w - 28.0 || y < 170.0 || y > 392.0 {
+                            apk_modal = None;
+                        }
+                        dirty = true;
+                        continue;
+                    }
                     if let Some((fpath, devs, _)) = bt_modal.clone() {
                         if x < 20.0 || x > w - 20.0 || y < 86.0 || y > h - 74.0 {
                             bt_modal = None;
@@ -410,6 +491,7 @@ pub fn run_files() {
                                     &mut scroll,
                                     show_hidden,
                                     &mut text_viewer,
+                                    &mut apk_modal,
                                     &mut status_msg,
                                 );
                             } else {
@@ -506,7 +588,9 @@ pub fn run_files() {
 
         if let Some(cmd) = take_app_ipc("files") {
             if cmd == "back" {
-                if bt_modal.is_some() {
+                if apk_modal.is_some() {
+                    apk_modal = None;
+                } else if bt_modal.is_some() {
                     bt_modal = None;
                 } else if text_viewer.is_some() {
                     text_viewer = None;
@@ -560,6 +644,9 @@ pub fn run_files() {
             }
             if let Some((_, devs, bsel)) = &bt_modal {
                 draw_bt_picker(&mut canvas, &mut fonts, &th, devs, *bsel);
+            }
+            if let Some((_, fname, fsize, kind, btn_sel)) = &apk_modal {
+                draw_apk_modal(&mut canvas, &mut fonts, &th, fname, *fsize, *kind, *btn_sel);
             }
             win.present(&canvas);
             dirty = false;
@@ -709,7 +796,9 @@ fn draw_files(
                 ("DIR", th.accent)
             } else {
                 let ext = ext_of(&e.path);
-                if matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
+                if ext == "apk" {
+                    ("APK", th.ok)
+                } else if matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
                     ("IMG", th.ok)
                 } else if matches!(ext.as_str(), "mp4" | "mkv" | "webm") {
                     ("VID", th.info)
@@ -760,6 +849,62 @@ fn draw_files(
 
     if !status_msg.is_empty() {
         c.fill_rrect(16.0, h - 86.0, w - 32.0, 26.0, 6.0, th.surface_hi);
-        c.draw_text_centered(fonts, status_msg, w * 0.5, h - 69.0, 12.0, true, th.accent);
+        let msg = if status_msg.len() > 46 {
+            format!("{}...", &status_msg[..44])
+        } else {
+            status_msg.to_string()
+        };
+        c.draw_text_centered(fonts, &msg, w * 0.5, h - 69.0, 12.0, true, th.accent);
     }
+}
+
+fn draw_apk_modal(
+    c: &mut Canvas,
+    fonts: &mut FontCache,
+    th: &Theme,
+    fname: &str,
+    size: u64,
+    kind: ApkKind,
+    btn_sel: usize,
+) {
+    let w = c.w as f32;
+    let h = c.h as f32;
+    c.fill_rect(0.0, 0.0, w, h, Rgba(0, 0, 0, 180));
+    c.fill_rrect(28.0, 170.0, w - 56.0, 220.0, th.radius, th.surface);
+    c.stroke_rrect(28.0, 170.0, w - 56.0, 220.0, th.radius, 2.0, th.accent);
+
+    c.draw_text_centered(fonts, "Install Package (.apk)?", w * 0.5, 206.0, 17.5, true, th.accent);
+    let short = if fname.len() > 30 {
+        format!("{}...", &fname[..28])
+    } else {
+        fname.to_string()
+    };
+    c.draw_text_centered(fonts, &short, w * 0.5, 240.0, 14.5, true, th.text);
+    let (kstr, kcol) = match kind {
+        ApkKind::Alpine => ("Alpine Linux package (--allow-untrusted)", th.ok),
+        ApkKind::Android => ("Android APK (needs Waydroid, not Alpine)", th.danger),
+        ApkKind::Unknown => ("Local .apk package", th.muted),
+    };
+    c.draw_text_centered(fonts, kstr, w * 0.5, 268.0, 12.0, true, kcol);
+    c.draw_text_centered(fonts, &format!("Size: {}", fmt_size(size)), w * 0.5, 294.0, 12.0, false, th.muted);
+
+    let bw = (w - 92.0) * 0.5;
+    let c_sel = btn_sel == 0;
+    let i_sel = btn_sel == 1;
+
+    c.fill_rrect(40.0, 320.0, bw, 46.0, th.radius_sm, if c_sel { th.surface_hi } else { th.bg });
+    c.stroke_rrect(40.0, 320.0, bw, 46.0, th.radius_sm, if c_sel { 2.5 } else { 1.0 }, if c_sel { th.accent } else { th.border });
+    c.draw_text_centered(fonts, "Cancel", 40.0 + bw * 0.5, 349.0, 14.5, true, th.text);
+
+    c.fill_rrect(52.0 + bw, 320.0, bw, 46.0, th.radius_sm, if i_sel { th.ok } else { th.surface_hi });
+    c.stroke_rrect(52.0 + bw, 320.0, bw, 46.0, th.radius_sm, if i_sel { 2.5 } else { 1.0 }, if i_sel { th.accent } else { th.border });
+    c.draw_text_centered(
+        fonts,
+        "Install",
+        52.0 + bw + bw * 0.5,
+        349.0,
+        14.5,
+        true,
+        if i_sel { Rgba(12, 16, 22, 255) } else { th.ok },
+    );
 }

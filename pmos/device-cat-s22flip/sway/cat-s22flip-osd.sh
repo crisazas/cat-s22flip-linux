@@ -26,7 +26,56 @@ focus_or_launch() {
 	fi
 }
 
+VOL_UP_FLAG="/tmp/cat-s22flip-vol-up.held"
+VOL_DN_FLAG="/tmp/cat-s22flip-vol-dn.held"
+VOL_CHORD_FLAG="/tmp/cat-s22flip-vol-chord.flag"
+
+flag_fresh() {
+	# True if flag file exists and was written within the last 3 seconds
+	[ -f "$1" ] || return 1
+	now=$(date +%s)
+	ts=$(cat "$1" 2>/dev/null || echo 0)
+	[ $((now - ts)) -le 3 ]
+}
+
 case "${1:-}" in
+	vol-up-press)
+		date +%s > "$VOL_UP_FLAG"
+		if flag_fresh "$VOL_DN_FLAG"; then
+			date +%s > "$VOL_CHORD_FLAG"
+			/usr/local/bin/cat-s22flip-shot &
+		fi
+		;;
+	vol-down-press)
+		date +%s > "$VOL_DN_FLAG"
+		if flag_fresh "$VOL_UP_FLAG"; then
+			date +%s > "$VOL_CHORD_FLAG"
+			/usr/local/bin/cat-s22flip-shot &
+		fi
+		;;
+	vol-up-release)
+		rm -f "$VOL_UP_FLAG"
+		if flag_fresh "$VOL_CHORD_FLAG"; then
+			[ ! -f "$VOL_DN_FLAG" ] && rm -f "$VOL_CHORD_FLAG"
+			exit 0
+		fi
+		rm -f "$VOL_CHORD_FLAG"
+		wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
+		wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ >/dev/null 2>&1 || true
+		pct=$(get_vol_pct)
+		osd vol "Volume ${pct}%" "$pct"
+		;;
+	vol-down-release)
+		rm -f "$VOL_DN_FLAG"
+		if flag_fresh "$VOL_CHORD_FLAG"; then
+			[ ! -f "$VOL_UP_FLAG" ] && rm -f "$VOL_CHORD_FLAG"
+			exit 0
+		fi
+		rm -f "$VOL_CHORD_FLAG"
+		wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- >/dev/null 2>&1 || true
+		pct=$(get_vol_pct)
+		osd vol "Volume ${pct}%" "$pct"
+		;;
 	vol-up)
 		wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
 		wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ >/dev/null 2>&1 || true

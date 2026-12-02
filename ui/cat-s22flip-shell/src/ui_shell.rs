@@ -2858,7 +2858,7 @@ fn draw_quick_main(
         th.muted,
     );
 
-    // Screenshot Action (also Side Key Hold)
+    // Screenshot Action (also Vol+ & Vol- together)
     c.fill_rrect(r_shot.x + ox, r_shot.y, r_shot.w, r_shot.h, th.radius, th.surface_hi);
     c.stroke_rrect(r_shot.x + ox, r_shot.y, r_shot.w, r_shot.h, th.radius, th.border_w, th.info);
     c.draw_text_centered(
@@ -2872,7 +2872,7 @@ fn draw_quick_main(
     );
     c.draw_text_centered(
         fonts,
-        "Hold Side Key",
+        "Vol+ & Vol-",
         r_shot.x + ox + r_shot.w * 0.5,
         r_shot.y + 47.0,
         11.5,
