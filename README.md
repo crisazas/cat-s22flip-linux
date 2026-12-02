@@ -1,5 +1,7 @@
 # Mainline Linux on the Cat S22 Flip (`cat-s22flip` / QM215)
 
+[![Build Mainline Kernel & Shell](https://github.com/crisazas/cat-s22flip-linux/actions/workflows/ci.yml/badge.svg)](https://github.com/crisazas/cat-s22flip-linux/actions/workflows/ci.yml)
+
 A reproducible **Mainline Linux 7.0.0 (`arm64`) + postmarketOS (`edge`)** port and custom native Rust Wayland mobile shell for the **Cat S22 Flip** rugged flip phone (Qualcomm QM215 / Snapdragon 215, Adreno 308 GPU, 2.8" `480×640` MIPI DSI main display, 1.44" `128×128` SPI outer cover screen, 5×5 physical matrix keypad + touchscreen).
 
 Booting autonomously via `lk2nd` + `extlinux.conf` with hardware-accelerated Sway (`WLR_RENDERER=gles2`), full PipeWire audio, 5 MP rear / 2 MP front cameras, cellular modem, Wi-Fi, Bluetooth, microSD automount, J2ME + RetroArch gaming, and a keypad-first native Rust desktop/app suite.

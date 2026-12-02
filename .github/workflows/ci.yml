@@ -1,0 +1,133 @@
+name: Build Mainline Kernel & Shell
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kernel-arm64:
+    name: Mainline Linux 7.0.0 arm64 Kernel, Drivers & DTB
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout cat-s22flip-linux
+        uses: actions/checkout@v4
+
+      - name: Install ARM64 kernel cross-compilation toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev dwarves \
+            device-tree-compiler gcc-aarch64-linux-gnu \
+            make patch cpio kmod xz-utils
+
+      - name: Fetch pinned upstream msm8916-mainline Linux commit (sources.lock)
+        run: |
+          LINUX_COMMIT=$(awk '$1=="repo" && $2=="linux" {print $3}' sources.lock)
+          test -n "$LINUX_COMMIT"
+          echo "Fetching msm8916-mainline/linux @ ${LINUX_COMMIT}"
+          mkdir -p out/src/linux
+          git -C out/src/linux init
+          git -C out/src/linux remote add origin https://github.com/msm8916-mainline/linux.git
+          git -C out/src/linux fetch --depth 1 origin "$LINUX_COMMIT"
+          git -C out/src/linux checkout --detach FETCH_HEAD
+          git -C out/src/linux rev-parse HEAD
+
+      - name: Build Image.gz, qm215-cat-s22flip.dtb, out-of-tree drivers & modules
+        run: |
+          ./scripts/build-kernel.sh --reconfig
+
+      - name: Verify built kernel artifacts & DTB round-trip
+        run: |
+          test -s out/src/linux/arch/arm64/boot/Image.gz
+          test -s out/src/linux/arch/arm64/boot/dts/qcom/qm215-cat-s22flip.dtb
+          dtc -I dtb -O dts out/src/linux/arch/arm64/boot/dts/qcom/qm215-cat-s22flip.dtb | grep -q 'st7701s'
+          dtc -I dtb -O dts out/src/linux/arch/arm64/boot/dts/qcom/qm215-cat-s22flip.dtb | grep -q 'gc5035'
+          find out/kernel-modules -name '*.ko' | sort | head -n 30
+          echo "Total built kernel modules: $(find out/kernel-modules -name '*.ko' | wc -l)"
+          ls -lh out/src/linux/arch/arm64/boot/Image.gz \
+                 out/src/linux/arch/arm64/boot/dts/qcom/qm215-cat-s22flip.dtb
+
+      - name: Upload kernel Image.gz & DTB artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cat-s22flip-kernel-arm64
+          path: |
+            out/src/linux/arch/arm64/boot/Image.gz
+            out/src/linux/arch/arm64/boot/dts/qcom/qm215-cat-s22flip.dtb
+            out/src/linux/include/config/kernel.release
+          retention-days: 14
+
+  shell-and-tools:
+    name: Native Rust Shell (musl), 5MP Camera ISP & Scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout cat-s22flip-linux
+        uses: actions/checkout@v4
+
+      - name: Install ARM64 C cross-compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+
+      - name: Setup Rust stable + aarch64-unknown-linux-musl target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+
+      - name: Cache Cargo registry & build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ui/cat-s22flip-shell/target
+          key: ${{ runner.os }}-cargo-musl-${{ hashFiles('ui/cat-s22flip-shell/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-musl-
+
+      - name: Cross-compile cat-s22flip-shell (aarch64-unknown-linux-musl)
+        run: |
+          ONLINE=1 ./scripts/build-shell.sh
+          file out/cat-s22flip-shell
+
+      - name: Cross-compile 5MP camera RAW10 ISP (cat-s22flip-camcap)
+        run: |
+          mkdir -p out
+          aarch64-linux-gnu-gcc -O3 -static -Wall -Wextra -Werror \
+            pmos/device-cat-s22flip/cat-s22flip-camcap.c -lm \
+            -o out/cat-s22flip-camcap
+          file out/cat-s22flip-camcap
+          ls -lh out/cat-s22flip-camcap
+
+      - name: Lint shell scripts & Python daemons
+        run: |
+          for f in scripts/*.sh pmos/device-cat-s22flip/*.sh pmos/device-cat-s22flip/sway/*.sh \
+                   pmos/device-cat-s22flip/cat-s22flip-lid-close \
+                   pmos/device-cat-s22flip/cat-s22flip-lid-open \
+                   pmos/device-cat-s22flip/sway/sway-cat-s22flip-session; do
+            [ -f "$f" ] || continue
+            sh -n "$f"
+          done
+          python3 -m py_compile \
+            pmos/device-cat-s22flip/cat-s22flip-multitap.py \
+            pmos/device-cat-s22flip/cat-s22flip-cover-clock.py \
+            pmos/device-cat-s22flip/sway/cat-s22flip-usb-share.py
+          echo "All shell & Python syntax checks passed."
+
+      - name: Upload shell & camera ISP artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cat-s22flip-userspace-arm64
+          path: |
+            out/cat-s22flip-shell
+            out/cat-s22flip-camcap
+          retention-days: 14

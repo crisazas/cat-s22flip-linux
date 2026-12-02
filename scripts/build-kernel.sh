@@ -198,7 +198,7 @@ mkdir -p "$mod_out"
 make modules_install INSTALL_MOD_PATH="$mod_out" INSTALL_MOD_STRIP=1
 rm -f "$mod_out"/lib/modules/*/build "$mod_out"/lib/modules/*/source
 
-# Round-trip DTB verification (AGENTS.md)
+# Round-trip DTB verification
 dtc -I dtb -O dts arch/arm64/boot/dts/qcom/qm215-cat-s22flip.dtb >/dev/null
 echo "OK: Image.gz, qm215-cat-s22flip.dtb, and modules built and verified"
 ls -la arch/arm64/boot/Image.gz arch/arm64/boot/dts/qcom/qm215-cat-s22flip.dtb

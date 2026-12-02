@@ -18,8 +18,7 @@ Port documentation. Recommended reading order for newcomers:
 | 12 | [12-phase2-lk2nd.md](12-phase2-lk2nd.md) | Phase 2: `lk2nd` Android boot header v2 bringup |
 | 13 | [13-phase3-mainline-boot.md](13-phase3-mainline-boot.md) | Phase 3: mainline Linux `arm64` boot & USB console |
 
-Outside `docs/`: [`../PLAN.md`](../PLAN.md) (phases and exit criteria) and
-[`../AGENTS.md`](../AGENTS.md) (agent workflow rules).
+Outside `docs/`: [`../README.md`](../README.md), [`../PLAN.md`](../PLAN.md) (phases and exit criteria), and [`../CREDITS.md`](../CREDITS.md).
 
 ## Sourcing Convention
 
