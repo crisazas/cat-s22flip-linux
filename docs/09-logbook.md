@@ -665,3 +665,25 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
   - Added full open-source attribution in `CREDITS.md` and in the `System` tab.
   - **Live hardware verification:** Visually verified live `grim` screenshots of Home, Notifications (with `[! 2]` unread badge), Gallery (6 decoded camera JPEGs), Files, Calculator (auto `[123]`), Apps & Store (`Installed (18)` + `Store (apk)`), Terminal (`cat-s22flip:~$`), and BadWolf (`https://example.com/`) with **`FINAL_HANGS=0`** on Adreno 308 `WLR_RENDERER=gles2`.
 
+## Session 19 — 2026-12-01 (Keypad UX Polish, Screenshots, BT OBEX Share, Performance Mode & 6-Game Arcade Suite)
+
+- **Keypad & Navigation Polish (`ui_shell.rs`, `ui_calc.rs`, `wayland.rs`, `sway.rs`):**
+  - Added D-pad access to Home hero **`FLASH`** (`home_focus = 9`) and **`ALERTS`** (`home_focus = 10`) pills (`Up` from top tile row -> `ALERTS` -> `FLASH`).
+  - Added keyboard-only close in **Multitask (`Tab::Tasks`)**: `Left`/`Right` toggles focus between the app card and its red **`X`** close button (plus **`Close All`** at the end of the list), highlighted with a solid red fill and gliding accent border; `Enter` closes the app or all apps.
+  - Added `InputEvent::FocusGained` / `FocusLost` on `wl_keyboard::Event::Enter/Leave` in `wayland.rs`; `ui_calc.rs` now automatically activates `[123]` numeric keypad mode on every focus gain, while `ui_shell.rs` avoids clobbering input mode when launching external apps.
+  - Fixed `Apps & Store` (`ui_apps.rs`) desktop launcher to resolve exact `cat-s22flip-*` app_ids/workspaces (`Files`, `Calculator`, `Camera`, `Gallery`, `Terminal`, `Notifications`, `Arcade Games`, `Settings`, `Phone`, `BadWolf`), and filtered out self (`cat-s22flip-apps.desktop`), `conky`, and obsolete `sxmo-*` / GNOME helper entries (`Installed (11)` clean list).
+  - Wired hardware `Back` IPC (`send_app_ipc` / `take_app_ipc`) for Gallery, Files, and Arcade Games so physical `Back` exits sub-views (BT picker -> 1×1 Viewer -> 3-column Grid -> Home; Game -> Arcade Menu -> Home) instead of abruptly jumping to Home.
+- **Screenshots, Performance Mode & Bluetooth OBEX File Sharing:**
+  - Added `pmos/device-cat-s22flip/sway/cat-s22flip-shot.sh`: bound to **Hold Side Key (`XF86AudioMicMute`, 0.55s)** in `sway.conf` and to the Quick Settings **`Screenshot`** tile; saves `~/Pictures/SCR_YYYYMMDD_HHMMSS.png` with haptic feedback and a `dunst` alert.
+  - Added `pmos/device-cat-s22flip/sway/cat-s22flip-perf.sh` + `cat-s22flip-apk.sudoers` rule + Quick Settings **`BALANCED` / `PERFORMANCE`** toggle (persisted in `prefs.conf` and applied at shell startup), switching CPU (`schedutil` <-> `performance`) and Adreno 308 GPU (`simple_ondemand` <-> `performance`).
+  - Installed `bluez-obexd` (`depends` in `APKBUILD`, `pkgrel=4`), auto-started `/usr/lib/bluetooth/obexd -a -r "$HOME/Downloads"` in `sway.conf`, added `cat-s22flip-bt-share.sh` (`gdbus` `org.bluez.obex` `ObjectPush1.SendFile`), and added **`BT`** share buttons + shared paired-device picker modal to both **Files (`ui_files.rs`)** and **Gallery (`ui_gallery.rs`)**.
+- **Native 6-Game Arcade Suite (`ui/cat-s22flip-shell/src/ui_games.rs`, `cat-s22flip-games.desktop`):**
+  - Ported all 6 finished MIT-licensed games from **`lframosferreira/bevy-games`** (`Copyright © 2023 lframosferreira`, MIT License) — **Snake**, **2048**, **Flappy**, **Dino Run**, **Space Invaders**, and **InkSpill** — onto our 60 FPS `tiny-skia` engine with full 5-theme sync, persistent high scores (`~/.config/cat-s22flip/scores.conf`), physical keypad (`D-pad + Enter + 1..6`) + touch controls, and full attribution in `CREDITS.md` and the Arcade footer.
+- **Live Hardware Verification (`cat@172.16.42.1`, `1.9 MB` static binary):**
+  - Verified `/usr/lib/bluetooth/obexd -a -r /home/cat/Downloads` running live.
+  - Verified passwordless `sudo -n /usr/local/bin/cat-s22flip-perf performance` (`PERF_CPU=performance`, `PERF_GPU=performance`) and `balanced` (`BAL_CPU=schedutil`, `BAL_GPU=simple_ondemand`).
+  - Verified `/usr/local/bin/cat-s22flip-shot` saved `/home/cat/Pictures/SCR_20261202_040859.png` and appeared immediately at slot #1 of `Gallery (7)` 3-column grid.
+  - Verified `CALC_LIVE_MODE=123` on Calculator focus and `HOME_LIVE_MODE=abc` on Home focus.
+  - Visually verified live `grim` screenshots of `Home`, `Quick Settings` (`BALANCED` + `Screenshot`), `Files` (`BT` toolbar), `Gallery (7)` grid, `Calculator` (`123`), `Apps & Store` (`Installed (11)`), `Arcade Games` (6 games + MIT credit), and `Multitask` (`5 active` with red `X` buttons), with **`FINAL_HANGS=0`** and `1266 MiB` available RAM.
+
+

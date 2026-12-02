@@ -645,6 +645,66 @@ pub fn take_shell_ipc() -> Option<String> {
     if t.is_empty() { None } else { Some(t) }
 }
 
+pub fn send_app_ipc(app: &str, cmd: &str) {
+    let _ = fs::write(format!("/tmp/cat-s22flip-{}.ipc", app), cmd);
+}
+
+pub fn take_app_ipc(app: &str) -> Option<String> {
+    let p = format!("/tmp/cat-s22flip-{}.ipc", app);
+    let Ok(s) = fs::read_to_string(&p) else {
+        return None;
+    };
+    let _ = fs::remove_file(&p);
+    let t = s.trim().to_string();
+    if t.is_empty() { None } else { Some(t) }
+}
+
+pub fn set_perf_mode(performance: bool) {
+    let arg = if performance { "performance" } else { "balanced" };
+    thread::spawn(move || {
+        let _ = Command::new("sudo")
+            .args(["-n", "/usr/local/bin/cat-s22flip-perf", arg])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    });
+}
+
+pub fn list_bt_paired() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let raw = run_out("bluetoothctl", &["devices", "Paired"]);
+    for line in raw.lines() {
+        let l = line.trim();
+        if let Some(rest) = l.strip_prefix("Device ") {
+            if let Some((mac, name)) = rest.split_once(' ') {
+                out.push((mac.trim().to_string(), name.trim().to_string()));
+            }
+        }
+    }
+    if out.is_empty() {
+        // Fallback: list known devices
+        let raw2 = run_out("bluetoothctl", &["devices"]);
+        for line in raw2.lines() {
+            let l = line.trim();
+            if let Some(rest) = l.strip_prefix("Device ") {
+                if let Some((mac, name)) = rest.split_once(' ') {
+                    out.push((mac.trim().to_string(), name.trim().to_string()));
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn bt_share_file(mac: &str, path: &str) {
+    launch_detached("/usr/local/bin/cat-s22flip-bt-share", &[mac, path]);
+}
+
+pub fn take_screenshot_delayed() {
+    launch_detached("/usr/local/bin/cat-s22flip-shot", &["--delay"]);
+}
+
 pub fn toggle_osk() {
     thread::spawn(|| {
         let killed = Command::new("pkill")
@@ -760,6 +820,8 @@ pub fn list_running_apps() -> Vec<RunningApp> {
                 Some(("Apps & Store", "apps", "/usr/local/bin/cat-s22flip-shell", &["--apps"]))
             } else if cmdline.contains("cat-s22flip-shell --notifs") {
                 Some(("Notifications", "bell", "/usr/local/bin/cat-s22flip-shell", &["--notifs"]))
+            } else if cmdline.contains("cat-s22flip-shell --games") {
+                Some(("Arcade Games", "apps", "/usr/local/bin/cat-s22flip-shell", &["--games"]))
             } else if comm == "badwolf" {
                 Some(("Browser (BadWolf)", "browser", "badwolf", &[]))
             } else if comm == "mpv" {

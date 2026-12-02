@@ -1,2 +1,2 @@
-# Allow the native Rust Apps & Store UI to install/remove Alpine/pmOS packages cleanly.
-cat ALL=(root) NOPASSWD: /sbin/apk
+# Allow native Rust shell to manage apk packages and CPU/GPU performance profiles cleanly.
+cat ALL=(root) NOPASSWD: /sbin/apk, /usr/local/bin/cat-s22flip-perf

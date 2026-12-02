@@ -16,6 +16,8 @@ pub enum InputEvent {
     TouchMove(f32, f32),
     TouchUp(f32, f32),
     Key(KeyAction),
+    FocusGained,
+    FocusLost,
     Close,
 }
 
@@ -449,6 +451,12 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WlState {
 impl Dispatch<wl_keyboard::WlKeyboard, ()> for WlState {
     fn event(state: &mut Self, _: &wl_keyboard::WlKeyboard, event: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         match event {
+            wl_keyboard::Event::Enter { .. } => {
+                state.events.push(InputEvent::FocusGained);
+            }
+            wl_keyboard::Event::Leave { .. } => {
+                state.events.push(InputEvent::FocusLost);
+            }
             wl_keyboard::Event::Modifiers { mods_depressed, .. } => {
                 state.shift_down = (mods_depressed & 1) != 0;
             }

@@ -9,6 +9,7 @@ mod ui_calc;
 mod ui_camera;
 mod ui_files;
 mod ui_gallery;
+mod ui_games;
 mod ui_notifs;
 mod ui_shell;
 mod ui_terminal;
@@ -46,6 +47,7 @@ fn main() {
         "--apps" | "--store" => ui_apps::run_apps(),
         "--terminal" | "--term" => ui_terminal::run_terminal(),
         "--notifs" | "--notifications" => ui_notifs::run_notifs(),
+        "--games" | "--arcade" => ui_games::run_games(),
         _ => ui_shell::run_shell(Tab::Home, false),
     }
 }

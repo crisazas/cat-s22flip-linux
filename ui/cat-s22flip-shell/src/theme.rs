@@ -326,6 +326,7 @@ pub struct Prefs {
     pub cover_style: CoverStyle,
     pub cover_secs: u32,
     pub cover_cam_preview: bool,
+    pub perf_mode: bool,
 }
 
 impl Default for Prefs {
@@ -340,6 +341,7 @@ impl Default for Prefs {
             cover_style: CoverStyle::Digital,
             cover_secs: 8,
             cover_cam_preview: false,
+            perf_mode: false,
         }
     }
 }
@@ -373,6 +375,7 @@ impl Prefs {
                     "cover_cam_preview" => {
                         p.cover_cam_preview = v.trim() == "1" || v.trim() == "true"
                     }
+                    "perf_mode" => p.perf_mode = v.trim() == "1" || v.trim() == "true",
                     _ => {}
                 }
             }
@@ -386,7 +389,7 @@ impl Prefs {
             let _ = fs::create_dir_all(dir);
         }
         let body = format!(
-            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\ncover_theme={}\ncover_style={}\ncover_secs={}\ncover_cam_preview={}\n",
+            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\ncover_theme={}\ncover_style={}\ncover_secs={}\ncover_cam_preview={}\nperf_mode={}\n",
             self.theme.as_str(),
             if self.clock_24h { 1 } else { 0 },
             if self.animations { 1 } else { 0 },
@@ -396,6 +399,7 @@ impl Prefs {
             self.cover_style.as_str(),
             self.cover_secs,
             if self.cover_cam_preview { 1 } else { 0 },
+            if self.perf_mode { 1 } else { 0 },
         );
         let _ = fs::write(path, body);
     }

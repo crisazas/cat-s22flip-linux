@@ -5,8 +5,11 @@ use std::time::{Duration, Instant};
 
 use crate::gfx::{Canvas, FontCache, Rgba};
 use crate::sway::{sway_cmd, sway_launch_or_focus};
-use crate::sys::{claim_single_instance, haptic_if, launch_detached};
+use crate::sys::{
+    bt_share_file, claim_single_instance, haptic_if, launch_detached, list_bt_paired, take_app_ipc,
+};
 use crate::theme::{Prefs, Theme};
+use crate::ui_gallery::draw_bt_picker;
 use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
 
 #[derive(Clone)]
@@ -127,6 +130,7 @@ pub fn run_files() {
     let mut del_confirm: Option<PathBuf> = None;
     let mut status_msg = String::new();
     let mut text_viewer: Option<(String, Vec<String>, usize)> = None;
+    let mut bt_modal: Option<(PathBuf, Vec<(String, String)>, usize)> = None;
     let mut dirty = true;
     let mut last_tick = Instant::now();
 
@@ -195,8 +199,45 @@ pub fn run_files() {
         for ev in events {
             match ev {
                 InputEvent::Close => win.state.closed = true,
+                InputEvent::FocusGained => {
+                    entries = read_dir_entries(&cur_dir, show_hidden);
+                    if selected >= entries.len() && !entries.is_empty() {
+                        selected = entries.len() - 1;
+                    }
+                    dirty = true;
+                }
                 InputEvent::Key(act) => {
                     haptic_if(prefs.haptics, 12);
+                    if let Some((fpath, devs, bsel)) = bt_modal.as_mut() {
+                        match act {
+                            KeyAction::Back | KeyAction::Left => {
+                                bt_modal = None;
+                            }
+                            KeyAction::Up => {
+                                *bsel = bsel.saturating_sub(1);
+                            }
+                            KeyAction::Down => {
+                                if !devs.is_empty() && *bsel + 1 < devs.len().min(6) {
+                                    *bsel += 1;
+                                }
+                            }
+                            KeyAction::Enter => {
+                                if let Some((mac, name)) = devs.get(*bsel).cloned() {
+                                    let ps = fpath.to_string_lossy().to_string();
+                                    bt_share_file(&mac, &ps);
+                                    status_msg = format!("Sending via BT to {}...", name);
+                                }
+                                bt_modal = None;
+                            }
+                            KeyAction::Home => {
+                                bt_modal = None;
+                                sway_cmd("workspace number 1");
+                            }
+                            _ => {}
+                        }
+                        dirty = true;
+                        continue;
+                    }
                     if let Some((_, lines, vscroll)) = text_viewer.as_mut() {
                         match act {
                             KeyAction::Up => *vscroll = vscroll.saturating_sub(3),
@@ -262,7 +303,34 @@ pub fn run_files() {
                             );
                             dirty = true;
                         }
-                        KeyAction::Back | KeyAction::Home => {
+                        KeyAction::SoftRight | KeyAction::Char('b') | KeyAction::Char('s') => {
+                            if let Some(item) = entries.get(selected) {
+                                if item.is_dir {
+                                    status_msg = "Select a file to share via BT".into();
+                                } else {
+                                    let devs = list_bt_paired();
+                                    bt_modal = Some((item.path.clone(), devs, 0));
+                                }
+                                dirty = true;
+                            }
+                        }
+                        KeyAction::Back => {
+                            if cur_dir != home {
+                                if let Some(parent) = cur_dir.parent() {
+                                    cur_dir = parent.to_path_buf();
+                                    entries = read_dir_entries(&cur_dir, show_hidden);
+                                    selected = 0;
+                                    scroll = 0;
+                                    status_msg.clear();
+                                    dirty = true;
+                                } else {
+                                    sway_cmd("workspace number 1");
+                                }
+                            } else {
+                                sway_cmd("workspace number 1");
+                            }
+                        }
+                        KeyAction::Home => {
                             sway_cmd("workspace number 1");
                         }
                         _ => {}
@@ -270,6 +338,21 @@ pub fn run_files() {
                 }
                 InputEvent::TouchUp(x, y) => {
                     haptic_if(prefs.haptics, 14);
+                    if let Some((fpath, devs, _)) = bt_modal.clone() {
+                        if x < 20.0 || x > w - 20.0 || y < 86.0 || y > h - 74.0 {
+                            bt_modal = None;
+                        } else if !devs.is_empty() && y >= 136.0 {
+                            let idx = ((y - 136.0) / 54.0).floor() as usize;
+                            if let Some((mac, name)) = devs.get(idx) {
+                                let ps = fpath.to_string_lossy().to_string();
+                                bt_share_file(mac, &ps);
+                                status_msg = format!("Sending via BT to {}...", name);
+                                bt_modal = None;
+                            }
+                        }
+                        dirty = true;
+                        continue;
+                    }
                     if let Some((_, lines, vscroll)) = text_viewer.as_mut() {
                         if y < 54.0 && x < 96.0 {
                             text_viewer = None;
@@ -336,8 +419,8 @@ pub fn run_files() {
                             dirty = true;
                         }
                     } else if y >= list_bot {
-                        // Bottom actions toolbar: Up | +Dir | Copy/Paste | Delete
-                        let bw = w / 4.0;
+                        // Bottom actions toolbar: Up | +Dir | Copy/Paste | BT | Del
+                        let bw = w / 5.0;
                         if x < bw {
                             if let Some(parent) = cur_dir.parent() {
                                 cur_dir = parent.to_path_buf();
@@ -356,7 +439,10 @@ pub fn run_files() {
                             }
                             match fs::create_dir(&cand) {
                                 Ok(_) => {
-                                    status_msg = format!("Created {}", cand.file_name().unwrap_or_default().to_string_lossy());
+                                    status_msg = format!(
+                                        "Created {}",
+                                        cand.file_name().unwrap_or_default().to_string_lossy()
+                                    );
                                     entries = read_dir_entries(&cur_dir, show_hidden);
                                 }
                                 Err(_) => status_msg = "Permission denied".into(),
@@ -379,6 +465,15 @@ pub fn run_files() {
                                 clipboard = Some(item.path.clone());
                                 status_msg = format!("Copied {}", item.name);
                             }
+                        } else if x < bw * 4.0 {
+                            if let Some(item) = entries.get(selected) {
+                                if item.is_dir {
+                                    status_msg = "Select a file to share via BT".into();
+                                } else {
+                                    let devs = list_bt_paired();
+                                    bt_modal = Some((item.path.clone(), devs, 0));
+                                }
+                            }
                         } else if let Some(item) = entries.get(selected).cloned() {
                             if del_confirm.as_ref() == Some(&item.path) {
                                 let res = if item.is_dir {
@@ -399,13 +494,36 @@ pub fn run_files() {
                                 }
                             } else {
                                 del_confirm = Some(item.path.clone());
-                                status_msg = format!("Tap Delete again: {}", item.name);
+                                status_msg = format!("Tap Del again: {}", item.name);
                             }
                         }
                         dirty = true;
                     }
                 }
                 _ => {}
+            }
+        }
+
+        if let Some(cmd) = take_app_ipc("files") {
+            if cmd == "back" {
+                if bt_modal.is_some() {
+                    bt_modal = None;
+                } else if text_viewer.is_some() {
+                    text_viewer = None;
+                } else if cur_dir != home {
+                    if let Some(parent) = cur_dir.parent() {
+                        cur_dir = parent.to_path_buf();
+                        entries = read_dir_entries(&cur_dir, show_hidden);
+                        selected = 0;
+                        scroll = 0;
+                        status_msg.clear();
+                    } else {
+                        sway_cmd("workspace number 1");
+                    }
+                } else {
+                    sway_cmd("workspace number 1");
+                }
+                dirty = true;
             }
         }
 
@@ -439,6 +557,9 @@ pub fn run_files() {
                     &status_msg,
                     &shortcuts,
                 );
+            }
+            if let Some((_, devs, bsel)) = &bt_modal {
+                draw_bt_picker(&mut canvas, &mut fonts, &th, devs, *bsel);
             }
             win.present(&canvas);
             dirty = false;
@@ -611,29 +732,30 @@ fn draw_files(
         }
     }
 
-    // Bottom action bar
+    // Bottom action bar (5 buttons: Up .. | +Dir | Copy/Paste | BT | Del)
     c.fill_rect(0.0, h - 54.0, w, 54.0, th.bar_bg);
     c.fill_rect(0.0, h - 54.0, w, th.border_w, th.border);
-    let bw = (w - 20.0) / 4.0;
+    let bw = (w - 16.0) / 5.0;
     let actions = [
         ("Up ..", th.surface_hi, th.text),
-        ("+ Folder", th.surface_hi, th.accent),
+        ("+Dir", th.surface_hi, th.accent),
         (
             if has_clip { "Paste" } else { "Copy" },
             if has_clip { th.accent } else { th.surface_hi },
             if has_clip { th.accent_fg } else { th.text },
         ),
+        ("BT", th.surface_hi, th.info),
         (
-            if del_confirm { "SURE?" } else { "Delete" },
+            if del_confirm { "SURE?" } else { "Del" },
             if del_confirm { th.danger } else { th.surface_hi },
             if del_confirm { Rgba(255, 255, 255, 255) } else { th.danger },
         ),
     ];
     for (i, (lbl, bg, fg)) in actions.iter().enumerate() {
-        let bx = 10.0 + (i as f32) * bw + 3.0;
+        let bx = 8.0 + (i as f32) * bw + 3.0;
         c.fill_rrect(bx, h - 46.0, bw - 6.0, 38.0, th.radius_sm, *bg);
         c.stroke_rrect(bx, h - 46.0, bw - 6.0, 38.0, th.radius_sm, 1.0, th.border);
-        c.draw_text_centered(fonts, lbl, bx + (bw - 6.0) * 0.5, h - 22.0, 13.0, true, *fg);
+        c.draw_text_centered(fonts, lbl, bx + (bw - 6.0) * 0.5, h - 22.0, 12.5, true, *fg);
     }
 
     if !status_msg.is_empty() {

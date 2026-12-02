@@ -37,8 +37,8 @@ are built upon the work of many free and open-source software projects and contr
 - **dunst (`dunst` / `dunstctl`)** — Lightweight Wayland notification daemon backing the
   native Rust Notification Center (BSD-3-Clause).
 - **wvkbd (`wvkbd-mobintl`)** — Minimalist Wayland on-screen keyboard (GPL-3.0).
-- **PipeWire, WirePlumber, ModemManager, NetworkManager, BlueZ, `rmtfs`, `qrtr`, `tqftpserv`** —
-  Core audio, cellular modem, networking, and Bluetooth services.
+- **PipeWire, WirePlumber, ModemManager, NetworkManager, BlueZ (`bluez-obexd`), `rmtfs`, `qrtr`, `tqftpserv`** —
+  Core audio, cellular modem, networking, and Bluetooth/OBEX Object Push file transfer services.
 - **tremor, grim, swayidle, swaybg** — Haptic vibration motor helper, Wayland screenshot
   capture, idle management, and background utilities.
 - **DejaVu Fonts** — Crisp sans-serif (`DejaVuSans`) and monospace (`DejaVuSansMono`)
@@ -54,3 +54,13 @@ are built upon the work of many free and open-source software projects and contr
 - **`zune-jpeg` & `zune-core`** — High-speed pure-Rust JPEG decoder for Gallery (MIT / Apache-2.0 / Zlib).
 - **`png`** — Pure-Rust PNG decoder for Gallery (MIT / Apache-2.0).
 - **`libc`** — Raw POSIX / Linux PTY, `statvfs`, and `ioctl` bindings (MIT / Apache-2.0).
+
+## Arcade Games Suite (`ui/cat-s22flip-shell/src/ui_games.rs`)
+
+- **[`lframosferreira/bevy-games`](https://github.com/lframosferreira/bevy-games)** —
+  Copyright © 2023 `lframosferreira` (**MIT License**). All 6 finished arcade games
+  (**Snake**, **2048**, **Flappy Bird**, **Chrome Dino**, **Space Invaders**, and
+  **InkSpill**) were adapted and ported to our native `tiny-skia` Wayland engine so they
+  run at 60 FPS with physical keypad + touch controls on Adreno 308.
+- **Al Sweigart (`inventwithpython.com`)** — Original InkSpill flood-fill game concept
+  credited by `lframosferreira/bevy-games`.

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Arcade Games
+Comment=6 native Rust arcade games (Snake, 2048, Flappy, Dino, Invaders, InkSpill)
+Exec=/usr/local/bin/cat-s22flip-shell --games
+Icon=applications-games
+Terminal=false
+Categories=Game;ArcadeGame;

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::process::Command;
 
-use crate::sys::{haptic_if, launch_detached, send_shell_ipc, set_brightness, BL_PATH};
+use crate::sys::{haptic_if, launch_detached, send_app_ipc, send_shell_ipc, set_brightness, BL_PATH};
 use crate::theme::Prefs;
 
 // =========================================================================
@@ -280,6 +280,9 @@ fn pretty_title(app_id: &str, title: &str) -> String {
     if low.contains("cat-s22flip-notifs") {
         return "Notifications".into();
     }
+    if low.contains("cat-s22flip-games") {
+        return "Arcade Games".into();
+    }
     if low.contains("badwolf") {
         return if title.is_empty() { "Browser (BadWolf)".into() } else { format!("BadWolf: {}", title) };
     }
@@ -405,9 +408,10 @@ pub fn sway_launch_or_focus(app_id_needle: &str, bin: &str, args: &[&str]) {
         "cat-s22flip-apps" => 8,
         "cat-s22flip-notifs" => 9,
         "mpv" => 10,
+        "cat-s22flip-games" => 11,
         _ => {
             let used: Vec<i32> = wins.iter().map(|w| w.workspace).collect();
-            (11..=19).find(|n| !used.contains(n)).unwrap_or(11)
+            (12..=19).find(|n| !used.contains(n)).unwrap_or(12)
         }
     };
     sway_cmd(&format!("workspace number {}", ws));
@@ -533,6 +537,12 @@ pub fn handle_hardware_button(btn: &str) {
             if let Some(w) = focused {
                 if w.app_id.starts_with("cat-s22flip-home") {
                     send_shell_ipc("back");
+                } else if w.app_id.starts_with("cat-s22flip-gallery") {
+                    send_app_ipc("gallery", "back");
+                } else if w.app_id.starts_with("cat-s22flip-files") {
+                    send_app_ipc("files", "back");
+                } else if w.app_id.starts_with("cat-s22flip-games") {
+                    send_app_ipc("games", "back");
                 } else if w.app_id.starts_with("cat-s22flip-camera")
                     || w.app_id.starts_with("cat-s22flip-notifs")
                 {

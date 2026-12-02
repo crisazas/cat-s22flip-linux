@@ -51,7 +51,13 @@ add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat,s22fli
 	90-cat-s22flip-adreno.sh 99-cat-s22flip.rules cat-s22flip-apk.sudoers \
 	cat-s22flip-multitap.py cat-s22flip-multitap.initd \
 	sway/sway.conf sway/sway-cat-s22flip-session sway/sway-cat-s22flip.desktop \
-	sway/dunstrc sway/cat-s22flip-osd.sh cat-s22flip-shell
+	sway/dunstrc sway/cat-s22flip-osd.sh sway/cat-s22flip-shot.sh \
+	sway/cat-s22flip-perf.sh sway/cat-s22flip-bt-share.sh \
+	apps/cat-s22flip-apps.desktop apps/cat-s22flip-calc.desktop apps/cat-s22flip-camera.desktop \
+	apps/cat-s22flip-dialer.desktop apps/cat-s22flip-files.desktop apps/cat-s22flip-gallery.desktop \
+	apps/cat-s22flip-games.desktop apps/cat-s22flip-notifs.desktop apps/cat-s22flip-settings.desktop \
+	apps/cat-s22flip-terminal.desktop apps/cat-s22flip-torch.desktop \
+	cat-s22flip-shell
 add_sums "$krn_dst" vmlinuz qm215-cat-s22flip.dtb kernel.release modules.tar.gz
 
 echo "OK: packages synced to $pmaports/device/testing/"

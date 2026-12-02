@@ -291,6 +291,12 @@ pub fn run_calc() {
         for ev in events {
             match ev {
                 InputEvent::Close => win.state.closed = true,
+                InputEvent::FocusGained => {
+                    set_input_mode_req("dial");
+                }
+                InputEvent::FocusLost => {
+                    set_input_mode_req("abc");
+                }
                 InputEvent::Key(act) => {
                     haptic_if(prefs.haptics, 12);
                     match act {

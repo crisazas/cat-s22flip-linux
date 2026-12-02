@@ -7,7 +7,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::gfx::{Canvas, FontCache, Rgba};
 use crate::sway::{sway_cmd, sway_launch_or_focus};
-use crate::sys::{claim_single_instance, haptic_if};
+use crate::sys::{
+    bt_share_file, claim_single_instance, haptic_if, list_bt_paired, take_app_ipc,
+};
 use crate::theme::{Prefs, Theme};
 use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
 
@@ -276,6 +278,8 @@ pub fn run_gallery(initial_path: Option<String>) {
     let mut rot_q: u8 = 0;
     let mut zoom_2x = false;
     let mut del_confirm = false;
+    let mut bt_modal: Option<(PathBuf, Vec<(String, String)>, usize)> = None;
+    let mut bt_status = String::new();
     let mut dirty = true;
     let mut last_tick = Instant::now();
 
@@ -338,6 +342,21 @@ pub fn run_gallery(initial_path: Option<String>) {
             }
         }
 
+        if let Some(cmd) = take_app_ipc("gallery") {
+            if cmd == "back" {
+                if bt_modal.is_some() {
+                    bt_modal = None;
+                } else if viewing.is_some() {
+                    viewing = None;
+                    full_img = None;
+                    del_confirm = false;
+                } else {
+                    sway_cmd("workspace number 1");
+                }
+                dirty = true;
+            }
+        }
+
         let w = win.state.width as f32;
         let h = win.state.height as f32;
         let cell = ((w - 24.0) / 3.0).floor();
@@ -346,8 +365,62 @@ pub fn run_gallery(initial_path: Option<String>) {
         for ev in events {
             match ev {
                 InputEvent::Close => win.state.closed = true,
+                InputEvent::FocusGained => {
+                    // Refresh media list in case a new photo or screenshot was taken
+                    let fresh = scan_media();
+                    if fresh.len() != items.len() {
+                        items = fresh;
+                        let paths: Vec<PathBuf> = items
+                            .iter()
+                            .filter(|i| !i.is_video)
+                            .take(60)
+                            .map(|i| i.path.clone())
+                            .collect();
+                        let tmap = Arc::clone(&thumbs);
+                        let tflag = Arc::clone(&thumb_dirty);
+                        thread::spawn(move || {
+                            for p in paths {
+                                let exists = tmap.lock().map(|g| g.contains_key(&p)).unwrap_or(true);
+                                if exists {
+                                    continue;
+                                }
+                                if let Some(img) = decode_image(&p) {
+                                    let th = make_square_thumb(&img, 140);
+                                    if let Ok(mut g) = tmap.lock() {
+                                        g.insert(p, th);
+                                    }
+                                    if let Ok(mut f) = tflag.lock() {
+                                        *f = true;
+                                    }
+                                }
+                            }
+                        });
+                        dirty = true;
+                    }
+                }
                 InputEvent::Key(act) => {
                     haptic_if(prefs.haptics, 12);
+                    if let Some((path, devs, bsel)) = bt_modal.as_mut() {
+                        match act {
+                            KeyAction::Up => *bsel = bsel.saturating_sub(1),
+                            KeyAction::Down => {
+                                if !devs.is_empty() && *bsel + 1 < devs.len() {
+                                    *bsel += 1;
+                                }
+                            }
+                            KeyAction::Enter => {
+                                if let Some((mac, name)) = devs.get(*bsel) {
+                                    bt_share_file(mac, &path.to_string_lossy());
+                                    bt_status = format!("Sending to {}...", name);
+                                }
+                                bt_modal = None;
+                            }
+                            KeyAction::Back | KeyAction::Left => bt_modal = None,
+                            _ => {}
+                        }
+                        dirty = true;
+                        continue;
+                    }
                     if let Some(vidx) = viewing {
                         match act {
                             KeyAction::Left => {
@@ -442,21 +515,41 @@ pub fn run_gallery(initial_path: Option<String>) {
                 }
                 InputEvent::TouchUp(x, y) => {
                     haptic_if(prefs.haptics, 14);
+                    if let Some((path, devs, _)) = bt_modal.clone() {
+                        if y < 96.0 || y > h - 70.0 {
+                            bt_modal = None;
+                        } else if !devs.is_empty() && y >= 136.0 {
+                            let idx = ((y - 136.0) / 54.0) as usize;
+                            if let Some((mac, name)) = devs.get(idx) {
+                                bt_share_file(mac, &path.to_string_lossy());
+                                bt_status = format!("Sending to {}...", name);
+                                bt_modal = None;
+                            }
+                        }
+                        dirty = true;
+                        continue;
+                    }
                     if let Some(vidx) = viewing {
                         if y < 56.0 {
                             if x < 96.0 {
                                 viewing = None;
                                 full_img = None;
                                 del_confirm = false;
+                                bt_status.clear();
                                 dirty = true;
                             }
                         } else if y >= h - 62.0 {
-                            let bw = w / 4.0;
+                            let bw = w / 5.0;
                             if x < bw {
                                 zoom_2x = !zoom_2x;
                             } else if x < bw * 2.0 {
                                 rot_q = (rot_q + 1) % 4;
                             } else if x < bw * 3.0 {
+                                if let Some(it) = items.get(vidx) {
+                                    let devs = list_bt_paired();
+                                    bt_modal = Some((it.path.clone(), devs, 0));
+                                }
+                            } else if x < bw * 4.0 {
                                 if vidx + 1 < items.len() {
                                     selected = vidx + 1;
                                     open_item(selected, &items, &mut viewing, &mut full_img, &mut rot_q, &mut zoom_2x, &mut del_confirm);
@@ -538,6 +631,7 @@ pub fn run_gallery(initial_path: Option<String>) {
                     rot_q,
                     zoom_2x,
                     del_confirm,
+                    &bt_status,
                 );
             } else {
                 let tguard = thumbs.lock().unwrap();
@@ -551,6 +645,9 @@ pub fn run_gallery(initial_path: Option<String>) {
                     scroll_row,
                     vis_rows,
                 );
+            }
+            if let Some((_, devs, bsel)) = &bt_modal {
+                draw_bt_picker(&mut canvas, &mut fonts, &th, devs, *bsel);
             }
             win.present(&canvas);
             dirty = false;
@@ -649,6 +746,7 @@ fn draw_viewer(
     rot_q: u8,
     zoom_2x: bool,
     del_confirm: bool,
+    bt_status: &str,
 ) {
     let w = c.w as f32;
     let h = c.h as f32;
@@ -690,24 +788,60 @@ fn draw_viewer(
         c.draw_text_centered(fonts, "Unable to decode image", w * 0.5, vp_y + vp_h * 0.5, 16.0, true, th.muted);
     }
 
-    // Bottom toolbar
+    if !bt_status.is_empty() {
+        c.fill_rrect(24.0, h - 92.0, w - 48.0, 26.0, 6.0, th.surface_hi);
+        c.draw_text_centered(fonts, bt_status, w * 0.5, h - 74.0, 12.0, true, th.info);
+    }
+
+    // Bottom toolbar (5 crisp buttons: Zoom | Rotate | BT | Next | Del)
     c.fill_rect(0.0, h - 60.0, w, 60.0, th.bar_bg);
     c.fill_rect(0.0, h - 60.0, w, th.border_w, th.border);
-    let bw = (w - 24.0) / 4.0;
+    let bw = (w - 16.0) / 5.0;
     let btns = [
-        (if zoom_2x { "1x Fit" } else { "2x Zoom" }, th.surface_hi, th.text),
-        ("Rotate", th.surface_hi, th.text),
+        (if zoom_2x { "1x" } else { "2x" }, th.surface_hi, th.text),
+        ("Rot", th.surface_hi, th.text),
+        ("BT", th.surface_hi, th.info),
         ("Next >", th.surface_hi, th.accent),
         (
-            if del_confirm { "SURE?" } else { "Delete" },
+            if del_confirm { "SURE?" } else { "Del" },
             if del_confirm { th.danger } else { th.surface_hi },
             if del_confirm { Rgba(255, 255, 255, 255) } else { th.danger },
         ),
     ];
     for (i, (lbl, bg, fg)) in btns.iter().enumerate() {
-        let bx = 12.0 + (i as f32) * bw + 4.0;
-        c.fill_rrect(bx, h - 50.0, bw - 8.0, 40.0, th.radius_sm, *bg);
-        c.stroke_rrect(bx, h - 50.0, bw - 8.0, 40.0, th.radius_sm, th.border_w, th.border);
-        c.draw_text_centered(fonts, lbl, bx + (bw - 8.0) * 0.5, h - 25.0, 13.5, true, *fg);
+        let bx = 8.0 + (i as f32) * bw + 3.0;
+        c.fill_rrect(bx, h - 50.0, bw - 6.0, 40.0, th.radius_sm, *bg);
+        c.stroke_rrect(bx, h - 50.0, bw - 6.0, 40.0, th.radius_sm, th.border_w, th.border);
+        c.draw_text_centered(fonts, lbl, bx + (bw - 6.0) * 0.5, h - 25.0, 13.0, true, *fg);
     }
+}
+
+pub fn draw_bt_picker(
+    c: &mut Canvas,
+    fonts: &mut FontCache,
+    th: &Theme,
+    devs: &[(String, String)],
+    selected: usize,
+) {
+    let w = c.w as f32;
+    let h = c.h as f32;
+    c.fill_rect(0.0, 0.0, w, h, Rgba(0, 0, 0, 175));
+    c.fill_rrect(20.0, 86.0, w - 40.0, h - 160.0, th.radius, th.surface);
+    c.stroke_rrect(20.0, 86.0, w - 40.0, h - 160.0, th.radius, 2.0, th.info);
+    c.draw_text_centered(fonts, "Share via Bluetooth", w * 0.5, 118.0, 17.5, true, th.info);
+
+    if devs.is_empty() {
+        c.draw_text_centered(fonts, "No paired Bluetooth devices", w * 0.5, h * 0.46, 14.5, true, th.text);
+        c.draw_text_centered(fonts, "Pair a device in Quick -> BT", w * 0.5, h * 0.52, 12.5, false, th.muted);
+    } else {
+        for (i, (mac, name)) in devs.iter().take(6).enumerate() {
+            let ry = 136.0 + (i as f32) * 54.0;
+            let sel = i == selected;
+            c.fill_rrect(32.0, ry, w - 64.0, 46.0, th.radius_sm, if sel { th.surface_hi } else { th.bg });
+            c.stroke_rrect(32.0, ry, w - 64.0, 46.0, th.radius_sm, if sel { 2.0 } else { 1.0 }, if sel { th.accent } else { th.border });
+            c.draw_text(fonts, name, 44.0, ry + 21.0, 14.0, true, th.text);
+            c.draw_text(fonts, mac, 44.0, ry + 38.0, 11.0, false, th.muted);
+        }
+    }
+    c.draw_text_centered(fonts, "Tap outside or Back to cancel", w * 0.5, h - 90.0, 12.0, false, th.muted);
 }

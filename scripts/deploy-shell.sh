@@ -34,6 +34,9 @@ scp_cmd \
 	"$root/pmos/device-cat-s22flip/sway/sway-cat-s22flip.desktop" \
 	"$root/pmos/device-cat-s22flip/sway/dunstrc" \
 	"$root/pmos/device-cat-s22flip/sway/cat-s22flip-osd.sh" \
+	"$root/pmos/device-cat-s22flip/sway/cat-s22flip-shot.sh" \
+	"$root/pmos/device-cat-s22flip/sway/cat-s22flip-perf.sh" \
+	"$root/pmos/device-cat-s22flip/sway/cat-s22flip-bt-share.sh" \
 	"$root/pmos/device-cat-s22flip/90-cat-s22flip-adreno.sh" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-apk.sudoers" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-multitap.py" \
@@ -49,6 +52,9 @@ install -m 0755 /tmp/cat-s22flip-shell /usr/local/bin/cat-s22flip-shell
 install -m 0644 /tmp/sway.conf /etc/cat-s22flip/sway.conf
 install -m 0644 /tmp/dunstrc /etc/cat-s22flip/dunstrc
 install -m 0755 /tmp/cat-s22flip-osd.sh /usr/local/bin/cat-s22flip-osd
+install -m 0755 /tmp/cat-s22flip-shot.sh /usr/local/bin/cat-s22flip-shot
+install -m 0755 /tmp/cat-s22flip-perf.sh /usr/local/bin/cat-s22flip-perf
+install -m 0755 /tmp/cat-s22flip-bt-share.sh /usr/local/bin/cat-s22flip-bt-share
 install -m 0755 /tmp/sway-cat-s22flip-session /usr/local/bin/sway-cat-s22flip-session
 install -m 0644 /tmp/sway-cat-s22flip.desktop /usr/share/wayland-sessions/sway-cat-s22flip.desktop
 install -m 0644 /tmp/90-cat-s22flip-adreno.sh /etc/profile.d/90-cat-s22flip-adreno.sh
@@ -59,7 +65,8 @@ install -m 0755 /tmp/cat-s22flip-lid-open /usr/local/bin/cat-s22flip-lid-open
 install -m 0644 /tmp/99-cat-s22flip.rules /etc/udev/rules.d/99-cat-s22flip.rules
 install -m 0644 /tmp/cat-s22flip-*.desktop /usr/share/applications/
 rm -f /tmp/cat-s22flip-shell /tmp/sway.conf /tmp/sway-cat-s22flip-session /tmp/sway-cat-s22flip.desktop \
-	/tmp/dunstrc /tmp/cat-s22flip-osd.sh /tmp/90-cat-s22flip-adreno.sh /tmp/cat-s22flip-apk.sudoers \
+	/tmp/dunstrc /tmp/cat-s22flip-osd.sh /tmp/cat-s22flip-shot.sh /tmp/cat-s22flip-perf.sh \
+	/tmp/cat-s22flip-bt-share.sh /tmp/90-cat-s22flip-adreno.sh /tmp/cat-s22flip-apk.sudoers \
 	/tmp/cat-s22flip-multitap.py /tmp/cat-s22flip-lid-close /tmp/cat-s22flip-lid-open \
 	/tmp/99-cat-s22flip.rules /tmp/cat-s22flip-*.desktop /tmp/cat-s22flip-*.pid /tmp/cat-s22flip-*.ipc /tmp/cat-s22flip-*.tab
 ln -sf /usr/share/wayland-sessions/sway-cat-s22flip.desktop /var/lib/tinydm/default-session.desktop

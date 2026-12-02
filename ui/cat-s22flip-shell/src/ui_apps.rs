@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use crate::gfx::{Canvas, FontCache, Rgba};
 use crate::sway::{sway_cmd, sway_launch_or_focus};
-use crate::sys::{claim_single_instance, haptic_if, set_input_mode_req, toggle_osk};
+use crate::sys::{
+    claim_single_instance, haptic_if, send_shell_ipc, set_input_mode_req, toggle_osk,
+};
 use crate::theme::{Prefs, Theme};
 use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
 
@@ -53,6 +55,26 @@ fn scan_desktop_apps() -> Vec<DesktopApp> {
         for entry in rd.flatten() {
             let p = entry.path();
             if p.extension().and_then(|e| e.to_str()) != Some("desktop") {
+                continue;
+            }
+            let fname = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            // Skip self, background helpers, X11/sxmo/GNOME leftovers
+            if fname == "cat-s22flip-apps.desktop"
+                || fname == "cat-s22flip-torch.desktop"
+                || fname.starts_with("conky")
+                || fname.starts_with("gcr-")
+                || fname.starts_with("geoclue-")
+                || fname.starts_with("libfm-")
+                || fname.starts_with("lxshortcut")
+                || fname.starts_with("org.freedesktop.")
+                || fname.starts_with("org.gnome.")
+                || fname.starts_with("sxmo-")
+                || fname.starts_with("xdg-desktop-portal")
+            {
                 continue;
             }
             let Ok(txt) = fs::read_to_string(&p) else {
@@ -182,7 +204,45 @@ fn launch_desktop_exec(exec: &str) {
     }
     let bin = parts[0];
     let args = &parts[1..];
-    sway_launch_or_focus(bin, bin, args);
+    if bin.ends_with("cat-s22flip-shell") {
+        let flag = args.first().copied().unwrap_or("");
+        match flag {
+            "--camera" => sway_launch_or_focus("cat-s22flip-camera", bin, &["--camera"]),
+            "--gallery" | "--photos" => sway_launch_or_focus("cat-s22flip-gallery", bin, &["--gallery"]),
+            "--files" => sway_launch_or_focus("cat-s22flip-files", bin, &["--files"]),
+            "--calc" => sway_launch_or_focus("cat-s22flip-calc", bin, &["--calc"]),
+            "--terminal" | "--term" => sway_launch_or_focus("cat-s22flip-terminal", bin, &["--terminal"]),
+            "--notifs" | "--notifications" => sway_launch_or_focus("cat-s22flip-notifs", bin, &["--notifs"]),
+            "--games" | "--arcade" => sway_launch_or_focus("cat-s22flip-games", bin, &["--games"]),
+            "--settings" | "--quick" => {
+                send_shell_ipc("quick");
+                sway_cmd("workspace number 1");
+            }
+            "--dialer" | "--phone" => {
+                send_shell_ipc("phone");
+                sway_cmd("workspace number 1");
+            }
+            "--system" | "--power" => {
+                send_shell_ipc("system");
+                sway_cmd("workspace number 1");
+            }
+            _ => {
+                send_shell_ipc("home");
+                sway_cmd("workspace number 1");
+            }
+        }
+        return;
+    }
+    let base = std::path::Path::new(bin)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(bin);
+    if base.eq_ignore_ascii_case("badwolf") {
+        let bargs = if args.is_empty() { &["https://duckduckgo.com"][..] } else { args };
+        sway_launch_or_focus("badwolf", "badwolf", bargs);
+    } else {
+        sway_launch_or_focus(base, bin, args);
+    }
 }
 
 #[derive(Clone)]
