@@ -1,0 +1,25 @@
+#!/bin/sh
+# Cat S22 Flip Sway 1.12 + Native Rust Shell Wayland session wrapper
+
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-run-session >/dev/null 2>&1; then
+	exec dbus-run-session -- "$0" "$@"
+fi
+
+# Pin wlroots exclusively to the 480x640 DSI-1 display controller (keep /dev/fb0 SPI cover free)
+if [ -e /dev/dri/by-path/platform-1a01000.display-controller-card ]; then
+	export WLR_DRM_DEVICES=/dev/dri/by-path/platform-1a01000.display-controller-card
+fi
+
+# Use wlroots pixman renderer: 480x640 direct NEON blitting is faster for wl_shm
+# apps, uses ~55 MiB less RAM, and eliminates Adreno 308 Freedreno a3xx GPU lockups.
+export WLR_RENDERER=pixman
+export WLR_DRM_NO_ATOMIC=1
+export GSK_RENDERER=cairo
+
+export XDG_CURRENT_DESKTOP=sway
+export XDG_SESSION_TYPE=wayland
+export QT_QPA_PLATFORM=wayland
+export MOZ_ENABLE_WAYLAND=1
+export GDK_BACKEND=wayland
+
+exec sway -c /etc/cat-s22flip/sway.conf

@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::cover::{cover_off, present_camera_rgb24};
 use crate::gfx::{Canvas, FontCache, Rgba};
+use crate::sway::{is_sway, sway_cmd};
 use crate::sys::{haptic_if, launch_photos, toggle_torch, SysState, TORCH_PATH};
 use crate::theme::Prefs;
 use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
@@ -245,6 +247,7 @@ pub fn run_camera() {
     let mut canvas = Canvas::new(win.state.width, win.state.height);
     let prefs = Prefs::load();
     let th = prefs.theme_colors();
+    let mut cover_preview = prefs.cover_cam_preview;
 
     let torch_state = Arc::new(Mutex::new(SysState::default()));
     {
@@ -288,7 +291,15 @@ pub fn run_camera() {
             match ev {
                 InputEvent::Close => do_exit = true,
                 InputEvent::TouchUp(x, y) => {
-                    if y >= bar_y {
+                    // Top-right "Sub" pill toggles live 128x128 outer cover screen preview!
+                    if y <= 50.0 && x >= w - 106.0 {
+                        haptic_if(prefs.haptics, 25);
+                        cover_preview = !cover_preview;
+                        if !cover_preview {
+                            cover_off();
+                        }
+                        dirty.store(true, Ordering::SeqCst);
+                    } else if y >= bar_y {
                         if x < w * 0.22 {
                             do_switch = true;
                         } else if x < w * 0.40 {
@@ -306,6 +317,14 @@ pub fn run_camera() {
                 InputEvent::Key(act) => match act {
                     KeyAction::Back | KeyAction::Home => do_exit = true,
                     KeyAction::Enter | KeyAction::Char(' ') => do_shoot = true,
+                    KeyAction::Left | KeyAction::Right | KeyAction::Char('c') | KeyAction::Char('C') => {
+                        haptic_if(prefs.haptics, 25);
+                        cover_preview = !cover_preview;
+                        if !cover_preview {
+                            cover_off();
+                        }
+                        dirty.store(true, Ordering::SeqCst);
+                    }
                     KeyAction::Up
                     | KeyAction::Down
                     | KeyAction::Char('f')
@@ -380,6 +399,17 @@ pub fn run_camera() {
                 let dx = ((w as i32) - dw) / 2;
                 let dy = ((view_h as i32) - dh) / 2;
                 canvas.blit_rgb24(&frame.rgb, frame.w, frame.h, dx, dy, dw, dh);
+                if cover_preview {
+                    // Mirror Rear camera on outer screen so user can frame rear-cam selfies!
+                    present_camera_rgb24(
+                        &frame.rgb,
+                        frame.w,
+                        frame.h,
+                        mode == CamMode::Rear,
+                        th.accent,
+                        is_flashing,
+                    );
+                }
             } else {
                 canvas.draw_text_centered(
                     &mut fonts,
@@ -397,17 +427,53 @@ pub fn run_camera() {
                 canvas.fill_rect(0.0, 0.0, w, view_h, Rgba(255, 255, 255, 160));
             }
 
-            // Top translucent HUD pill
+            // Top translucent HUD pill + Outer Screen live preview toggle
             let st_txt = status.lock().unwrap().clone();
             canvas.fill_rrect(
                 12.0,
                 10.0,
-                w - 24.0,
+                w - 118.0,
                 32.0,
                 th.radius.min(10.0),
                 Rgba(th.bg.0, th.bg.1, th.bg.2, 205),
             );
-            canvas.draw_text_centered(&mut fonts, &st_txt, w * 0.5, 31.0, 14.0, true, th.accent);
+            canvas.draw_text_centered(
+                &mut fonts,
+                &st_txt,
+                12.0 + (w - 118.0) * 0.5,
+                31.0,
+                13.5,
+                true,
+                th.accent,
+            );
+
+            let sub_x = w - 98.0;
+            canvas.fill_rrect(
+                sub_x,
+                10.0,
+                86.0,
+                32.0,
+                th.radius.min(10.0),
+                if cover_preview { th.accent } else { Rgba(th.bg.0, th.bg.1, th.bg.2, 205) },
+            );
+            canvas.stroke_rrect(
+                sub_x,
+                10.0,
+                86.0,
+                32.0,
+                th.radius.min(10.0),
+                1.5,
+                if cover_preview { th.accent } else { th.border },
+            );
+            canvas.draw_text_centered(
+                &mut fonts,
+                if cover_preview { "Cover ON" } else { "Cover" },
+                sub_x + 43.0,
+                31.0,
+                12.5,
+                true,
+                if cover_preview { th.accent_fg } else { th.text },
+            );
 
             // Bottom camera bar
             canvas.fill_rect(0.0, bar_y, w, bar_h, th.bg);
@@ -479,5 +545,11 @@ pub fn run_camera() {
         }
     }
 
+    if cover_preview {
+        cover_off();
+    }
     worker.stop_now();
+    if is_sway() {
+        sway_cmd("workspace number 1");
+    }
 }

@@ -1,6 +1,7 @@
 #!/bin/sh
-# Sync versioned postmarketOS packages (pmos/) and compiled kernel artifacts
-# (out/src/linux + out/kernel-modules) into local pmaports and generate sha512sums.
+# Sync versioned postmarketOS packages (pmos/), compiled kernel artifacts
+# (out/src/linux + out/kernel-modules), and compiled native Rust shell
+# (out/cat-s22flip-shell) into local pmaports and generate sha512sums.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -16,10 +17,15 @@ krn_dst="$pmaports/device/testing/linux-postmarketos-cat-s22flip"
 [ -f "$kd/include/config/kernel.release" ] || { echo "missing kernel.release" >&2; exit 1; }
 [ -d "$mod_out" ] || { echo "missing $mod_out (run scripts/build-kernel.sh)" >&2; exit 1; }
 
+if [ ! -x "$root/out/cat-s22flip-shell" ]; then
+	"$root/scripts/build-shell.sh"
+fi
+
 rm -rf "$dev_dst" "$krn_dst"
 mkdir -p "$dev_dst" "$krn_dst"
 
 cp -a "$root/pmos/device-cat-s22flip/"* "$dev_dst/"
+cp "$root/out/cat-s22flip-shell" "$dev_dst/cat-s22flip-shell"
 cp -a "$root/pmos/linux-postmarketos-cat-s22flip/"* "$krn_dst/"
 
 cp "$kd/arch/arm64/boot/Image.gz" "$krn_dst/vmlinuz"
@@ -42,7 +48,8 @@ add_sums() {
 
 add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat,s22flip.sh cat-s22flip.conf HiFi.conf \
 	cat-s22flip-cover-clock.py cat-s22flip-lid-close cat-s22flip-lid-open 99-cat-s22flip.rules \
-	cat-s22flip-multitap.py cat-s22flip-multitap.initd
+	cat-s22flip-multitap.py cat-s22flip-multitap.initd \
+	sway/sway.conf sway/sway-cat-s22flip-session sway/sway-cat-s22flip.desktop cat-s22flip-shell
 add_sums "$krn_dst" vmlinuz qm215-cat-s22flip.dtb kernel.release modules.tar.gz
 
 echo "OK: packages synced to $pmaports/device/testing/"

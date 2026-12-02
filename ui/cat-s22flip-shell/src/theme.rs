@@ -60,6 +60,101 @@ impl ThemeId {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoverStyle {
+    Digital,
+    Retro,
+    Minimal,
+    Info,
+}
+
+impl CoverStyle {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CoverStyle::Digital => "digital",
+            CoverStyle::Retro => "retro",
+            CoverStyle::Minimal => "minimal",
+            CoverStyle::Info => "info",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CoverStyle::Digital => "Digital",
+            CoverStyle::Retro => "Retro LCD",
+            CoverStyle::Minimal => "Minimal",
+            CoverStyle::Info => "Info HUD",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            CoverStyle::Digital => CoverStyle::Retro,
+            CoverStyle::Retro => CoverStyle::Minimal,
+            CoverStyle::Minimal => CoverStyle::Info,
+            CoverStyle::Info => CoverStyle::Digital,
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "retro" => CoverStyle::Retro,
+            "minimal" => CoverStyle::Minimal,
+            "info" => CoverStyle::Info,
+            _ => CoverStyle::Digital,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoverTheme {
+    Follow,
+    Fixed(ThemeId),
+}
+
+impl CoverTheme {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CoverTheme::Follow => "follow",
+            CoverTheme::Fixed(id) => id.as_str(),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CoverTheme::Follow => "Follow Main",
+            CoverTheme::Fixed(id) => id.label(),
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            CoverTheme::Follow => CoverTheme::Fixed(ThemeId::Amber),
+            CoverTheme::Fixed(ThemeId::Amber) => CoverTheme::Fixed(ThemeId::Matrix),
+            CoverTheme::Fixed(ThemeId::Matrix) => CoverTheme::Fixed(ThemeId::Retro),
+            CoverTheme::Fixed(ThemeId::Retro) => CoverTheme::Fixed(ThemeId::Arctic),
+            CoverTheme::Fixed(ThemeId::Arctic) => CoverTheme::Fixed(ThemeId::Crimson),
+            CoverTheme::Fixed(ThemeId::Crimson) => CoverTheme::Follow,
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        let low = s.trim().to_ascii_lowercase();
+        if low.is_empty() || low == "follow" {
+            CoverTheme::Follow
+        } else {
+            CoverTheme::Fixed(ThemeId::from_str(&low))
+        }
+    }
+
+    pub fn resolve(self, main: ThemeId) -> ThemeId {
+        match self {
+            CoverTheme::Follow => main,
+            CoverTheme::Fixed(id) => id,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Theme {
     #[allow(dead_code)]
@@ -221,6 +316,10 @@ pub struct Prefs {
     pub animations: bool,
     pub haptics: bool,
     pub large_text: bool,
+    pub cover_theme: CoverTheme,
+    pub cover_style: CoverStyle,
+    pub cover_secs: u32,
+    pub cover_cam_preview: bool,
 }
 
 impl Default for Prefs {
@@ -231,6 +330,10 @@ impl Default for Prefs {
             animations: true,
             haptics: true,
             large_text: false,
+            cover_theme: CoverTheme::Follow,
+            cover_style: CoverStyle::Digital,
+            cover_secs: 8,
+            cover_cam_preview: false,
         }
     }
 }
@@ -254,6 +357,16 @@ impl Prefs {
                     "animations" => p.animations = v.trim() != "0" && v.trim() != "false",
                     "haptics" => p.haptics = v.trim() != "0" && v.trim() != "false",
                     "large_text" => p.large_text = v.trim() == "1" || v.trim() == "true",
+                    "cover_theme" => p.cover_theme = CoverTheme::from_str(v),
+                    "cover_style" => p.cover_style = CoverStyle::from_str(v),
+                    "cover_secs" => {
+                        if let Ok(s) = v.trim().parse::<u32>() {
+                            p.cover_secs = s.clamp(3, 60);
+                        }
+                    }
+                    "cover_cam_preview" => {
+                        p.cover_cam_preview = v.trim() == "1" || v.trim() == "true"
+                    }
                     _ => {}
                 }
             }
@@ -267,17 +380,34 @@ impl Prefs {
             let _ = fs::create_dir_all(dir);
         }
         let body = format!(
-            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\n",
+            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\ncover_theme={}\ncover_style={}\ncover_secs={}\ncover_cam_preview={}\n",
             self.theme.as_str(),
             if self.clock_24h { 1 } else { 0 },
             if self.animations { 1 } else { 0 },
             if self.haptics { 1 } else { 0 },
             if self.large_text { 1 } else { 0 },
+            self.cover_theme.as_str(),
+            self.cover_style.as_str(),
+            self.cover_secs,
+            if self.cover_cam_preview { 1 } else { 0 },
         );
         let _ = fs::write(path, body);
     }
 
     pub fn theme_colors(&self) -> Theme {
         Theme::from_id(self.theme)
+    }
+
+    pub fn cover_theme_colors(&self) -> Theme {
+        Theme::from_id(self.cover_theme.resolve(self.theme))
+    }
+
+    pub fn cycle_cover_secs(&mut self) {
+        self.cover_secs = match self.cover_secs {
+            0..=5 => 8,
+            6..=10 => 15,
+            11..=20 => 30,
+            _ => 5,
+        };
     }
 }

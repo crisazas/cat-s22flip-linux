@@ -566,3 +566,53 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
     Terminal`, `Classic LCD`, `Themes & Style`, `Multitask`, `Phone` with
     `PHONE_MODE=123` -> `HOME_MODE=abc`): `319 MiB` used / `1441 MiB` available
     RAM, zero zombies, zero flicker.
+
+
+## Session 17 — Sway 1.12 Compositor Migration, Real Multitask & Themed Outer Cover Screen
+
+- **Migrated Native Rust Shell (`cat-s22flip-shell`) from Catacomb to Sway 1.12:**
+  - Replaced Catacomb (which lacked `focus` IPC and `zwlr_foreign_toplevel_v1`
+    and fought our UI with its built-in Overview/gesture handle) with a clean
+    borderless **Sway 1.12** session (`pmos/device-cat-s22flip/sway/`):
+    - `sway.conf`: `output DSI-1 scale 1`, `default_border none`, permanent
+      Home shell on `workspace 1`, dedicated full-screen workspaces `2..7` for
+      Camera, NetSurf, PCManFM, Foot, Galculator, and imv, native Hall-switch
+      `bindswitch --locked lid:on/off`, and global hardware button bindings via
+      `cat-s22flip-shell --btn <home|tasks|back|quick|phone|power-tap|system>`.
+    - `sway-cat-s22flip-session`: pins `WLR_DRM_DEVICES` to `DSI-1` (`card1`)
+      and exports **`WLR_RENDERER=pixman`** + `WLR_DRM_NO_ATOMIC=1` +
+      `GSK_RENDERER=cairo`, eliminating Adreno 308 Freedreno `hangcheck detected
+      gpu lockup rb 0` stalls completely (`NEW_GPU_HANGS=0` under live Camera +
+      `grim` stress testing).
+  - **Real Sway IPC Multitask (`ui/cat-s22flip-shell/src/sway.rs`):**
+    - Zero-dependency JSON parser queries `swaymsg -t get_tree` / `get_workspaces`
+      / `get_outputs`.
+    - Launching or selecting an already-open app focuses its exact existing
+      `con_id` (`swaymsg '[con_id=N] focus'`) with **zero duplicate processes**;
+      closing apps uses `swaymsg '[con_id=N] kill'`; pressing Multitask or the
+      side yellow button toggles `workspace back_and_forth` cleanly from any
+      external app; closing the last window on workspaces `2..7` automatically
+      returns to `workspace 1` (Home).
+- **Native Rust 1.44" Outer Cover Screen Engine (`ui/cat-s22flip-shell/src/cover.rs`):**
+  - Renders themed `128x128` RGB565 faces directly to `/dev/fb0` +
+    `/sys/class/leds/white:ext_backlight/brightness` (`--cover show [secs] | off`),
+    eliminating the 10 MiB Python `cat-s22flip-lid-watch` daemon.
+  - Added **Outer Cover 1.44"** personalization screen (`Quick -> Outer Screen >`
+    or `Themes -> Outer >`) with live miniature preview, independent **Outer
+    Theme** (`Follow Main` or any of the 5 themes), **Clock Style** (`Digital`,
+    `Retro LCD`, `Minimal`, `Info HUD`), **Lid Display Time** (`5s / 8s / 15s / 30s`),
+    **Camera Outer Preview** default toggle, and live **"Show on Outer Screen Now"**.
+  - Added optional **Live Camera Outer Preview (`Cover` toggle pill in Camera HUD
+    or `Left/Right` D-pad)**: streams live square-cropped RGB24 frames (mirrored
+    for rear 5MP selfies!) directly to `/dev/fb0` at `128x128` RGB565 and turns
+    off the outer backlight cleanly on toggle-off or camera exit.
+- **Reproducibility & Packaging:**
+  - Added `scripts/build-shell.sh` and `scripts/deploy-shell.sh`, updated
+    `pmos/device-cat-s22flip/APKBUILD` (`pkgrel=2`) and `scripts/pmos-sync.sh`
+    to package Sway 1.12 configs and `cat-s22flip-shell` reproducibly.
+- **Live Hardware Verification (`cat@172.16.42.1`, `sway-cat-s22flip.desktop`):**
+  - Verified live via `grim` screenshots (`Home`, `Outer Cover 1.44"`, `Multitask`,
+    and fullscreen `Camera` with `Cover` toggle), real `/dev/fb0` outer backlight
+    cycle (`COVER_BL_ON=1 -> COVER_BL_OFF=0`), zero-duplicate Multitask focus
+    toggle (`TOGGLED_BACK_TO_FOOT_WS=V[foot]`, single `foot` PID), auto-return
+    to Home on app close, `NEW_GPU_HANGS=0`, and `1406 MiB` available RAM.

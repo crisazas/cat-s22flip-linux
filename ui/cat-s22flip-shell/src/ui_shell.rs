@@ -2,15 +2,19 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::gfx::{Canvas, FontCache, Rgba};
+use crate::sway::{
+    is_sway, sway_cmd, sway_focus_window, sway_kill_all_apps, sway_kill_window,
+    sway_launch_or_focus, sway_list_apps, SwayWindow,
+};
 use crate::sys::{
     bt_connect, bt_refresh, bt_scan_start, bt_toggle, close_all_apps, haptic_if,
     is_shell_window_alive, kill_pid, launch_detached, launch_photos, list_running_apps,
     local_time_date_fmt, modem_dial, modem_hangup, poll_fast, power_action, read_pid,
     send_shell_ipc, set_audio_port, set_brightness, set_input_mode_req, set_volume,
     spawn_background_poller, take_shell_ipc, toggle_kbd_bl, toggle_osk, toggle_torch,
-    wifi_connect, wifi_scan, wifi_toggle, write_pid, RunningApp, SysState,
+    wifi_connect, wifi_scan, wifi_toggle, write_pid, SysState,
 };
-use crate::theme::{Prefs, Theme, ThemeId};
+use crate::theme::{CoverStyle, Prefs, Theme, ThemeId};
 use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,6 +65,27 @@ enum QuickSub {
     WifiPass(String),
     BtList,
     Themes,
+    CoverPrefs,
+}
+
+fn fetch_tasks() -> Vec<SwayWindow> {
+    if is_sway() {
+        sway_list_apps()
+    } else {
+        list_running_apps()
+            .into_iter()
+            .map(|a| SwayWindow {
+                con_id: 0,
+                pid: a.pid,
+                app_id: a.bin.to_string(),
+                title: a.name,
+                icon: a.icon,
+                workspace: 2,
+                focused: false,
+                rss_mb: a.rss_mb,
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -218,14 +243,16 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
         }
     };
 
-    // Fast zero-flicker IPC when our shell is already alive and no other GUI app covers it.
-    if is_shell_window_alive() && list_running_apps().is_empty() {
+    // Under Sway, always use zero-flicker IPC + workspace 1 focus if shell is already alive.
+    if is_shell_window_alive() && (is_sway() || list_running_apps().is_empty()) {
         send_shell_ipc(ipc_cmd);
+        if is_sway() {
+            sway_cmd("workspace number 1");
+        }
         return;
     }
 
-    // Defer killing any prior shell PID until AFTER our new fullscreen surface presents,
-    // so Catacomb never drops to 0 windows and never jumps into Overview mode!
+    // Defer killing any prior shell PID until AFTER our new fullscreen surface presents.
     let mut deferred_old_pid = read_pid("/tmp/cat-s22flip-shell.pid")
         .filter(|&p| p != std::process::id());
 
@@ -236,23 +263,9 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
     }
     spawn_background_poller(Arc::clone(&state));
 
-    let title = match initial_tab {
-        Tab::Quick => "Quick Settings",
-        Tab::Phone => "Phone",
-        Tab::System => "System",
-        Tab::Tasks => "Running Apps",
-        Tab::Home => "Cat S22 Home",
-    };
-    let app_id = match initial_tab {
-        Tab::Quick => "cat-s22flip-settings",
-        Tab::Phone => "cat-s22flip-dialer",
-        Tab::Tasks => "cat-s22flip-tasks",
-        _ => "cat-s22flip-home",
-    };
-
     let mut win = WaylandWindow::connect(WindowMode::App {
-        title: title.into(),
-        app_id: app_id.into(),
+        title: "Cat S22 Shell".into(),
+        app_id: "cat-s22flip-home".into(),
     });
     let mut fonts = FontCache::load();
     let mut canvas = Canvas::new(win.state.width, win.state.height);
@@ -266,8 +279,8 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
     let mut dial_focus: Option<usize> = None; // 0..14 dialpad key focus
     let mut sys_focus: usize = 0; // 0..4 system items
     let mut task_focus: usize = 0;
-    let mut tasks: Vec<RunningApp> = if initial_tab == Tab::Tasks {
-        list_running_apps()
+    let mut tasks: Vec<SwayWindow> = if initial_tab == Tab::Tasks {
+        fetch_tasks()
     } else {
         Vec::new()
     };
@@ -450,6 +463,17 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                         w,
                                         &mut prefs,
                                         &mut qsub,
+                                        &mut sub_focus,
+                                        &mut anim,
+                                    );
+                                }
+                                QuickSub::CoverPrefs => {
+                                    handle_cover_prefs_tap(
+                                        x,
+                                        y,
+                                        w,
+                                        &mut prefs,
+                                        &mut qsub,
                                         &mut anim,
                                     );
                                 }
@@ -518,7 +542,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                             continue;
                         }
                         KeyAction::Tasks => {
-                            tasks = list_running_apps();
+                            tasks = fetch_tasks();
                             task_focus = 0;
                             tab = Tab::Tasks;
                             qsub = QuickSub::Main;
@@ -689,46 +713,83 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
 
         if let Some(cmd) = take_shell_ipc() {
             prefs = Prefs::load();
-            let old_idx = tab.nav_index().unwrap_or(0);
-            match cmd.as_str() {
-                "quick" => {
-                    tab = Tab::Quick;
-                    qsub = QuickSub::Main;
+            if cmd == "back" {
+                match tab {
+                    Tab::Quick => match qsub {
+                        QuickSub::WifiPass(_) => {
+                            qsub = QuickSub::WifiList;
+                            anim.trigger_slide(-1.0, prefs.animations);
+                        }
+                        QuickSub::WifiList
+                        | QuickSub::BtList
+                        | QuickSub::Themes
+                        | QuickSub::CoverPrefs => {
+                            qsub = QuickSub::Main;
+                            anim.trigger_slide(-1.0, prefs.animations);
+                        }
+                        QuickSub::Main => {
+                            tab = Tab::Home;
+                            anim.trigger_slide(-1.0, prefs.animations);
+                        }
+                    },
+                    Tab::Home => {}
+                    _ => {
+                        tab = Tab::Home;
+                        qsub = QuickSub::Main;
+                        dial_focus = None;
+                        power_confirm = None;
+                        anim.trigger_slide(-1.0, prefs.animations);
+                    }
                 }
-                "themes" => {
-                    tab = Tab::Quick;
-                    qsub = QuickSub::Themes;
-                    sub_focus = ThemeId::ALL
-                        .iter()
-                        .position(|&t| t == prefs.theme)
-                        .unwrap_or(0);
+                sync_input_mode(tab, &qsub);
+                dirty = true;
+            } else {
+                let old_idx = tab.nav_index().unwrap_or(0);
+                match cmd.as_str() {
+                    "quick" => {
+                        tab = Tab::Quick;
+                        qsub = QuickSub::Main;
+                    }
+                    "themes" => {
+                        tab = Tab::Quick;
+                        qsub = QuickSub::Themes;
+                        sub_focus = ThemeId::ALL
+                            .iter()
+                            .position(|&t| t == prefs.theme)
+                            .unwrap_or(0);
+                    }
+                    "cover" => {
+                        tab = Tab::Quick;
+                        qsub = QuickSub::CoverPrefs;
+                        sub_focus = 0;
+                    }
+                    "phone" => {
+                        tab = Tab::Phone;
+                        qsub = QuickSub::Main;
+                        dial_focus = None;
+                    }
+                    "system" => {
+                        tab = Tab::System;
+                        qsub = QuickSub::Main;
+                    }
+                    "tasks" => {
+                        tasks = fetch_tasks();
+                        task_focus = 0;
+                        tab = Tab::Tasks;
+                        qsub = QuickSub::Main;
+                    }
+                    _ => {
+                        tab = Tab::Home;
+                        qsub = QuickSub::Main;
+                    }
                 }
-                "phone" => {
-                    tab = Tab::Phone;
-                    qsub = QuickSub::Main;
-                    dial_focus = None;
-                }
-                "system" => {
-                    tab = Tab::System;
-                    qsub = QuickSub::Main;
-                }
-                "tasks" => {
-                    tasks = list_running_apps();
-                    task_focus = 0;
-                    tab = Tab::Tasks;
-                    qsub = QuickSub::Main;
-                }
-                _ => {
-                    tab = Tab::Home;
-                    qsub = QuickSub::Main;
-                }
+                let new_idx = tab.nav_index().unwrap_or(0);
+                let dir = if new_idx >= old_idx { 1.0 } else { -1.0 };
+                power_confirm = None;
+                anim.trigger_slide(dir, prefs.animations);
+                sync_input_mode(tab, &qsub);
+                dirty = true;
             }
-            let new_idx = tab.nav_index().unwrap_or(0);
-            let dir = if new_idx >= old_idx { 1.0 } else { -1.0 };
-            power_confirm = None;
-            anim.trigger_slide(dir, prefs.animations);
-            sync_input_mode(tab, &qsub);
-            dirty = true;
         }
 
         if last_tick.elapsed() >= Duration::from_millis(750) {
@@ -744,7 +805,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                 st.date_str = ds;
             }
             if tab == Tab::Tasks {
-                tasks = list_running_apps();
+                tasks = fetch_tasks();
                 if !tasks.is_empty() && task_focus >= tasks.len() {
                     task_focus = tasks.len() - 1;
                 }
@@ -848,6 +909,16 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                     QuickSub::Themes => draw_themes_view(
                         &mut canvas,
                         &mut fonts,
+                        &th,
+                        &prefs,
+                        sub_focus,
+                        w,
+                        ox,
+                    ),
+                    QuickSub::CoverPrefs => draw_cover_prefs_view(
+                        &mut canvas,
+                        &mut fonts,
+                        &snap,
                         &th,
                         &prefs,
                         sub_focus,
@@ -1085,6 +1156,16 @@ fn current_focus_rect(
                 Some(RectF { x: 16.0, y, w: w - 32.0, h: row_h })
             }
             QuickSub::WifiPass(_) => None,
+            QuickSub::CoverPrefs => {
+                let y = match sub_focus.min(4) {
+                    0 => 196.0,
+                    1 => 254.0,
+                    2 => 312.0,
+                    3 => 370.0,
+                    _ => 436.0,
+                };
+                Some(RectF { x: 16.0, y, w: w - 32.0, h: 48.0 })
+            }
         },
         Tab::Phone => dial_focus.map(|i| dial_key_rect(i, w, body_h)),
         Tab::System => {
@@ -1138,7 +1219,11 @@ fn activate_home_app(
 ) {
     haptic_if(prefs.haptics, 28);
     match idx {
-        0 => launch_detached("/usr/local/bin/cat-s22flip-shell", &["--camera"]),
+        0 => sway_launch_or_focus(
+            "cat-s22flip-camera",
+            "/usr/local/bin/cat-s22flip-shell",
+            &["--camera"],
+        ),
         1 => {
             *tab = Tab::Phone;
             anim.trigger_slide(1.0, prefs.animations);
@@ -1148,11 +1233,23 @@ fn activate_home_app(
             *qsub = QuickSub::Main;
             anim.trigger_slide(1.0, prefs.animations);
         }
-        3 => launch_detached("netsurf", &[]),
-        4 => launch_detached("pcmanfm", &[]),
-        5 => launch_photos(),
-        6 => launch_detached("foot", &[]),
-        7 => launch_detached("galculator", &[]),
+        3 => sway_launch_or_focus("netsurf", "netsurf", &[]),
+        4 => sway_launch_or_focus("pcmanfm", "pcmanfm", &[]),
+        5 => {
+            if is_sway() {
+                let wins = sway_list_apps();
+                if let Some(w) = wins.iter().find(|w| w.app_id.to_ascii_lowercase().contains("imv")) {
+                    sway_focus_window(w.con_id);
+                    return;
+                }
+                let used: Vec<i32> = wins.iter().map(|w| w.workspace).collect();
+                let ws = (2..=19).find(|n| !used.contains(n)).unwrap_or(2);
+                sway_cmd(&format!("workspace number {}", ws));
+            }
+            launch_photos();
+        }
+        6 => sway_launch_or_focus("foot", "foot", &[]),
+        7 => sway_launch_or_focus("galculator", "galculator", &[]),
         8 => toggle_torch(Arc::clone(state)),
         _ => {}
     }
@@ -1234,7 +1331,9 @@ fn handle_quick_tap(
     } else if r_cover.contains(x, y) {
         haptic_if(prefs.haptics, 24);
         anim.trigger_flash(r_cover, prefs.animations);
-        launch_detached("/usr/local/bin/cat-s22flip-cover-clock", &["show", "8"]);
+        *sub_focus = 0;
+        *qsub = QuickSub::CoverPrefs;
+        anim.trigger_slide(1.0, prefs.animations);
     }
 }
 
@@ -1372,7 +1471,11 @@ fn handle_quick_key(
                         *qsub = QuickSub::Themes;
                         anim.trigger_slide(1.0, prefs.animations);
                     }
-                    8 => launch_detached("/usr/local/bin/cat-s22flip-cover-clock", &["show", "8"]),
+                    8 => {
+                        *sub_focus = 0;
+                        *qsub = QuickSub::CoverPrefs;
+                        anim.trigger_slide(1.0, prefs.animations);
+                    }
                     _ => {}
                 }
             }
@@ -1518,6 +1621,46 @@ fn handle_quick_key(
                 _ => {}
             }
         }
+        QuickSub::CoverPrefs => match act {
+            KeyAction::Back => {
+                *qsub = QuickSub::Main;
+                anim.trigger_slide(-1.0, prefs.animations);
+                haptic_if(prefs.haptics, 18);
+            }
+            KeyAction::Up => {
+                *sub_focus = (*sub_focus + 4) % 5;
+                haptic_if(prefs.haptics, 12);
+            }
+            KeyAction::Down => {
+                *sub_focus = (*sub_focus + 1) % 5;
+                haptic_if(prefs.haptics, 12);
+            }
+            KeyAction::Left | KeyAction::Right | KeyAction::Enter => {
+                haptic_if(prefs.haptics, 24);
+                match *sub_focus {
+                    0 => {
+                        prefs.cover_theme = prefs.cover_theme.next();
+                        prefs.save();
+                    }
+                    1 => {
+                        prefs.cover_style = prefs.cover_style.next();
+                        prefs.save();
+                    }
+                    2 => {
+                        prefs.cycle_cover_secs();
+                        prefs.save();
+                    }
+                    3 => {
+                        prefs.cover_cam_preview = !prefs.cover_cam_preview;
+                        prefs.save();
+                    }
+                    _ => {
+                        launch_detached("/usr/local/bin/cat-s22flip-shell", &["--cover", "show"]);
+                    }
+                }
+            }
+            _ => {}
+        },
     }
 }
 
@@ -1639,13 +1782,22 @@ fn handle_themes_tap(
     w: f32,
     prefs: &mut Prefs,
     qsub: &mut QuickSub,
+    sub_focus: &mut usize,
     anim: &mut UiAnim,
 ) {
-    if y <= 56.0 && x < 110.0 {
-        haptic_if(prefs.haptics, 20);
-        *qsub = QuickSub::Main;
-        anim.trigger_slide(-1.0, prefs.animations);
-        return;
+    if y <= 56.0 {
+        if x < 110.0 {
+            haptic_if(prefs.haptics, 20);
+            *qsub = QuickSub::Main;
+            anim.trigger_slide(-1.0, prefs.animations);
+            return;
+        } else if x > w - 114.0 {
+            haptic_if(prefs.haptics, 20);
+            *sub_focus = 0;
+            *qsub = QuickSub::CoverPrefs;
+            anim.trigger_slide(1.0, prefs.animations);
+            return;
+        }
     }
     for (i, &tid) in ThemeId::ALL.iter().enumerate() {
         let r = RectF {
@@ -1683,6 +1835,57 @@ fn handle_themes_tap(
             prefs.save();
             haptic_if(prefs.haptics, 20);
             anim.trigger_flash(r, prefs.animations);
+            return;
+        }
+    }
+}
+
+fn handle_cover_prefs_tap(
+    x: f32,
+    y: f32,
+    w: f32,
+    prefs: &mut Prefs,
+    qsub: &mut QuickSub,
+    anim: &mut UiAnim,
+) {
+    if y <= 56.0 && x < 110.0 {
+        haptic_if(prefs.haptics, 20);
+        *qsub = QuickSub::Main;
+        anim.trigger_slide(-1.0, prefs.animations);
+        return;
+    }
+    let rows = [
+        RectF { x: 16.0, y: 196.0, w: w - 32.0, h: 48.0 },
+        RectF { x: 16.0, y: 254.0, w: w - 32.0, h: 48.0 },
+        RectF { x: 16.0, y: 312.0, w: w - 32.0, h: 48.0 },
+        RectF { x: 16.0, y: 370.0, w: w - 32.0, h: 48.0 },
+        RectF { x: 16.0, y: 436.0, w: w - 32.0, h: 48.0 },
+    ];
+    for (i, r) in rows.iter().enumerate() {
+        if r.contains(x, y) {
+            haptic_if(prefs.haptics, 24);
+            anim.trigger_flash(*r, prefs.animations);
+            match i {
+                0 => {
+                    prefs.cover_theme = prefs.cover_theme.next();
+                    prefs.save();
+                }
+                1 => {
+                    prefs.cover_style = prefs.cover_style.next();
+                    prefs.save();
+                }
+                2 => {
+                    prefs.cycle_cover_secs();
+                    prefs.save();
+                }
+                3 => {
+                    prefs.cover_cam_preview = !prefs.cover_cam_preview;
+                    prefs.save();
+                }
+                _ => {
+                    launch_detached("/usr/local/bin/cat-s22flip-shell", &["--cover", "show"]);
+                }
+            }
             return;
         }
     }
@@ -1812,7 +2015,7 @@ fn handle_system_tap(
     power_confirm: &mut Option<&'static str>,
     tab: &mut Tab,
     qsub: &mut QuickSub,
-    tasks: &mut Vec<RunningApp>,
+    tasks: &mut Vec<SwayWindow>,
     sub_focus: &mut usize,
     task_focus: &mut usize,
     prefs: &Prefs,
@@ -1837,7 +2040,7 @@ fn handle_system_tap(
     } else if r_tasks.contains(x, y) {
         haptic_if(prefs.haptics, 22);
         anim.trigger_flash(r_tasks, prefs.animations);
-        *tasks = list_running_apps();
+        *tasks = fetch_tasks();
         *task_focus = 0;
         *tab = Tab::Tasks;
         anim.trigger_slide(1.0, prefs.animations);
@@ -1862,7 +2065,7 @@ fn handle_system_key(
     sys_focus: &mut usize,
     sub_focus: &mut usize,
     task_focus: &mut usize,
-    tasks: &mut Vec<RunningApp>,
+    tasks: &mut Vec<SwayWindow>,
     power_confirm: &mut Option<&'static str>,
     prefs: &Prefs,
     anim: &mut UiAnim,
@@ -1896,7 +2099,7 @@ fn handle_system_key(
                 haptic_if(prefs.haptics, 22);
             }
             1 => {
-                *tasks = list_running_apps();
+                *tasks = fetch_tasks();
                 *task_focus = 0;
                 *tab = Tab::Tasks;
                 anim.trigger_slide(1.0, prefs.animations);
@@ -1926,7 +2129,7 @@ fn handle_tasks_tap(
     y: f32,
     w: f32,
     body_h: f32,
-    tasks: &mut Vec<RunningApp>,
+    tasks: &mut Vec<SwayWindow>,
     tab: &mut Tab,
     prefs: &Prefs,
     anim: &mut UiAnim,
@@ -1938,7 +2141,11 @@ fn handle_tasks_tap(
             *tab = Tab::Home;
             anim.trigger_slide(-1.0, prefs.animations);
         } else if x > w - 132.0 {
-            close_all_apps();
+            if is_sway() {
+                sway_kill_all_apps();
+            } else {
+                close_all_apps();
+            }
             tasks.clear();
         }
         return;
@@ -1951,11 +2158,15 @@ fn handle_tasks_tap(
             haptic_if(prefs.haptics, 24);
             anim.trigger_flash(card, prefs.animations);
             if x > w - 82.0 {
-                kill_pid(app.pid);
-                *tasks = list_running_apps();
-            } else {
-                // Relaunch / raise app cleanly
-                launch_detached(app.bin, app.args);
+                if is_sway() && app.con_id > 0 {
+                    sway_kill_window(app.con_id);
+                } else {
+                    kill_pid(app.pid);
+                }
+                *tasks = fetch_tasks();
+            } else if is_sway() && app.con_id > 0 {
+                // Focus the exact existing window in Sway — ZERO duplicate processes!
+                sway_focus_window(app.con_id);
             }
             return;
         }
@@ -1974,7 +2185,7 @@ fn handle_tasks_key(
     act: KeyAction,
     tab: &mut Tab,
     task_focus: &mut usize,
-    tasks: &mut Vec<RunningApp>,
+    tasks: &mut Vec<SwayWindow>,
     prefs: &Prefs,
     anim: &mut UiAnim,
 ) {
@@ -1998,9 +2209,13 @@ fn handle_tasks_key(
         }
         KeyAction::Backspace | KeyAction::Left => {
             if let Some(app) = tasks.get(*task_focus) {
-                kill_pid(app.pid);
+                if is_sway() && app.con_id > 0 {
+                    sway_kill_window(app.con_id);
+                } else {
+                    kill_pid(app.pid);
+                }
                 haptic_if(prefs.haptics, 30);
-                *tasks = list_running_apps();
+                *tasks = fetch_tasks();
                 if *task_focus >= tasks.len() && !tasks.is_empty() {
                     *task_focus = tasks.len() - 1;
                 }
@@ -2009,7 +2224,9 @@ fn handle_tasks_key(
         KeyAction::Enter => {
             if let Some(app) = tasks.get(*task_focus) {
                 haptic_if(prefs.haptics, 24);
-                launch_detached(app.bin, app.args);
+                if is_sway() && app.con_id > 0 {
+                    sway_focus_window(app.con_id);
+                }
             } else {
                 *tab = Tab::Home;
                 anim.trigger_slide(-1.0, prefs.animations);
@@ -2351,14 +2568,14 @@ fn draw_quick_main(
     c.draw_icon_themed("palette", r_themes.x + ox + 24.0, r_themes.y + 29.0, 22.0, th.accent, th.surface_hi, th.info);
     c.draw_text(fonts, "Themes >", r_themes.x + ox + 44.0, r_themes.y + 35.0, 14.5 * ts, true, th.text);
 
-    c.fill_rrect(r_cover.x + ox, r_cover.y, r_cover.w, r_cover.h, th.radius, th.surface);
-    c.stroke_rrect(r_cover.x + ox, r_cover.y, r_cover.w, r_cover.h, th.radius, th.border_w, th.border);
+    c.fill_rrect(r_cover.x + ox, r_cover.y, r_cover.w, r_cover.h, th.radius, th.surface_hi);
+    c.stroke_rrect(r_cover.x + ox, r_cover.y, r_cover.w, r_cover.h, th.radius, th.border_w, th.info);
     c.draw_text_centered(
         fonts,
-        "Cover Clock (8s)",
+        "Outer Screen >",
         r_cover.x + ox + r_cover.w * 0.5,
         r_cover.y + 35.0,
-        13.5 * ts,
+        14.0 * ts,
         true,
         th.text,
     );
@@ -2385,7 +2602,10 @@ fn draw_themes_view(
 ) {
     c.fill_rrect(16.0 + ox, 10.0, 84.0, 38.0, th.radius.min(10.0), th.surface_hi);
     c.draw_text_centered(fonts, "< Back", 58.0 + ox, 34.0, 14.0, true, th.text);
-    c.draw_text_centered(fonts, "Themes & Style", w * 0.5 + 24.0 + ox, 35.0, 18.0, true, th.accent);
+    c.draw_text_centered(fonts, "Themes & Style", w * 0.5 + ox, 35.0, 17.5, true, th.accent);
+    c.fill_rrect(w - 106.0 + ox, 10.0, 90.0, 38.0, th.radius.min(10.0), th.info_dim);
+    c.stroke_rrect(w - 106.0 + ox, 10.0, 90.0, 38.0, th.radius.min(10.0), th.border_w, th.info);
+    c.draw_text_centered(fonts, "Outer >", w - 61.0 + ox, 34.0, 13.5, true, th.info);
 
     for (i, &tid) in ThemeId::ALL.iter().enumerate() {
         let preview = Theme::from_id(tid);
@@ -2745,12 +2965,95 @@ fn draw_system(
     }
 }
 
+fn draw_cover_prefs_view(
+    c: &mut Canvas,
+    fonts: &mut FontCache,
+    st: &SysState,
+    th: &Theme,
+    prefs: &Prefs,
+    _focus: usize,
+    w: f32,
+    ox: f32,
+) {
+    c.fill_rrect(16.0 + ox, 10.0, 84.0, 38.0, th.radius.min(10.0), th.surface_hi);
+    c.draw_text_centered(fonts, "< Back", 58.0 + ox, 34.0, 14.0, true, th.text);
+    c.draw_text_centered(fonts, "Outer Cover 1.44\"", w * 0.5 + 24.0 + ox, 35.0, 17.5, true, th.accent);
+
+    // Live 116x116 miniature preview of the outer cover screen!
+    let cth = prefs.cover_theme_colors();
+    let px = (w - 116.0) * 0.5 + ox;
+    let py = 62.0;
+    c.fill_rrect(px - 6.0, py - 6.0, 128.0, 128.0, 14.0, th.surface_hi);
+    c.stroke_rrect(px - 6.0, py - 6.0, 128.0, 128.0, 14.0, 2.0, th.border);
+    c.fill_rrect(px, py, 116.0, 116.0, 6.0, cth.bg);
+    c.stroke_rrect(px, py, 116.0, 116.0, 6.0, 1.5, cth.border);
+
+    match prefs.cover_style {
+        CoverStyle::Digital => {
+            c.fill_rect(px + 2.0, py + 2.0, 112.0, 3.0, cth.accent);
+            c.draw_text_centered(fonts, "CAT S22", px + 58.0, py + 19.0, 10.0, true, cth.accent);
+            c.draw_text_centered(fonts, &st.time_str, px + 58.0, py + 56.0, 26.0, true, cth.text);
+            c.draw_text_centered(fonts, &st.date_str, px + 58.0, py + 76.0, 11.0, false, cth.muted);
+            c.draw_text_centered(fonts, &format!("BAT {}%", st.bat_pct), px + 58.0, py + 104.0, 11.0, true, cth.ok);
+        }
+        CoverStyle::Retro => {
+            c.stroke_rrect(px + 5.0, py + 5.0, 106.0, 106.0, 3.0, 1.5, cth.border);
+            c.fill_rect(px + 7.0, py + 7.0, 102.0, 14.0, cth.accent);
+            c.draw_text_centered(fonts, "READY", px + 58.0, py + 18.0, 9.5, true, cth.accent_fg);
+            c.draw_text_centered(fonts, &st.time_str, px + 58.0, py + 58.0, 26.0, true, cth.text);
+            c.draw_text_centered(fonts, &format!("BAT {}%", st.bat_pct), px + 58.0, py + 98.0, 11.0, true, cth.text);
+        }
+        CoverStyle::Minimal => {
+            c.draw_text_centered(fonts, &st.time_str, px + 58.0, py + 62.0, 30.0, true, cth.text);
+            c.draw_text_centered(fonts, &format!("{}%", st.bat_pct), px + 58.0, py + 94.0, 12.0, true, cth.accent);
+        }
+        CoverStyle::Info => {
+            c.fill_rect(px + 2.0, py + 2.0, 112.0, 3.0, cth.accent);
+            c.draw_text_centered(fonts, &st.time_str, px + 58.0, py + 34.0, 22.0, true, cth.text);
+            c.draw_text_centered(fonts, &st.date_str, px + 58.0, py + 50.0, 10.5, false, cth.accent);
+            c.draw_text(fonts, &format!("BAT {}%", st.bat_pct), px + 10.0, py + 74.0, 10.5, true, cth.ok);
+            c.draw_text(fonts, &format!("CPU {}C", st.cpu_temp_c), px + 10.0, py + 92.0, 10.5, true, cth.text);
+            c.draw_text(fonts, &format!("RAM {}M", st.ram_used_mb), px + 10.0, py + 108.0, 10.5, true, cth.info);
+        }
+    }
+
+    let rows = [
+        (196.0, "Outer Theme", prefs.cover_theme.label().to_string(), th.accent),
+        (254.0, "Clock Style", prefs.cover_style.label().to_string(), th.info),
+        (312.0, "Lid Display Time", format!("{} sec", prefs.cover_secs), th.text),
+        (
+            370.0,
+            "Camera Outer Preview",
+            if prefs.cover_cam_preview { "ON".into() } else { "OFF".into() },
+            if prefs.cover_cam_preview { th.ok } else { th.muted },
+        ),
+    ];
+    for (y, k, v, vc) in rows {
+        c.fill_rrect(16.0 + ox, y, w - 32.0, 48.0, th.radius, th.surface);
+        c.stroke_rrect(16.0 + ox, y, w - 32.0, 48.0, th.radius, th.border_w, th.border);
+        c.draw_text(fonts, k, 28.0 + ox, y + 30.0, 14.5, true, th.text);
+        c.draw_text_right(fonts, &format!("{} >", v), w - 28.0 + ox, y + 30.0, 14.0, true, vc);
+    }
+
+    // Live test button
+    c.fill_rrect(16.0 + ox, 436.0, w - 32.0, 48.0, th.radius, th.accent);
+    c.draw_text_centered(
+        fonts,
+        "Show on Outer Screen Now",
+        w * 0.5 + ox,
+        466.0,
+        15.5,
+        true,
+        th.accent_fg,
+    );
+}
+
 fn draw_tasks(
     c: &mut Canvas,
     fonts: &mut FontCache,
     st: &SysState,
     th: &Theme,
-    tasks: &[RunningApp],
+    tasks: &[SwayWindow],
     _focus: usize,
     w: f32,
     body_h: f32,
@@ -2804,13 +3107,13 @@ fn draw_tasks(
             c.fill_rrect(16.0 + ox, ry, w - 32.0, 54.0, th.radius, th.surface);
             c.stroke_rrect(16.0 + ox, ry, w - 32.0, 54.0, th.radius, th.border_w, th.border);
             c.draw_icon_themed(app.icon, 42.0 + ox, ry + 27.0, 24.0, th.accent, th.surface, th.info);
-            c.draw_text(fonts, &app.name, 66.0 + ox, ry + 24.0, 15.0, true, th.text);
+            c.draw_text(fonts, &truncate(&app.title, 22), 66.0 + ox, ry + 24.0, 15.0, true, th.text);
             c.draw_text(
                 fonts,
-                &format!("PID {}  |  {} MiB  (Left/Del to close)", app.pid, app.rss_mb),
+                &format!("WS {}  |  {} MiB  (Enter: focus, Left: close)", app.workspace, app.rss_mb),
                 66.0 + ox,
                 ry + 43.0,
-                11.5,
+                11.0,
                 false,
                 th.muted,
             );

@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=Cat S22 Flip (Sway + Rust Shell)
+Comment=Native Rust Mobile Shell on Sway 1.12 Wayland
+Exec=/usr/local/bin/sway-cat-s22flip-session
+Type=Application

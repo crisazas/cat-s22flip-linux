@@ -1,0 +1,541 @@
+use std::collections::HashMap;
+use std::fs;
+use std::process::Command;
+
+use crate::sys::{haptic_if, launch_detached, send_shell_ipc, set_brightness, BL_PATH};
+use crate::theme::Prefs;
+
+// =========================================================================
+// Minimal zero-dependency JSON parser for `swaymsg -t get_tree / get_workspaces / get_outputs`
+// =========================================================================
+
+#[derive(Clone, Debug)]
+enum JVal {
+    Null,
+    Bool(bool),
+    Num(i64),
+    Str(String),
+    Arr(Vec<JVal>),
+    Obj(HashMap<String, JVal>),
+}
+
+impl JVal {
+    fn as_obj(&self) -> Option<&HashMap<String, JVal>> {
+        if let JVal::Obj(m) = self { Some(m) } else { None }
+    }
+    fn as_arr(&self) -> Option<&[JVal]> {
+        if let JVal::Arr(a) = self { Some(a) } else { None }
+    }
+    fn get(&self, k: &str) -> Option<&JVal> {
+        self.as_obj()?.get(k)
+    }
+    fn as_str(&self) -> Option<&str> {
+        if let JVal::Str(s) = self { Some(s.as_str()) } else { None }
+    }
+    fn as_i64(&self) -> Option<i64> {
+        if let JVal::Num(n) = self { Some(*n) } else { None }
+    }
+    fn as_bool(&self) -> Option<bool> {
+        if let JVal::Bool(b) = self { Some(*b) } else { None }
+    }
+}
+
+struct JParser<'a> {
+    b: &'a [u8],
+    i: usize,
+}
+
+impl<'a> JParser<'a> {
+    fn skip_ws(&mut self) {
+        while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\n' | b'\r' | b'\t') {
+            self.i += 1;
+        }
+    }
+    fn parse(&mut self) -> Option<JVal> {
+        self.skip_ws();
+        let ch = *self.b.get(self.i)?;
+        match ch {
+            b'{' => self.parse_obj(),
+            b'[' => self.parse_arr(),
+            b'"' => Some(JVal::Str(self.parse_str()?)),
+            b't' => {
+                self.i += 4;
+                Some(JVal::Bool(true))
+            }
+            b'f' => {
+                self.i += 5;
+                Some(JVal::Bool(false))
+            }
+            b'n' => {
+                self.i += 4;
+                Some(JVal::Null)
+            }
+            b'-' | b'0'..=b'9' => self.parse_num(),
+            _ => None,
+        }
+    }
+    fn parse_str(&mut self) -> Option<String> {
+        self.i += 1; // skip '"'
+        let mut s = String::new();
+        while self.i < self.b.len() {
+            let c = self.b[self.i];
+            self.i += 1;
+            if c == b'"' {
+                return Some(s);
+            }
+            if c == b'\\' && self.i < self.b.len() {
+                let e = self.b[self.i];
+                self.i += 1;
+                match e {
+                    b'"' => s.push('"'),
+                    b'\\' => s.push('\\'),
+                    b'/' => s.push('/'),
+                    b'n' => s.push('\n'),
+                    b'r' => s.push('\r'),
+                    b't' => s.push('\t'),
+                    b'u' => {
+                        if self.i + 4 <= self.b.len() {
+                            if let Ok(hex) = std::str::from_utf8(&self.b[self.i..self.i + 4]) {
+                                if let Ok(cp) = u32::from_str_radix(hex, 16) {
+                                    if let Some(ch) = char::from_u32(cp) {
+                                        s.push(ch);
+                                    }
+                                }
+                            }
+                            self.i += 4;
+                        }
+                    }
+                    _ => s.push(e as char),
+                }
+            } else {
+                s.push(c as char);
+            }
+        }
+        None
+    }
+    fn parse_num(&mut self) -> Option<JVal> {
+        let start = self.i;
+        if self.b.get(self.i) == Some(&b'-') {
+            self.i += 1;
+        }
+        while self.i < self.b.len()
+            && matches!(self.b[self.i], b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-')
+        {
+            self.i += 1;
+        }
+        let s = std::str::from_utf8(&self.b[start..self.i]).ok()?;
+        let n = s
+            .parse::<i64>()
+            .or_else(|_| s.parse::<f64>().map(|f| f as i64))
+            .unwrap_or(0);
+        Some(JVal::Num(n))
+    }
+    fn parse_arr(&mut self) -> Option<JVal> {
+        self.i += 1;
+        let mut arr = Vec::new();
+        loop {
+            self.skip_ws();
+            if *self.b.get(self.i)? == b']' {
+                self.i += 1;
+                return Some(JVal::Arr(arr));
+            }
+            arr.push(self.parse()?);
+            self.skip_ws();
+            if self.b.get(self.i) == Some(&b',') {
+                self.i += 1;
+            }
+        }
+    }
+    fn parse_obj(&mut self) -> Option<JVal> {
+        self.i += 1;
+        let mut map = HashMap::new();
+        loop {
+            self.skip_ws();
+            if *self.b.get(self.i)? == b'}' {
+                self.i += 1;
+                return Some(JVal::Obj(map));
+            }
+            let k = self.parse_str()?;
+            self.skip_ws();
+            if self.b.get(self.i) == Some(&b':') {
+                self.i += 1;
+            }
+            let v = self.parse()?;
+            map.insert(k, v);
+            self.skip_ws();
+            if self.b.get(self.i) == Some(&b',') {
+                self.i += 1;
+            }
+        }
+    }
+}
+
+fn parse_json(raw: &str) -> Option<JVal> {
+    JParser {
+        b: raw.as_bytes(),
+        i: 0,
+    }
+    .parse()
+}
+
+// =========================================================================
+// Sway IPC Helpers
+// =========================================================================
+
+pub fn is_sway() -> bool {
+    std::env::var("SWAYSOCK").is_ok()
+}
+
+pub fn sway_cmd(cmd: &str) -> bool {
+    Command::new("swaymsg")
+        .arg(cmd)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+fn sway_query(kind: &str) -> Option<JVal> {
+    let out = Command::new("swaymsg").args(["-t", kind]).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout);
+    parse_json(&s)
+}
+
+#[derive(Clone, Debug)]
+pub struct SwayWindow {
+    pub con_id: i64,
+    pub pid: u32,
+    pub app_id: String,
+    pub title: String,
+    pub icon: &'static str,
+    pub workspace: i32,
+    pub focused: bool,
+    pub rss_mb: u32,
+}
+
+fn proc_rss_mb(pid: u32) -> u32 {
+    let Ok(status) = fs::read_to_string(format!("/proc/{}/status", pid)) else {
+        return 0;
+    };
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            let kb: u32 = rest
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            return (kb + 512) / 1024;
+        }
+    }
+    0
+}
+
+fn icon_for_app(app_id: &str, title: &str) -> &'static str {
+    let low = format!("{} {}", app_id, title).to_ascii_lowercase();
+    if low.contains("camera") {
+        "camera"
+    } else if low.contains("netsurf") || low.contains("firefox") || low.contains("browser") {
+        "browser"
+    } else if low.contains("pcmanfm") || low.contains("files") {
+        "files"
+    } else if low.contains("foot") || low.contains("term") {
+        "terminal"
+    } else if low.contains("calc") {
+        "calc"
+    } else if low.contains("imv") || low.contains("photo") {
+        "photos"
+    } else if low.contains("phone") || low.contains("dialer") {
+        "phone"
+    } else {
+        "tasks"
+    }
+}
+
+fn pretty_title(app_id: &str, title: &str) -> String {
+    let low = app_id.to_ascii_lowercase();
+    if low.contains("cat-s22flip-camera") {
+        return "Camera".into();
+    }
+    if low.contains("netsurf") {
+        return if title.is_empty() { "Browser (NetSurf)".into() } else { format!("NetSurf: {}", title) };
+    }
+    if low == "foot" {
+        return "Terminal (Foot)".into();
+    }
+    if low.contains("pcmanfm") {
+        return "Files (PCManFM)".into();
+    }
+    if low.contains("galculator") {
+        return "Calculator".into();
+    }
+    if low.contains("imv") {
+        return "Photos (imv)".into();
+    }
+    if !title.is_empty() {
+        title.to_string()
+    } else if !app_id.is_empty() {
+        app_id.to_string()
+    } else {
+        "Application".into()
+    }
+}
+
+fn walk_tree(node: &JVal, cur_ws: i32, out: &mut Vec<SwayWindow>) {
+    let ntype = node.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    let ws = if ntype == "workspace" {
+        node.get("num").and_then(|v| v.as_i64()).unwrap_or(cur_ws as i64) as i32
+    } else {
+        cur_ws
+    };
+
+    if let Some(pid) = node.get("pid").and_then(|v| v.as_i64()) {
+        if pid > 0 {
+            let con_id = node.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+            let app_id = node
+                .get("app_id")
+                .and_then(|v| v.as_str())
+                .or_else(|| {
+                    node.get("window_properties")
+                        .and_then(|wp| wp.get("class"))
+                        .and_then(|c| c.as_str())
+                })
+                .unwrap_or("")
+                .to_string();
+            let raw_title = node.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let focused = node.get("focused").and_then(|v| v.as_bool()).unwrap_or(false);
+            out.push(SwayWindow {
+                con_id,
+                pid: pid as u32,
+                icon: icon_for_app(&app_id, raw_title),
+                title: pretty_title(&app_id, raw_title),
+                app_id,
+                workspace: ws,
+                focused,
+                rss_mb: proc_rss_mb(pid as u32),
+            });
+        }
+    }
+
+    for key in ["nodes", "floating_nodes"] {
+        if let Some(arr) = node.get(key).and_then(|v| v.as_arr()) {
+            for child in arr {
+                walk_tree(child, ws, out);
+            }
+        }
+    }
+}
+
+pub fn sway_all_windows() -> Vec<SwayWindow> {
+    let Some(tree) = sway_query("get_tree") else {
+        return Vec::new();
+    };
+    let mut wins = Vec::new();
+    walk_tree(&tree, 0, &mut wins);
+    wins
+}
+
+/// Real external app windows (excluding our permanent Home/Shell window).
+pub fn sway_list_apps() -> Vec<SwayWindow> {
+    sway_all_windows()
+        .into_iter()
+        .filter(|w| !w.app_id.starts_with("cat-s22flip-home"))
+        .collect()
+}
+
+pub fn sway_focused_window() -> Option<SwayWindow> {
+    sway_all_windows().into_iter().find(|w| w.focused)
+}
+
+pub fn sway_focus_window(con_id: i64) {
+    sway_cmd(&format!("[con_id={}] focus", con_id));
+}
+
+pub fn sway_kill_window(con_id: i64) {
+    sway_cmd(&format!("[con_id={}] kill", con_id));
+}
+
+pub fn sway_kill_all_apps() {
+    for w in sway_list_apps() {
+        sway_kill_window(w.con_id);
+    }
+    sway_cmd("workspace number 1");
+}
+
+/// Focus an existing window matching `app_id_needle`, or spawn cleanly on its assigned workspace.
+pub fn sway_launch_or_focus(app_id_needle: &str, bin: &str, args: &[&str]) {
+    if !is_sway() {
+        launch_detached(bin, args);
+        return;
+    }
+
+    let wins = sway_all_windows();
+    let needle = app_id_needle.to_ascii_lowercase();
+    if !needle.is_empty() {
+        if let Some(existing) = wins.iter().find(|w| {
+            w.app_id.to_ascii_lowercase().contains(&needle)
+                || w.title.to_ascii_lowercase().contains(&needle)
+        }) {
+            sway_focus_window(existing.con_id);
+            return;
+        }
+    }
+
+    let ws = match needle.as_str() {
+        "cat-s22flip-camera" => 2,
+        "netsurf" => 3,
+        "pcmanfm" => 4,
+        "foot" => 5,
+        "galculator" => 6,
+        "imv" => 7,
+        _ => {
+            let used: Vec<i32> = wins.iter().map(|w| w.workspace).collect();
+            (8..=19).find(|n| !used.contains(n)).unwrap_or(8)
+        }
+    };
+    sway_cmd(&format!("workspace number {}", ws));
+    launch_detached(bin, args);
+}
+
+/// Returns true if the currently focused Sway workspace (other than ws 1) has 0 windows.
+pub fn sway_focused_ws_is_empty() -> bool {
+    if !is_sway() {
+        return false;
+    }
+    let Some(ws_list) = sway_query("get_workspaces") else {
+        return false;
+    };
+    let Some(arr) = ws_list.as_arr() else {
+        return false;
+    };
+    let focused_ws = arr
+        .iter()
+        .find(|w| w.get("focused").and_then(|v| v.as_bool()).unwrap_or(false))
+        .and_then(|w| w.get("num").and_then(|v| v.as_i64()))
+        .unwrap_or(1) as i32;
+
+    if focused_ws == 1 {
+        return false;
+    }
+    !sway_all_windows().iter().any(|w| w.workspace == focused_ws)
+}
+
+fn sway_dsi_powered_on() -> bool {
+    let Some(outs) = sway_query("get_outputs") else {
+        return true;
+    };
+    let Some(arr) = outs.as_arr() else {
+        return true;
+    };
+    for o in arr {
+        let name = o.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        if name.starts_with("DSI") || arr.len() == 1 {
+            return o.get("power").and_then(|v| v.as_bool()).unwrap_or(true);
+        }
+    }
+    true
+}
+
+/// Fast (<5 ms) native Rust dispatcher for all physical hardware buttons under Sway.
+pub fn handle_hardware_button(btn: &str) {
+    let prefs = Prefs::load();
+    let cur_tab = fs::read_to_string("/tmp/cat-s22flip-shell.tab")
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let focused = sway_focused_window();
+    let on_home_ws = focused.as_ref().map(|w| w.workspace == 1).unwrap_or(false);
+
+    match btn {
+        "home" => {
+            haptic_if(prefs.haptics, 20);
+            send_shell_ipc("home");
+            sway_cmd("workspace number 1");
+        }
+        "quick" => {
+            haptic_if(prefs.haptics, 22);
+            if on_home_ws && cur_tab == "quick" {
+                let apps = sway_list_apps();
+                if let Some(first) = apps.first() {
+                    sway_cmd("workspace back_and_forth");
+                    if sway_focused_window().map(|w| w.workspace == 1).unwrap_or(true) {
+                        sway_focus_window(first.con_id);
+                    }
+                } else {
+                    send_shell_ipc("home");
+                }
+            } else {
+                send_shell_ipc("quick");
+                sway_cmd("workspace number 1");
+            }
+        }
+        "tasks" => {
+            haptic_if(prefs.haptics, 22);
+            if on_home_ws && cur_tab == "tasks" {
+                let apps = sway_list_apps();
+                if let Some(first) = apps.first() {
+                    sway_cmd("workspace back_and_forth");
+                    if sway_focused_window().map(|w| w.workspace == 1).unwrap_or(true) {
+                        sway_focus_window(first.con_id);
+                    }
+                } else {
+                    send_shell_ipc("home");
+                }
+            } else {
+                send_shell_ipc("tasks");
+                sway_cmd("workspace number 1");
+            }
+        }
+        "phone" => {
+            haptic_if(prefs.haptics, 22);
+            send_shell_ipc("phone");
+            sway_cmd("workspace number 1");
+        }
+        "system" => {
+            haptic_if(prefs.haptics, 75);
+            send_shell_ipc("system");
+            sway_cmd("workspace number 1");
+        }
+        "back" => {
+            haptic_if(prefs.haptics, 16);
+            if let Some(w) = focused {
+                if w.app_id.starts_with("cat-s22flip-home") {
+                    send_shell_ipc("back");
+                } else if w.app_id.starts_with("cat-s22flip-camera") {
+                    sway_kill_window(w.con_id);
+                    sway_cmd("workspace number 1");
+                } else {
+                    // Return cleanly to Home, keeping app alive in Multitask
+                    send_shell_ipc("home");
+                    sway_cmd("workspace number 1");
+                }
+            } else {
+                send_shell_ipc("home");
+                sway_cmd("workspace number 1");
+            }
+        }
+        "power-tap" => {
+            if !sway_dsi_powered_on() {
+                let bl: i32 = fs::read_to_string(BL_PATH)
+                    .ok()
+                    .and_then(|s| s.trim().parse().ok())
+                    .unwrap_or(140);
+                if bl < 25 {
+                    set_brightness(140, 255);
+                }
+                let _ = fs::write("/sys/class/leds/white:kbd_backlight/brightness", "1\n");
+                sway_cmd("output DSI-1 power on");
+            } else {
+                // Flip-phone red Hang-up button: hang up call + return Home (never blank screen!)
+                let _ = Command::new("mmcli")
+                    .args(["-m", "any", "--voice-hangup-all"])
+                    .output();
+                haptic_if(prefs.haptics, 22);
+                send_shell_ipc("home");
+                sway_cmd("workspace number 1");
+            }
+        }
+        _ => {}
+    }
+}

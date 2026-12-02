@@ -1,6 +1,14 @@
 #!/bin/sh
 # Cat S22 Flip lid-close handler: blank main screen + keypad backlight,
-# and show the clock briefly on the 1.44" outer cover display.
+# and show the themed clock on the 1.44" outer cover display.
 echo 0 > /sys/class/leds/white:kbd_backlight/brightness 2>/dev/null || true
-catacomb msg dpms off >/dev/null 2>&1 || wlopm --off "*" >/dev/null 2>&1 || true
-/usr/local/bin/cat-s22flip-cover-clock show 8 >/dev/null 2>&1 &
+if [ -n "${SWAYSOCK:-}" ] && command -v swaymsg >/dev/null 2>&1; then
+	swaymsg output DSI-1 power off >/dev/null 2>&1 || true
+else
+	catacomb msg dpms off >/dev/null 2>&1 || wlopm --off "*" >/dev/null 2>&1 || true
+fi
+if [ -x /usr/local/bin/cat-s22flip-shell ]; then
+	/usr/local/bin/cat-s22flip-shell --cover show >/dev/null 2>&1 &
+else
+	/usr/local/bin/cat-s22flip-cover-clock show 8 >/dev/null 2>&1 &
+fi

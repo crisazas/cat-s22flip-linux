@@ -3,40 +3,38 @@ maintainer="crisazas <114834266+crisazas@users.noreply.github.com>"
 pkgname=device-cat-s22flip
 pkgdesc="Cat S22 Flip"
 pkgver=1
-pkgrel=1
+pkgrel=2
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
 options="!check !archcheck"
 depends="
-	catacomb
-	epitaph
+	dunst
 	firmware-qcom-adreno-a300
 	firmware-qcom-db410c-wcnss-nv
+	font-dejavu
+	foot
 	galculator
-	gorm
 	grim
+	imv
 	libcamera-tools
 	linux-postmarketos-cat-s22flip
 	mesa-dri-gallium
 	msm-firmware-loader
 	netsurf
 	pcmanfm
-	postmarketos-artwork-wallpapers
 	postmarketos-base
-	py3-cairo
-	py3-gobject3
 	qmi-utils
 	qrtr
 	rmtfs
 	rmtfs-openrc
-	squeekboard
+	sway
+	swaybg
 	swayidle
-	tabula
 	tqftpserv
 	tqftpserv-openrc
 	tremor
-	tzompantli
+	wvkbd
 "
 makedepends="devicepkg-dev"
 source="
@@ -51,6 +49,10 @@ source="
 	99-cat-s22flip.rules
 	cat-s22flip-multitap.py
 	cat-s22flip-multitap.initd
+	sway/sway.conf
+	sway/sway-cat-s22flip-session
+	sway/sway-cat-s22flip.desktop
+	cat-s22flip-shell
 "
 
 build() {
@@ -67,6 +69,15 @@ package() {
 		"$pkgdir"/usr/share/alsa/ucm2/conf.d/cat-s22flip/cat-s22flip.conf
 	install -Dm644 "$srcdir"/HiFi.conf \
 		"$pkgdir"/usr/share/alsa/ucm2/conf.d/cat-s22flip/HiFi.conf
+
+	install -Dm755 "$srcdir"/cat-s22flip-shell \
+		"$pkgdir"/usr/local/bin/cat-s22flip-shell
+	install -Dm644 "$srcdir"/sway.conf \
+		"$pkgdir"/etc/cat-s22flip/sway.conf
+	install -Dm755 "$srcdir"/sway-cat-s22flip-session \
+		"$pkgdir"/usr/local/bin/sway-cat-s22flip-session
+	install -Dm644 "$srcdir"/sway-cat-s22flip.desktop \
+		"$pkgdir"/usr/share/wayland-sessions/sway-cat-s22flip.desktop
 
 	install -Dm755 "$srcdir"/cat-s22flip-cover-clock.py \
 		"$pkgdir"/usr/local/bin/cat-s22flip-cover-clock

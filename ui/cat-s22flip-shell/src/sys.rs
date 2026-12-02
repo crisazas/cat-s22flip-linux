@@ -728,6 +728,7 @@ pub fn is_shell_window_alive() -> bool {
     cmd.contains("cat-s22flip-shell") && !cmd.contains("--bar")
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct RunningApp {
     pub pid: u32,

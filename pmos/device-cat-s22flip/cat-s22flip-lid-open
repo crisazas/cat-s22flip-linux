@@ -1,16 +1,24 @@
 #!/bin/sh
 # Cat S22 Flip lid-open handler: turn off outer cover display, restore keypad
 # backlight, and wake main DSI panel.
-/usr/local/bin/cat-s22flip-cover-clock off >/dev/null 2>&1 || true
+if [ -x /usr/local/bin/cat-s22flip-shell ]; then
+	/usr/local/bin/cat-s22flip-shell --cover off >/dev/null 2>&1 || true
+else
+	/usr/local/bin/cat-s22flip-cover-clock off >/dev/null 2>&1 || true
+fi
 bl=$(cat /sys/class/backlight/backlight/brightness 2>/dev/null || echo 140)
 [ "$bl" -lt 25 ] && echo 140 > /sys/class/backlight/backlight/brightness 2>/dev/null || true
 echo 1 > /sys/class/leds/white:kbd_backlight/brightness 2>/dev/null || true
-if command -v catacomb >/dev/null 2>&1 && catacomb msg dpms on >/dev/null 2>&1; then
+if [ -n "${SWAYSOCK:-}" ] && command -v swaymsg >/dev/null 2>&1; then
+	swaymsg output DSI-1 power on >/dev/null 2>&1 || true
+	sleep 0.4
+	swaymsg output DSI-1 power on >/dev/null 2>&1 || true
+	swaymsg input type:touch events enabled >/dev/null 2>&1 || true
+elif command -v catacomb >/dev/null 2>&1 && catacomb msg dpms on >/dev/null 2>&1; then
 	sleep 0.5
 	catacomb msg dpms on >/dev/null 2>&1 || true
 else
 	wlopm --on "*" >/dev/null 2>&1 || true
 	sleep 0.7
 	wlopm --on "*" >/dev/null 2>&1 || true
-	swaymsg input type:touch events enabled >/dev/null 2>&1 || true
 fi

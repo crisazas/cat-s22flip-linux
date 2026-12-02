@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::gfx::{Canvas, FontCache, Rgba};
+use crate::sway::{handle_hardware_button, is_sway, sway_cmd, sway_focused_ws_is_empty};
 use crate::sys::{
     claim_single_instance, haptic_if, is_shell_window_alive, launch_detached, local_time_date_fmt,
     poll_fast, spawn_background_poller, SysState,
@@ -25,6 +26,7 @@ pub fn run_bar() {
     let mut last_draw = Instant::now() - Duration::from_secs(10);
     let mut last_guard = Instant::now();
     let mut missing_ticks: u32 = 0;
+    let mut empty_ws_ticks: u32 = 0;
 
     loop {
         let events = win.poll_events(200);
@@ -33,26 +35,44 @@ pub fn run_bar() {
         }
         for ev in events {
             if let InputEvent::TouchUp(x, _y) = ev {
-                haptic_if(prefs.haptics, 22);
-                if x < 120.0 {
-                    // Tapping left clock/mode brings Home forward
-                    launch_detached("/usr/local/bin/cat-s22flip-shell", &["--home"]);
+                if is_sway() {
+                    if x < 120.0 {
+                        handle_hardware_button("home");
+                    } else {
+                        handle_hardware_button("quick");
+                    }
                 } else {
-                    // Tapping status icons opens Quick Settings
-                    launch_detached("/usr/local/bin/cat-s22flip-shell", &["--settings"]);
+                    haptic_if(prefs.haptics, 22);
+                    if x < 120.0 {
+                        launch_detached("/usr/local/bin/cat-s22flip-shell", &["--home"]);
+                    } else {
+                        launch_detached("/usr/local/bin/cat-s22flip-shell", &["--settings"]);
+                    }
                 }
             }
         }
 
-        // Auto-respawn Home shell if Catacomb becomes empty (all windows closed)
+        // Guard: keep Home alive and return to ws 1 if a workspace stays empty for ~1.4s
+        // (debounced so launching a new app onto ws 2..7 never races with startup)
         if last_guard.elapsed() >= Duration::from_millis(350) {
             last_guard = Instant::now();
+            if sway_focused_ws_is_empty() {
+                empty_ws_ticks = empty_ws_ticks.saturating_add(1);
+                if empty_ws_ticks >= 4 {
+                    sway_cmd("workspace number 1");
+                    empty_ws_ticks = 0;
+                }
+            } else {
+                empty_ws_ticks = 0;
+            }
             if is_shell_window_alive() {
                 missing_ticks = 0;
             } else {
                 missing_ticks = missing_ticks.saturating_add(1);
-                // Wait 2 ticks (~700ms) so intentional tab-switches don't race
                 if missing_ticks == 2 {
+                    if is_sway() {
+                        sway_cmd("workspace number 1");
+                    }
                     launch_detached("/usr/local/bin/cat-s22flip-shell", &["--home"]);
                 } else if missing_ticks > 12 {
                     missing_ticks = 0;
