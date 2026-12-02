@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::gfx::{Canvas, FontCache, Rgba, C_AMBER, C_BG, C_BORDER, C_SURFACE, C_SURFACE_HI, C_TEXT};
-use crate::sys::{haptic, launch_photos, toggle_torch, SysState, TORCH_PATH};
+use crate::gfx::{Canvas, FontCache, Rgba};
+use crate::sys::{haptic_if, launch_photos, toggle_torch, SysState, TORCH_PATH};
+use crate::theme::Prefs;
 use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -242,6 +243,8 @@ pub fn run_camera() {
     });
     let mut fonts = FontCache::load();
     let mut canvas = Canvas::new(win.state.width, win.state.height);
+    let prefs = Prefs::load();
+    let th = prefs.theme_colors();
 
     let torch_state = Arc::new(Mutex::new(SysState::default()));
     {
@@ -320,7 +323,7 @@ pub fn run_camera() {
         }
 
         if do_switch {
-            haptic(25);
+            haptic_if(prefs.haptics, 25);
             worker.stop_now();
             *latest.lock().unwrap() = None;
             mode = if mode == CamMode::Rear {
@@ -338,7 +341,7 @@ pub fn run_camera() {
         }
 
         if do_shoot {
-            haptic(45);
+            haptic_if(prefs.haptics, 45);
             let saved = {
                 let guard = latest.lock().unwrap();
                 guard.as_ref().map(|f| save_jpeg(f, mode))
@@ -385,7 +388,7 @@ pub fn run_camera() {
                     view_h * 0.5,
                     18.0,
                     true,
-                    C_AMBER,
+                    th.accent,
                 );
             }
 
@@ -396,20 +399,28 @@ pub fn run_camera() {
 
             // Top translucent HUD pill
             let st_txt = status.lock().unwrap().clone();
-            canvas.fill_rrect(12.0, 10.0, w - 24.0, 32.0, 10.0, Rgba(11, 15, 23, 195));
-            canvas.draw_text_centered(&mut fonts, &st_txt, w * 0.5, 31.0, 14.0, true, C_AMBER);
+            canvas.fill_rrect(
+                12.0,
+                10.0,
+                w - 24.0,
+                32.0,
+                th.radius.min(10.0),
+                Rgba(th.bg.0, th.bg.1, th.bg.2, 205),
+            );
+            canvas.draw_text_centered(&mut fonts, &st_txt, w * 0.5, 31.0, 14.0, true, th.accent);
 
             // Bottom camera bar
-            canvas.fill_rect(0.0, bar_y, w, bar_h, C_BG);
-            canvas.fill_rect(0.0, bar_y, w, 2.0, C_AMBER);
+            canvas.fill_rect(0.0, bar_y, w, bar_h, th.bg);
+            canvas.fill_rect(0.0, bar_y, w, 2.0, th.accent);
 
             let by = bar_y + 18.0;
             let bh = 64.0;
+            let r = th.radius.min(12.0);
             let torch_on = torch_state.lock().unwrap().torch_on;
 
             // Front/Rear switch
-            canvas.fill_rrect(10.0, by, w * 0.20, bh, 12.0, C_SURFACE);
-            canvas.stroke_rrect(10.0, by, w * 0.20, bh, 12.0, 1.5, C_BORDER);
+            canvas.fill_rrect(10.0, by, w * 0.20, bh, r, th.surface);
+            canvas.stroke_rrect(10.0, by, w * 0.20, bh, r, th.border_w, th.border);
             canvas.draw_text_centered(
                 &mut fonts,
                 if mode == CamMode::Rear { "Front" } else { "Rear" },
@@ -417,14 +428,22 @@ pub fn run_camera() {
                 by + 38.0,
                 14.5,
                 true,
-                C_TEXT,
+                th.text,
             );
 
             // Flash toggle
             let fx = 16.0 + w * 0.20;
             let fw = w * 0.17;
-            canvas.fill_rrect(fx, by, fw, bh, 12.0, if torch_on { C_AMBER } else { C_SURFACE });
-            canvas.stroke_rrect(fx, by, fw, bh, 12.0, 1.5, if torch_on { C_AMBER } else { C_BORDER });
+            canvas.fill_rrect(fx, by, fw, bh, r, if torch_on { th.accent } else { th.surface });
+            canvas.stroke_rrect(
+                fx,
+                by,
+                fw,
+                bh,
+                r,
+                th.border_w,
+                if torch_on { th.accent } else { th.border },
+            );
             canvas.draw_text_centered(
                 &mut fonts,
                 if torch_on { "LED*" } else { "LED" },
@@ -432,29 +451,29 @@ pub fn run_camera() {
                 by + 38.0,
                 14.0,
                 true,
-                if torch_on { C_BG } else { C_TEXT },
+                if torch_on { th.accent_fg } else { th.text },
             );
 
             // Center round shutter button
             let scx = w * 0.52;
             let scy = by + bh * 0.5;
-            canvas.fill_circle(scx, scy, 32.0, C_AMBER);
-            canvas.stroke_circle(scx, scy, 35.0, 2.5, C_TEXT);
-            canvas.draw_text_centered(&mut fonts, "OK", scx, scy + 6.0, 15.0, true, C_BG);
+            canvas.fill_circle(scx, scy, 32.0, th.accent);
+            canvas.stroke_circle(scx, scy, 35.0, 2.5, th.text);
+            canvas.draw_text_centered(&mut fonts, "OK", scx, scy + 6.0, 15.0, true, th.accent_fg);
 
             // Photos button
             let px = w * 0.65;
             let pw = w * 0.18;
-            canvas.fill_rrect(px, by, pw, bh, 12.0, C_SURFACE);
-            canvas.stroke_rrect(px, by, pw, bh, 12.0, 1.5, C_BORDER);
-            canvas.draw_text_centered(&mut fonts, "Pic", px + pw * 0.5, by + 38.0, 14.0, true, C_TEXT);
+            canvas.fill_rrect(px, by, pw, bh, r, th.surface);
+            canvas.stroke_rrect(px, by, pw, bh, r, th.border_w, th.border);
+            canvas.draw_text_centered(&mut fonts, "Pic", px + pw * 0.5, by + 38.0, 14.0, true, th.text);
 
             // Back/Close button
             let ex = w * 0.85;
             let ew = w - ex - 10.0;
-            canvas.fill_rrect(ex, by, ew, bh, 12.0, C_SURFACE_HI);
-            canvas.stroke_rrect(ex, by, ew, bh, 12.0, 1.5, C_BORDER);
-            canvas.draw_text_centered(&mut fonts, "X", ex + ew * 0.5, by + 39.0, 17.0, true, C_TEXT);
+            canvas.fill_rrect(ex, by, ew, bh, r, th.surface_hi);
+            canvas.stroke_rrect(ex, by, ew, bh, r, th.border_w, th.border);
+            canvas.draw_text_centered(&mut fonts, "X", ex + ew * 0.5, by + 39.0, 17.0, true, th.text);
 
             win.present(&canvas);
         }

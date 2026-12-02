@@ -136,6 +136,7 @@ DIGIT_CHAR = {
 
 MODES = ("abc", "ABC", "123")
 MODE_FILE = "/run/cat-s22flip-input-mode"
+MODE_REQ_FILE = "/run/cat-s22flip-mode-req"
 COMMIT_TIMEOUT = 0.80
 LONG_PRESS_SEC = 0.50
 
@@ -245,7 +246,34 @@ def run():
     fcntl.ioctl(kfd, EVIOCGRAB, 1)
 
     mode_idx = 0  # start in 'abc'
+    dial_mode = False
     write_mode(MODES[mode_idx])
+    try:
+        with open(MODE_REQ_FILE, "w") as f:
+            f.write("")
+        os.chmod(MODE_REQ_FILE, 0o666)
+    except OSError:
+        pass
+
+    def poll_mode_req():
+        nonlocal mode_idx, dial_mode
+        try:
+            with open(MODE_REQ_FILE, "r+") as f:
+                req = f.read().strip()
+                if not req:
+                    return
+                f.seek(0)
+                f.truncate()
+        except OSError:
+            return
+        reset_multitap()
+        if req == "dial":
+            dial_mode = True
+            write_mode("123")
+        elif req in MODES:
+            dial_mode = False
+            mode_idx = MODES.index(req)
+            write_mode(MODES[mode_idx])
 
     # Multitap state
     mt_key = None
@@ -291,6 +319,7 @@ def run():
                     timeout = min(timeout, rem)
 
             rlist, _, _ = select.select([kfd], [], [], max(0.01, timeout))
+            poll_mode_req()
             if not rlist:
                 continue
 
@@ -301,6 +330,7 @@ def run():
             if not data:
                 break
 
+            poll_mode_req()
             for off in range(0, len(data) - INPUT_EVENT_SIZE + 1, INPUT_EVENT_SIZE):
                 _sec, _usec, ev_type, code, value = struct.unpack_from(
                     INPUT_EVENT_FMT, data, off
@@ -312,7 +342,14 @@ def run():
                     continue
 
                 now = time.monotonic()
-                mode = MODES[mode_idx]
+                mode = "123" if dial_mode else MODES[mode_idx]
+
+                # In dial mode (Phone app active), '#' emits '#' immediately!
+                if code == KEY_NUMERIC_POUND and dial_mode:
+                    if value == 1:
+                        reset_multitap()
+                        emit_char(ufd, "#")
+                    continue
 
                 # '#' mode toggle (short press) or '#' symbol (long press)
                 if code == KEY_NUMERIC_POUND:

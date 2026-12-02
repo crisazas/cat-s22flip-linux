@@ -14,23 +14,6 @@ impl Rgba {
     }
 }
 
-pub const C_BG: Rgba = Rgba(11, 15, 23, 255);
-pub const C_SURFACE: Rgba = Rgba(21, 28, 40, 255);
-pub const C_SURFACE_HI: Rgba = Rgba(31, 41, 58, 255);
-pub const C_BORDER: Rgba = Rgba(45, 58, 78, 255);
-pub const C_AMBER: Rgba = Rgba(255, 179, 0, 255);
-pub const C_AMBER_DIM: Rgba = Rgba(64, 46, 12, 255);
-pub const C_GREEN: Rgba = Rgba(34, 197, 94, 255);
-pub const C_GREEN_DIM: Rgba = Rgba(20, 48, 32, 255);
-pub const C_BLUE: Rgba = Rgba(56, 189, 248, 255);
-pub const C_BLUE_DIM: Rgba = Rgba(18, 42, 62, 255);
-pub const C_PURPLE: Rgba = Rgba(167, 139, 250, 255);
-pub const C_RED: Rgba = Rgba(239, 68, 68, 255);
-pub const C_RED_DIM: Rgba = Rgba(64, 22, 26, 255);
-pub const C_TEXT: Rgba = Rgba(244, 247, 252, 255);
-pub const C_MUTED: Rgba = Rgba(148, 163, 184, 255);
-pub const C_BAR_BG: Rgba = Rgba(13, 17, 25, 255);
-
 pub struct FontCache {
     regular: Font,
     bold: Font,
@@ -348,18 +331,27 @@ impl Canvas {
     }
 
     /// Draw crisp vector icons for the Cat S22 Flip app grid and nav bar.
-    pub fn draw_icon(&mut self, kind: &str, cx: f32, cy: f32, s: f32, color: Rgba) {
+    pub fn draw_icon_themed(
+        &mut self,
+        kind: &str,
+        cx: f32,
+        cy: f32,
+        s: f32,
+        color: Rgba,
+        cutout: Rgba,
+        accent: Rgba,
+    ) {
         match kind {
             "camera" => {
                 self.fill_rrect(cx - s * 0.45, cy - s * 0.25, s * 0.9, s * 0.62, s * 0.12, color);
                 self.fill_rrect(cx - s * 0.2, cy - s * 0.40, s * 0.4, s * 0.2, s * 0.06, color);
-                self.fill_circle(cx, cy + s * 0.06, s * 0.21, C_BG);
-                self.fill_circle(cx, cy + s * 0.06, s * 0.12, C_BLUE);
+                self.fill_circle(cx, cy + s * 0.06, s * 0.21, cutout);
+                self.fill_circle(cx, cy + s * 0.06, s * 0.12, accent);
             }
             "phone" => {
                 self.fill_rrect(cx - s * 0.24, cy - s * 0.42, s * 0.48, s * 0.84, s * 0.12, color);
-                self.fill_rrect(cx - s * 0.17, cy - s * 0.28, s * 0.34, s * 0.48, s * 0.04, C_BG);
-                self.fill_circle(cx, cy + s * 0.30, s * 0.06, C_BG);
+                self.fill_rrect(cx - s * 0.17, cy - s * 0.28, s * 0.34, s * 0.48, s * 0.04, cutout);
+                self.fill_circle(cx, cy + s * 0.30, s * 0.06, cutout);
             }
             "settings" => {
                 self.stroke_circle(cx, cy, s * 0.30, s * 0.14, color);
@@ -381,11 +373,11 @@ impl Canvas {
             "files" => {
                 self.fill_rrect(cx - s * 0.42, cy - s * 0.34, s * 0.38, s * 0.20, s * 0.06, color);
                 self.fill_rrect(cx - s * 0.42, cy - s * 0.20, s * 0.84, s * 0.56, s * 0.10, color);
-                self.fill_rrect(cx - s * 0.36, cy - s * 0.04, s * 0.72, s * 0.34, s * 0.06, C_BG);
+                self.fill_rrect(cx - s * 0.36, cy - s * 0.04, s * 0.72, s * 0.34, s * 0.06, cutout);
             }
             "photos" => {
                 self.stroke_rrect(cx - s * 0.42, cy - s * 0.32, s * 0.84, s * 0.64, s * 0.10, s * 0.08, color);
-                self.fill_circle(cx - s * 0.16, cy - s * 0.10, s * 0.09, C_AMBER);
+                self.fill_circle(cx - s * 0.16, cy - s * 0.10, s * 0.09, accent);
                 self.draw_line(cx - s * 0.32, cy + s * 0.22, cx - s * 0.06, cy - s * 0.02, s * 0.08, color);
                 self.draw_line(cx - s * 0.06, cy - s * 0.02, cx + s * 0.12, cy + s * 0.14, s * 0.08, color);
                 self.draw_line(cx + s * 0.12, cy + s * 0.14, cx + s * 0.32, cy - s * 0.04, s * 0.08, color);
@@ -394,7 +386,7 @@ impl Canvas {
                 self.stroke_rrect(cx - s * 0.42, cy - s * 0.32, s * 0.84, s * 0.64, s * 0.10, s * 0.08, color);
                 self.draw_line(cx - s * 0.24, cy - s * 0.10, cx - s * 0.08, cy + s * 0.02, s * 0.08, color);
                 self.draw_line(cx - s * 0.08, cy + s * 0.02, cx - s * 0.24, cy + s * 0.14, s * 0.08, color);
-                self.draw_line(cx + s * 0.02, cy + s * 0.14, cx + s * 0.26, cy + s * 0.14, s * 0.08, C_AMBER);
+                self.draw_line(cx + s * 0.02, cy + s * 0.14, cx + s * 0.26, cy + s * 0.14, s * 0.08, accent);
             }
             "calc" => {
                 self.stroke_rrect(cx - s * 0.34, cy - s * 0.42, s * 0.68, s * 0.84, s * 0.10, s * 0.08, color);
@@ -410,17 +402,29 @@ impl Canvas {
             "torch" => {
                 self.fill_rrect(cx - s * 0.26, cy - s * 0.42, s * 0.52, s * 0.20, s * 0.06, color);
                 self.fill_rrect(cx - s * 0.14, cy - s * 0.22, s * 0.28, s * 0.64, s * 0.08, color);
-                self.fill_circle(cx, cy + s * 0.06, s * 0.07, C_BG);
+                self.fill_circle(cx, cy + s * 0.06, s * 0.07, cutout);
             }
             "home" => {
                 self.draw_line(cx - s * 0.40, cy, cx, cy - s * 0.38, s * 0.10, color);
                 self.draw_line(cx, cy - s * 0.38, cx + s * 0.40, cy, s * 0.10, color);
                 self.fill_rrect(cx - s * 0.28, cy, s * 0.56, s * 0.38, s * 0.06, color);
-                self.fill_rrect(cx - s * 0.08, cy + s * 0.14, s * 0.16, s * 0.24, s * 0.03, C_BG);
+                self.fill_rrect(cx - s * 0.08, cy + s * 0.14, s * 0.16, s * 0.24, s * 0.03, cutout);
             }
             "power" => {
                 self.stroke_circle(cx, cy + s * 0.05, s * 0.32, s * 0.09, color);
                 self.draw_line(cx, cy - s * 0.40, cx, cy, s * 0.10, color);
+            }
+            "tasks" => {
+                self.stroke_rrect(cx - s * 0.34, cy - s * 0.34, s * 0.50, s * 0.50, s * 0.08, s * 0.08, color);
+                self.fill_rrect(cx - s * 0.12, cy - s * 0.12, s * 0.48, s * 0.48, s * 0.08, cutout);
+                self.stroke_rrect(cx - s * 0.12, cy - s * 0.12, s * 0.48, s * 0.48, s * 0.08, s * 0.08, color);
+            }
+            "palette" => {
+                self.stroke_circle(cx, cy, s * 0.38, s * 0.08, color);
+                self.fill_circle(cx - s * 0.15, cy - s * 0.12, s * 0.07, accent);
+                self.fill_circle(cx + s * 0.12, cy - s * 0.14, s * 0.07, color);
+                self.fill_circle(cx - s * 0.14, cy + s * 0.14, s * 0.07, color);
+                self.fill_circle(cx + s * 0.14, cy + s * 0.10, s * 0.09, accent);
             }
             "wifi" => {
                 self.fill_circle(cx, cy + s * 0.28, s * 0.08, color);
@@ -438,6 +442,40 @@ impl Canvas {
             }
             _ => {
                 self.fill_circle(cx, cy, s * 0.30, color);
+            }
+        }
+    }
+
+    /// Subtle Matrix digital-rain columns drawn behind UI cards.
+    pub fn draw_matrix_rain(&mut self, fonts: &mut FontCache, phase: f32) {
+        let glyphs = ['0', '1', ':', '+', '=', '7', '9', 'A', 'X', 'Z'];
+        let cols = 16usize;
+        let col_w = (self.w as f32) / (cols as f32);
+        let h = self.h as f32;
+        for c in 0..cols {
+            let seed = ((c * 37 + 11) % 19) as f32;
+            let speed = 26.0 + (c % 5) as f32 * 11.0;
+            let head_y = ((phase * speed + seed * 47.0) % (h + 180.0)) - 90.0;
+            let x = c as f32 * col_w + 8.0;
+            for step in 0..6 {
+                let y = head_y - step as f32 * 18.0;
+                if y < 0.0 || y > h {
+                    continue;
+                }
+                let ch = glyphs[(c * 3 + step + (phase as usize)) % glyphs.len()];
+                let alpha = if step == 0 {
+                    92
+                } else {
+                    (62i32 - step as i32 * 10).max(14) as u8
+                };
+                let col = if step == 0 {
+                    Rgba(120, 255, 160, alpha)
+                } else {
+                    Rgba(0, 220, 65, alpha)
+                };
+                let mut buf = [0u8; 4];
+                let s = ch.encode_utf8(&mut buf);
+                self.draw_text(fonts, s, x, y, 13.0, false, col);
             }
         }
     }

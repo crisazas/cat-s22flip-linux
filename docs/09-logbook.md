@@ -529,3 +529,40 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
     inserted.
   - Package `cat-s22flip-shell` + Catacomb session cleanly into `APKBUILD` for
     reproducible `pmbootstrap` builds.
+
+- **Shell UX Polish, Themes, Animations & Physical Navigation (follow-up):**
+  - Added full theme & personalization engine (`ui/cat-s22flip-shell/src/theme.rs`,
+    persisted to `~/.config/cat-s22flip/prefs.conf` and live-synced across
+    `--bar`, main shell, and `--camera`): **Rugged Amber**, **Matrix Terminal**
+    (with animated falling green digital rain), **Classic LCD** (retro
+    monochrome olive backlit LCD, no copyrighted branding), **Arctic Ice**, and
+    **Tactical Red**, plus 24h/12h clock, Animations, Haptics, and Text Size toggles.
+  - Added smooth 60 fps active-only animations (tab horizontal slide, gliding
+    bottom-nav indicator, gliding D-pad focus ring, tap/press highlight pulse)
+    dropping back to idle low-CPU polling when settled.
+  - Added full **D-pad + Enter + Back + Softkey** physical keyboard navigation
+    across every tab and subview (Home, Quick Settings sliders/toggles, Wi-Fi,
+    Bluetooth, Themes, Dialer, System, and Multitask).
+  - Upgraded `cat-s22flip-multitap.py` with `/run/cat-s22flip-mode-req` and a
+    dedicated `dial` mode (auto-activated when entering **Phone** so physical
+    `0–9`, `*`, and `#` dial immediately and the top bar shows `[123]`,
+    auto-restoring `abc` on exit).
+  - Wired all physical navigation buttons in `pmos/device-cat-s22flip/catacomb/initrc`:
+    - **Back (`XF86Back`)**: native back in our shell & NetSurf; returns Home
+      from apps that ignore `XF86Back` (`foot`, `imv`, `galculator`, `pcmanfm`).
+    - **Home (`XF86HomePage`)**: zero-flicker return to Home.
+    - **Multitask (`XF86AppSelect`)**: toggles native Rust **Multitask** app
+      switcher (`--tasks`, live RAM bar + running GUI apps + close/close-all).
+    - **Side Yellow (`XF86AudioMicMute`)**: toggles **Quick Settings ↔ Home**.
+    - **Red Hang-up / Power (`XF86PowerOff`)**: short tap wakes screen only if
+      DPMS is off, otherwise hangs up active calls and returns Home (no longer
+      blanks the screen — closing the flip lid blanks the screen via
+      `cat-s22flip-lid-watch`); hold `0.6s` opens **System / Power**.
+  - Added zero-flicker file IPC (`/tmp/cat-s22flip-shell.ipc`), map-before-replace
+    window transitions (preventing Catacomb from jumping into Overview), zombie-free
+    detached app spawning, and automatic Home respawn in `--bar` if Catacomb ever
+    becomes empty.
+  - Verified live on hardware via `grim` screenshots (`Rugged Amber`, `Matrix
+    Terminal`, `Classic LCD`, `Themes & Style`, `Multitask`, `Phone` with
+    `PHONE_MODE=123` -> `HOME_MODE=abc`): `319 MiB` used / `1441 MiB` available
+    RAM, zero zombies, zero flicker.

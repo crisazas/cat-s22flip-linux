@@ -1,5 +1,4 @@
 use std::fs;
-use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -140,6 +139,11 @@ fn run_out(cmd: &str, args: &[&str]) -> String {
 
 #[allow(deprecated)]
 pub fn local_time_date() -> (String, String) {
+    local_time_date_fmt(true)
+}
+
+#[allow(deprecated)]
+pub fn local_time_date_fmt(clock_24h: bool) -> (String, String) {
     unsafe {
         let mut t: libc::time_t = 0;
         libc::time(&mut t);
@@ -151,7 +155,16 @@ pub fn local_time_date() -> (String, String) {
         ];
         let d = days.get(tm.tm_wday as usize).copied().unwrap_or("Day");
         let m = months.get(tm.tm_mon as usize).copied().unwrap_or("Mon");
-        let time_s = format!("{:02}:{:02}", tm.tm_hour, tm.tm_min);
+        let time_s = if clock_24h {
+            format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+        } else {
+            let h12 = match tm.tm_hour % 12 {
+                0 => 12,
+                h => h,
+            };
+            let ap = if tm.tm_hour >= 12 { "PM" } else { "AM" };
+            format!("{}:{:02} {}", h12, tm.tm_min, ap)
+        };
         let date_s = format!("{}, {} {}", d, m, tm.tm_mday);
         (time_s, date_s)
     }
@@ -575,18 +588,18 @@ pub fn power_action(action: &'static str) {
 }
 
 pub fn launch_detached(program: &str, args: &[&str]) {
-    let mut cmd = Command::new(program);
-    cmd.args(args)
+    let mut cmd = Command::new("/bin/sh");
+    cmd.arg("-c")
+        .arg("\"$@\" </dev/null >/dev/null 2>&1 &")
+        .arg("--")
+        .arg(program)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    unsafe {
-        cmd.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
+    if let Ok(mut ch) = cmd.spawn() {
+        let _ = ch.wait();
     }
-    let _ = cmd.spawn();
 }
 
 pub fn launch_photos() {
@@ -610,19 +623,39 @@ pub fn launch_photos() {
     }
 }
 
+pub fn read_pid(pid_path: &str) -> Option<u32> {
+    fs::read_to_string(pid_path)
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .filter(|&p| p > 1)
+}
+
+pub fn write_pid(pid_path: &str) {
+    let _ = fs::write(pid_path, format!("{}\n", std::process::id()));
+}
+
 /// Replace any prior instance holding `pid_path` so window stack stays clean.
 pub fn claim_single_instance(pid_path: &str) {
     let my_pid = std::process::id();
-    if let Ok(s) = fs::read_to_string(pid_path) {
-        if let Ok(old_pid) = s.trim().parse::<u32>() {
-            if old_pid > 1 && old_pid != my_pid {
-                unsafe {
-                    libc::kill(old_pid as libc::pid_t, libc::SIGTERM);
-                }
-            }
+    if let Some(old_pid) = read_pid(pid_path) {
+        if old_pid != my_pid {
+            kill_pid(old_pid);
         }
     }
-    let _ = fs::write(pid_path, format!("{}\n", my_pid));
+    write_pid(pid_path);
+}
+
+pub fn send_shell_ipc(cmd: &str) {
+    let _ = fs::write("/tmp/cat-s22flip-shell.ipc", format!("{}\n", cmd));
+}
+
+pub fn take_shell_ipc() -> Option<String> {
+    let Ok(s) = fs::read_to_string("/tmp/cat-s22flip-shell.ipc") else {
+        return None;
+    };
+    let _ = fs::remove_file("/tmp/cat-s22flip-shell.ipc");
+    let t = s.trim().to_string();
+    if t.is_empty() { None } else { Some(t) }
 }
 
 pub fn toggle_osk() {
@@ -665,4 +698,120 @@ pub fn toggle_osk() {
 pub fn haptic(ms: u32) {
     let s = ms.to_string();
     launch_detached("tremor", &[&s, "0", "1"]);
+}
+
+pub fn haptic_if(enabled: bool, ms: u32) {
+    if enabled {
+        haptic(ms);
+    }
+}
+
+/// Request a specific multitap mode ("abc", "ABC", "123", or "dial") from cat-s22flip-multitap.
+pub fn set_input_mode_req(mode: &str) {
+    let _ = fs::write("/run/cat-s22flip-mode-req", format!("{}\n", mode));
+}
+
+/// Check if the main shell window tracked by /tmp/cat-s22flip-shell.pid is alive.
+pub fn is_shell_window_alive() -> bool {
+    let Ok(s) = fs::read_to_string("/tmp/cat-s22flip-shell.pid") else {
+        return false;
+    };
+    let Ok(pid) = s.trim().parse::<u32>() else {
+        return false;
+    };
+    if pid <= 1 {
+        return false;
+    }
+    let Ok(cmd) = fs::read_to_string(format!("/proc/{}/cmdline", pid)) else {
+        return false;
+    };
+    cmd.contains("cat-s22flip-shell") && !cmd.contains("--bar")
+}
+
+#[derive(Clone, Debug)]
+pub struct RunningApp {
+    pub pid: u32,
+    pub name: String,
+    pub icon: &'static str,
+    pub bin: &'static str,
+    pub args: &'static [&'static str],
+    pub rss_mb: u32,
+}
+
+pub fn list_running_apps() -> Vec<RunningApp> {
+    let mut apps = Vec::new();
+    let Ok(rd) = fs::read_dir("/proc") else {
+        return apps;
+    };
+    for entry in rd.flatten() {
+        let fname = entry.file_name();
+        let Some(pid) = fname.to_string_lossy().parse::<u32>().ok() else {
+            continue;
+        };
+        let Ok(raw_cmd) = fs::read(format!("/proc/{}/cmdline", pid)) else {
+            continue;
+        };
+        if raw_cmd.is_empty() {
+            continue;
+        }
+        let cmdline = String::from_utf8_lossy(&raw_cmd).replace('\0', " ");
+        let comm = read_trim(&format!("/proc/{}/comm", pid));
+
+        let matched: Option<(&str, &'static str, &'static str, &'static [&'static str])> =
+            if cmdline.contains("cat-s22flip-shell --camera") {
+                Some(("Camera", "camera", "/usr/local/bin/cat-s22flip-shell", &["--camera"]))
+            } else if comm == "netsurf" || comm.starts_with("netsurf") {
+                Some(("Browser (NetSurf)", "browser", "netsurf", &[]))
+            } else if comm == "pcmanfm" {
+                Some(("Files (PCManFM)", "files", "pcmanfm", &[]))
+            } else if comm == "foot" {
+                Some(("Terminal (Foot)", "terminal", "foot", &[]))
+            } else if comm == "galculator" {
+                Some(("Calculator", "calc", "galculator", &[]))
+            } else if comm == "imv" || comm == "imv-wayland" {
+                Some(("Photos (imv)", "photos", "imv", &[]))
+            } else {
+                None
+            };
+
+        if let Some((label, icon, bin, args)) = matched {
+            let mut rss_kb = 0u32;
+            if let Ok(status) = fs::read_to_string(format!("/proc/{}/status", pid)) {
+                for line in status.lines() {
+                    if let Some(rest) = line.strip_prefix("VmRSS:") {
+                        rss_kb = rest
+                            .split_whitespace()
+                            .next()
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(0);
+                        break;
+                    }
+                }
+            }
+            apps.push(RunningApp {
+                pid,
+                name: label.to_string(),
+                icon,
+                bin,
+                args,
+                rss_mb: (rss_kb + 512) / 1024,
+            });
+        }
+    }
+    apps.sort_by(|a, b| b.pid.cmp(&a.pid));
+    apps
+}
+
+pub fn kill_pid(pid: u32) {
+    if pid > 1 {
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        }
+    }
+}
+
+pub fn close_all_apps() {
+    for app in list_running_apps() {
+        kill_pid(app.pid);
+    }
 }
