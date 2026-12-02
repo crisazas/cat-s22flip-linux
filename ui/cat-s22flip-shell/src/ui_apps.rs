@@ -87,6 +87,7 @@ fn scan_desktop_apps() -> Vec<DesktopApp> {
             // Skip self, background helpers, X11/sxmo/GNOME leftovers
             if fname == "cat-s22flip-apps.desktop"
                 || fname == "cat-s22flip-torch.desktop"
+                || fname == "chromium.desktop"
                 || fname.starts_with("conky")
                 || fname.starts_with("gcr-")
                 || fname.starts_with("geoclue-")
@@ -158,6 +159,11 @@ fn find_sd_dir() -> PathBuf {
                 }
             }
         }
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
+    let extra = PathBuf::from(home).join("Storage");
+    if extra.is_dir() {
+        return extra;
     }
     PathBuf::from("/mnt")
 }
@@ -315,6 +321,7 @@ fn launch_desktop_exec(exec: &str) {
             "--terminal" | "--term" => sway_launch_or_focus("cat-s22flip-terminal", bin, &["--terminal"]),
             "--notifs" | "--notifications" => sway_launch_or_focus("cat-s22flip-notifs", bin, &["--notifs"]),
             "--games" | "--arcade" => sway_launch_or_focus("cat-s22flip-games", bin, &["--games"]),
+            "--j2me" | "--freej2me" => sway_launch_or_focus("cat-s22flip-j2me", bin, &["--j2me"]),
             "--settings" | "--quick" => {
                 send_shell_ipc("quick");
                 sway_cmd("workspace number 1");
@@ -338,7 +345,11 @@ fn launch_desktop_exec(exec: &str) {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(bin);
-    if base.eq_ignore_ascii_case("badwolf") {
+    if base.eq_ignore_ascii_case("cat-s22flip-browser") || base.eq_ignore_ascii_case("chromium") || base.eq_ignore_ascii_case("chromium-browser") {
+        sway_launch_or_focus("chromium", "/usr/local/bin/cat-s22flip-browser", &[]);
+    } else if base.eq_ignore_ascii_case("cat-s22flip-ytc") || base.eq_ignore_ascii_case("yt_ui") {
+        sway_launch_or_focus("yt_ui", "/usr/local/bin/cat-s22flip-ytc", &[]);
+    } else if base.eq_ignore_ascii_case("badwolf") {
         let bargs = if args.is_empty() { &["https://duckduckgo.com"][..] } else { args };
         sway_launch_or_focus("badwolf", "badwolf", bargs);
     } else {

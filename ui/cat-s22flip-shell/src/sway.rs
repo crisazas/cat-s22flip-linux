@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::process::Command;
 
-use crate::sys::{haptic_if, launch_detached, send_app_ipc, send_shell_ipc, set_brightness, BL_PATH};
+use crate::sys::{haptic_if, launch_detached, send_app_ipc, send_shell_ipc};
 use crate::theme::Prefs;
 
 // =========================================================================
@@ -236,7 +236,7 @@ fn icon_for_app(app_id: &str, title: &str) -> &'static str {
     let low = format!("{} {}", app_id, title).to_ascii_lowercase();
     if low.contains("camera") {
         "camera"
-    } else if low.contains("badwolf") || low.contains("netsurf") || low.contains("firefox") || low.contains("browser") {
+    } else if low.contains("chromium") || low.contains("firefox") || low.contains("badwolf") || low.contains("browser") {
         "browser"
     } else if low.contains("files") || low.contains("pcmanfm") {
         "files"
@@ -244,9 +244,9 @@ fn icon_for_app(app_id: &str, title: &str) -> &'static str {
         "terminal"
     } else if low.contains("calc") {
         "calc"
-    } else if low.contains("gallery") || low.contains("imv") || low.contains("photo") || low.contains("mpv") {
+    } else if low.contains("gallery") || low.contains("imv") || low.contains("photo") || low.contains("mpv") || low.contains("yt_ui") || low.contains("ytc") {
         "photos"
-    } else if low.contains("apps") || low.contains("store") {
+    } else if low.contains("apps") || low.contains("store") || low.contains("games") || low.contains("j2me") {
         "apps"
     } else if low.contains("notif") {
         "bell"
@@ -282,6 +282,18 @@ fn pretty_title(app_id: &str, title: &str) -> String {
     }
     if low.contains("cat-s22flip-games") {
         return "Arcade Games".into();
+    }
+    if low.contains("cat-s22flip-j2me") {
+        return "FreeJ2ME-Plus".into();
+    }
+    if low.contains("yt_ui") || low.contains("ytc") {
+        return "YouTube (ytc)".into();
+    }
+    if low.contains("chromium") {
+        return if title.is_empty() { "Browser (Chromium)".into() } else { format!("Web: {}", title) };
+    }
+    if low.contains("firefox") {
+        return if title.is_empty() { "Browser (Firefox)".into() } else { format!("Web: {}", title) };
     }
     if low.contains("badwolf") {
         return if title.is_empty() { "Browser (BadWolf)".into() } else { format!("BadWolf: {}", title) };
@@ -400,7 +412,7 @@ pub fn sway_launch_or_focus(app_id_needle: &str, bin: &str, args: &[&str]) {
 
     let ws = match needle.as_str() {
         "cat-s22flip-camera" => 2,
-        "badwolf" | "org.hacktivis.badwolf" => 3,
+        "chromium" | "firefox" | "badwolf" | "org.hacktivis.badwolf" | "cat-s22flip-browser" => 3,
         "cat-s22flip-files" => 4,
         "cat-s22flip-terminal" => 5,
         "cat-s22flip-calc" => 6,
@@ -409,9 +421,11 @@ pub fn sway_launch_or_focus(app_id_needle: &str, bin: &str, args: &[&str]) {
         "cat-s22flip-notifs" => 9,
         "mpv" => 10,
         "cat-s22flip-games" => 11,
+        "cat-s22flip-j2me" => 12,
+        "yt_ui" | "ytc" => 13,
         _ => {
             let used: Vec<i32> = wins.iter().map(|w| w.workspace).collect();
-            (12..=19).find(|n| !used.contains(n)).unwrap_or(12)
+            (14..=19).find(|n| !used.contains(n)).unwrap_or(14)
         }
     };
     sway_cmd(&format!("workspace number {}", ws));
@@ -543,6 +557,8 @@ pub fn handle_hardware_button(btn: &str) {
                     send_app_ipc("files", "back");
                 } else if w.app_id.starts_with("cat-s22flip-games") {
                     send_app_ipc("games", "back");
+                } else if w.app_id.starts_with("cat-s22flip-j2me") {
+                    send_app_ipc("j2me", "back");
                 } else if w.app_id.starts_with("cat-s22flip-apps") {
                     send_app_ipc("apps", "back");
                 } else if w.app_id.starts_with("cat-s22flip-camera")
@@ -562,15 +578,7 @@ pub fn handle_hardware_button(btn: &str) {
         }
         "power-tap" => {
             if !sway_dsi_powered_on() {
-                let bl: i32 = fs::read_to_string(BL_PATH)
-                    .ok()
-                    .and_then(|s| s.trim().parse().ok())
-                    .unwrap_or(140);
-                if bl < 25 {
-                    set_brightness(140, 255);
-                }
-                let _ = fs::write("/sys/class/leds/white:kbd_backlight/brightness", "1\n");
-                sway_cmd("output DSI-1 power on");
+                launch_detached("/usr/local/bin/cat-s22flip-lid-open", &[]);
             } else {
                 // Flip-phone red Hang-up button: hang up call + return Home (never blank screen!)
                 let _ = Command::new("mmcli")

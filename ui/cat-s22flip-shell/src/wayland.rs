@@ -16,6 +16,7 @@ pub enum InputEvent {
     TouchMove(f32, f32),
     TouchUp(f32, f32),
     Key(KeyAction),
+    KeyRelease(KeyAction),
     FocusGained,
     FocusLost,
     Close,
@@ -472,6 +473,10 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WlState {
                 if st == wl_keyboard::KeyState::Pressed {
                     if let Some(act) = map_evdev_key(key, state.shift_down) {
                         state.events.push(InputEvent::Key(act));
+                    }
+                } else if st == wl_keyboard::KeyState::Released {
+                    if let Some(act) = map_evdev_key(key, state.shift_down) {
+                        state.events.push(InputEvent::KeyRelease(act));
                     }
                 }
             }

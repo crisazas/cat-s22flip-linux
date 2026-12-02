@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=YouTube (ytc)
+Comment=Native SDL2 + libmpv YouTube client for keypad
+Exec=/usr/local/bin/cat-s22flip-ytc
+Icon=video-player
+Terminal=false
+Categories=AudioVideo;Video;Network;

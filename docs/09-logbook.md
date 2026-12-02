@@ -691,4 +691,24 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
   - **Direct `.apk` Installation in File Manager (`ui_files.rs`):** Added `APK` file badges and an interactive **`Install Package (.apk)?`** modal (`Cancel` / `Install`, keyboard + touch) for installing local `.apk` files straight from any folder.
   - **Live verification (`cat@172.16.42.1`):** Verified `Vol+` + `Vol-` chord (`SHOTS_BEFORE=3 -> SHOTS_AFTER=4`), live repo install/remove (`APK_ADD_OK=1`, `APK_DEL_OK=1` for `nano`), live local storage `.apk` install (`LOCAL_APK_INSTALL_OK=1` for `~/Downloads/nano-9.3-r0.apk`), live screenshots of `Quick Settings` (`Vol+ & Vol-`) and 3-tab `Apps & Store`, and `FINAL_HANGS=0`.
 
+## Session 20 — 2026-12-01 (Open-Lid Suspend Wake Fix, +3.6 GB Storage Expansion, Chromium Spatial-Nav Browser, ytc & FreeJ2ME-Plus)
+
+- **Open-Lid Suspend / Idle Wake Freeze Fix (`cat-s22flip-lid-open`, `cat-s22flip-lid-close`, `sway.conf`, `sys.rs`, `sway.rs`):**
+  - Root-caused the blank/unresponsive screen after open-lid idle timeout or S3 suspend: `swayidle resume` only sent a single `swaymsg output DSI-1 power on`, whereas the QM215 MDP5/DSI panel requires the double-commit `power on` + backlight floor restore + `input type:touch events enabled` + frame repaint sequence used by `cat-s22flip-lid-open`.
+  - Wired `swayidle` (`timeout`, `resume`, `before-sleep`, `after-resume`), `power-tap`, and `power_action("suspend")` (post-resume) to use `cat-s22flip-lid-close --idle` and `cat-s22flip-lid-open` with automatic `SWAYSOCK` discovery.
+- **Linux Storage Expansion (+3.6 GB Reclaimed from Android `super`, Verified Backup First):**
+  - Verified existing `dumps/SHA256SUMS`, streamed a full compressed dump of `/dev/mmcblk0p55` (`super`, `3814 MiB`) to `dumps/super.img.gz` (`1.8 GiB`), and verified its SHA-256 (`super.img.gz: OK`).
+  - Formatted `/dev/mmcblk0p55` as `ext4` (`LABEL=cats22-storage`), added `/etc/fstab` auto-mount at `/home/cat/Storage` (`3.6G` total, `3.4G` available alongside `9.4G` `/` -> **`9.6 GiB` free Linux storage** across `13.0 GiB` usable eMMC without altering GPT or reflashing), and wired `Files` / `Apps -> Local .apk` / `FreeJ2ME-Plus` to discover `/home/cat/Storage`.
+- **Full Web Browser with Physical D-Pad Navigation (`cat-s22flip-browser.sh`, `chromium-158.0.8127.88`):**
+  - Replaced `badwolf` with **Chromium 158** running on native Wayland with **`--enable-spatial-navigation`** (physical D-pad arrows jump directly between links, buttons, and fields), mobile user-agent, and `--disable-seccomp-filter-sandbox --disable-gpu-sandbox` (needed on Linux 7.0 `aarch64` seccomp).
+  - Measured GPU behavior honestly: Chromium 158's ANGLE backend rejects ES 2.0-only GPUs (`eglCreateContext ES 3.0 failed ... ES version fallback is disabled`), so Chromium composites through its Wayland/ANGLE fallback path while Sway itself composites on Adreno 308 GLES2 with **`FINAL_HANGS=0`**; verified live browsing (`DuckDuckGo` & `Google`) via `grim` screenshot.
+- **Native YouTube Client (`christopher-roelofs/ytc`, PolyForm Noncommercial 1.0.0):**
+  - Compiled `yt_ui` (`1.6 MB`) natively on the Cat S22 Flip against Alpine's system `sdl2-2.32.10`, `mesa` Adreno 308 `glesv2`, `libmpv` (`mpv-libs`), `libavformat/ffmpeg`, and `libcurl`; cleaned up temporary `-dev`/compiler packages afterwards (`scripts/build-ytc.sh`, `cat-s22flip-ytc.sh`, `cat-s22flip-ytc.desktop`).
+  - Verified live via `grim`: `480×640` Adreno 308 GLES2 hardware-accelerated grid (`43 results` with crisp thumbnails, `10` languages, D-pad navigation, `libmpv` playback, `FINAL_HANGS=0`).
+- **Native FreeJ2ME-Plus J2ME Emulator (`TASEmulators/freej2me-plus`, GPL-3.0-or-later):**
+  - Compiled `freej2me_plus-lr.jar` (`1.7 MB`, `--release 8` via `scripts/build-freej2me.sh`), installed `openjdk17-jre`, and built a dedicated native Rust Wayland frontend & game library (`ui/cat-s22flip-shell/src/ui_j2me.rs`, `--j2me`, WS 12) communicating directly with `freej2me_plus-lr.jar` over its 5-byte pipe protocol (`J2ME_READY=+READY` verified live!).
+  - Full 1:1 Cat S22 Flip hardware integration: `240×320 -> 480×640` crisp pixel scaling (`176×220`, `128×160`, `360×640` selectable), automatic `dial` raw-digit mode (`0-9`, `*`, `#`, D-pad, `OK`, `SoftLeft`, `SoftRight`, `CLR`), touch pointer forwarding + softkey bar, `tremor` vibration, native Java MIDI/PCM sound to PipeWire/ALSA, and direct `.jar` launching from `Files`.
+  - Updated `CREDITS.md` (with exact PolyForm `Required Notice: Copyright (c) 2026 Christopher Roelofs` and GPL-3.0-or-later FreeJ2ME-Plus attribution), `APKBUILD` (`pkgrel=5`), `scripts/deploy-shell.sh`, and `scripts/pmos-sync.sh`.
+
+
 

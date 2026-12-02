@@ -584,6 +584,10 @@ pub fn modem_hangup(state: Arc<Mutex<SysState>>) {
 pub fn power_action(action: &'static str) {
     thread::spawn(move || {
         let _ = Command::new("loginctl").arg(action).status();
+        if action == "suspend" {
+            // Ensure DSI-1 double-commit wake + touch re-enable after S3 resume
+            let _ = Command::new("/usr/local/bin/cat-s22flip-lid-open").status();
+        }
     });
 }
 

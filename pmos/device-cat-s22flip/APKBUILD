@@ -3,14 +3,14 @@ maintainer="crisazas <114834266+crisazas@users.noreply.github.com>"
 pkgname=device-cat-s22flip
 pkgdesc="Cat S22 Flip"
 pkgver=1
-pkgrel=4
+pkgrel=5
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
 options="!check !archcheck"
 depends="
-	badwolf
 	bluez-obexd
+	chromium
 	dunst
 	firmware-qcom-adreno-a300
 	firmware-qcom-db410c-wcnss-nv
@@ -20,12 +20,15 @@ depends="
 	linux-postmarketos-cat-s22flip
 	mesa-dri-gallium
 	mpv
+	mpv-libs
 	msm-firmware-loader
+	openjdk17-jre
 	postmarketos-base
 	qmi-utils
 	qrtr
 	rmtfs
 	rmtfs-openrc
+	sdl2
 	sway
 	swaybg
 	swayidle
@@ -57,17 +60,22 @@ source="
 	sway/cat-s22flip-shot.sh
 	sway/cat-s22flip-perf.sh
 	sway/cat-s22flip-bt-share.sh
+	sway/cat-s22flip-browser.sh
+	sway/cat-s22flip-ytc.sh
 	apps/cat-s22flip-apps.desktop
+	apps/cat-s22flip-browser.desktop
 	apps/cat-s22flip-calc.desktop
 	apps/cat-s22flip-camera.desktop
 	apps/cat-s22flip-dialer.desktop
 	apps/cat-s22flip-files.desktop
 	apps/cat-s22flip-gallery.desktop
 	apps/cat-s22flip-games.desktop
+	apps/cat-s22flip-j2me.desktop
 	apps/cat-s22flip-notifs.desktop
 	apps/cat-s22flip-settings.desktop
 	apps/cat-s22flip-terminal.desktop
 	apps/cat-s22flip-torch.desktop
+	apps/cat-s22flip-ytc.desktop
 	cat-s22flip-shell
 "
 
@@ -100,6 +108,10 @@ package() {
 		"$pkgdir"/usr/local/bin/cat-s22flip-perf
 	install -Dm755 "$srcdir"/cat-s22flip-bt-share.sh \
 		"$pkgdir"/usr/local/bin/cat-s22flip-bt-share
+	install -Dm755 "$srcdir"/cat-s22flip-browser.sh \
+		"$pkgdir"/usr/local/bin/cat-s22flip-browser
+	install -Dm755 "$srcdir"/cat-s22flip-ytc.sh \
+		"$pkgdir"/usr/local/bin/cat-s22flip-ytc
 	install -Dm755 "$srcdir"/sway-cat-s22flip-session \
 		"$pkgdir"/usr/local/bin/sway-cat-s22flip-session
 	install -Dm644 "$srcdir"/sway-cat-s22flip.desktop \

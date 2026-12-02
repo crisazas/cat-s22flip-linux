@@ -66,7 +66,7 @@ pub fn run_bar() {
             last_guard = Instant::now();
             if sway_focused_ws_is_empty() {
                 empty_ws_ticks = empty_ws_ticks.saturating_add(1);
-                if empty_ws_ticks >= 14 {
+                if empty_ws_ticks >= 24 {
                     sway_cmd("workspace number 1");
                     empty_ws_ticks = 0;
                 }

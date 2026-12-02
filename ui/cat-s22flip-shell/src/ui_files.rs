@@ -103,6 +103,11 @@ fn find_sd_dir() -> PathBuf {
             }
         }
     }
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
+    let extra = PathBuf::from(home).join("Storage");
+    if extra.is_dir() {
+        return extra;
+    }
     PathBuf::from("/mnt")
 }
 
@@ -183,6 +188,9 @@ pub fn run_files() {
                 if ext == "apk" {
                     let kind = inspect_apk_file(&item.path);
                     *apk_modal = Some((item.path, item.name, item.size, kind, 1));
+                } else if ext == "jar" {
+                    launch_detached("/usr/local/bin/cat-s22flip-shell", &["--j2me", &ps]);
+                    sway_cmd("workspace number 12");
                 } else if matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
                     launch_detached("/usr/local/bin/cat-s22flip-shell", &["--gallery", &ps]);
                     sway_cmd("workspace number 7");
@@ -798,6 +806,8 @@ fn draw_files(
                 let ext = ext_of(&e.path);
                 if ext == "apk" {
                     ("APK", th.ok)
+                } else if ext == "jar" {
+                    ("JAR", th.accent)
                 } else if matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
                     ("IMG", th.ok)
                 } else if matches!(ext.as_str(), "mp4" | "mkv" | "webm") {

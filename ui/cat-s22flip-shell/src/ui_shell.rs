@@ -334,7 +334,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                     sync_input_mode(tab, &qsub);
                     dirty = true;
                 }
-                InputEvent::FocusLost => {}
+                InputEvent::FocusLost | InputEvent::KeyRelease(_) => {}
                 InputEvent::TouchDown(x, y) => {
                     dragging = None;
                     if tab == Tab::Quick && qsub == QuickSub::Main {
@@ -1327,7 +1327,7 @@ fn activate_home_app(
             true
         }
         3 => {
-            sway_launch_or_focus("badwolf", "badwolf", &["https://duckduckgo.com"]);
+            sway_launch_or_focus("chromium", "/usr/local/bin/cat-s22flip-browser", &[]);
             false
         }
         4 => {

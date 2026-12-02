@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FreeJ2ME-Plus
+Comment=J2ME (.jar) phone game emulator with 1:1 keypad and sound
+Exec=/usr/local/bin/cat-s22flip-shell --j2me
+Icon=applications-games
+Terminal=false
+Categories=Game;Emulator;

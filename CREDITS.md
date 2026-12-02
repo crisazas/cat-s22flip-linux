@@ -31,8 +31,10 @@ are built upon the work of many free and open-source software projects and contr
   manager, OpenRC init, and static musl toolchain (MIT).
 - **Sway & wlroots** — Lightweight Wayland tiling compositor, IPC protocol, and native
   flip-lid / hardware keybind support (MIT).
-- **BadWolf & WebKitGTK** (`hacktivis.me/projects/badwolf`) — Minimalist, privacy-focused
-  modern web browser powered by WebKitGTK (BSD-3-Clause / LGPL-2.1).
+- **Chromium** — Full GPU-accelerated Wayland web browser with native `--enable-spatial-navigation` for physical D-pad browsing (BSD-3-Clause).
+- **BadWolf & WebKitGTK** (`hacktivis.me/projects/badwolf`) — Optional minimalist fallback web browser (BSD-3-Clause / LGPL-2.1).
+- **OpenJDK 17 (`openjdk17-jre`)** — Java Virtual Machine runtime powering FreeJ2ME-Plus (GPL-2.0 with Classpath Exception).
+- **SDL2 (`libsdl2`)** — Native Wayland + OpenGL ES 2.0 media/UI layer powering `ytc` (Zlib).
 - **mpv & FFmpeg** — Hardware/software video and audio playback engine (GPL-2.0+ / LGPL-2.1+).
 - **dunst (`dunst` / `dunstctl`)** — Lightweight Wayland notification daemon backing the
   native Rust Notification Center (BSD-3-Clause).
@@ -64,3 +66,19 @@ are built upon the work of many free and open-source software projects and contr
   run at 60 FPS with physical keypad + touch controls on Adreno 308.
 - **Al Sweigart (`inventwithpython.com`)** — Original InkSpill flood-fill game concept
   credited by `lframosferreira/bevy-games`.
+
+## YouTube Client (`ytc`) & J2ME Emulator (`FreeJ2ME-Plus`)
+
+- **[`christopher-roelofs/ytc`](https://github.com/christopher-roelofs/ytc)** —
+  Native SDL2 + `libmpv` YouTube client for handheld/keypad devices.
+  - **Required Notice: Copyright (c) 2026 Christopher Roelofs**
+  - Licensed under the **PolyForm Noncommercial License 1.0.0**
+    (<https://polyformproject.org/licenses/noncommercial/1.0.0>) — permitted for
+    noncommercial/personal use, modification, and sharing; commercial use is prohibited
+    without a separate commercial license from the copyright holder.
+- **[`TASEmulators/freej2me-plus`](https://github.com/TASEmulators/freej2me-plus)** —
+  J2ME (Java ME) phone game emulator integrated natively with the Cat S22 Flip 5×5
+  physical keypad, 480×640 display, and PipeWire/ALSA audio.
+  - Licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**.
+  - Includes third-party components: **JLayer** (LGPL-2.1), **ObjectWeb ASM**
+    (BSD-3-Clause), and **MascotME / MascotCapsuleV3** by Roman Lahin (`rmn20`, MIT).
