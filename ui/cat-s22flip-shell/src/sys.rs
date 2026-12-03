@@ -73,6 +73,11 @@ pub struct SysState {
     pub bt_status: String,
     pub modem_summary: String,
     pub modem_state: String,
+    pub cell_reg: String,
+    pub cell_tech: String,
+    pub cell_oper: String,
+    pub cell_pct: i32,
+    pub cell_sim: String,
     pub cpu_temp_c: i32,
     pub ram_used_mb: u64,
     pub ram_total_mb: u64,
@@ -107,6 +112,11 @@ impl Default for SysState {
             bt_status: String::new(),
             modem_summary: "Checking modem...".into(),
             modem_state: "idle".into(),
+            cell_reg: "unknown".into(),
+            cell_tech: "None".into(),
+            cell_oper: String::new(),
+            cell_pct: 0,
+            cell_sim: "checking".into(),
             cpu_temp_c: 0,
             ram_used_mb: 0,
             ram_total_mb: 1847,
@@ -293,6 +303,7 @@ pub fn spawn_background_poller(state: Arc<Mutex<SysState>>) {
                 }
             }
         }
+        let cs_qmi = get_cellular_status();
         let modem_summary = if !failed_reason.is_empty() {
             let pretty = match failed_reason.as_str() {
                 "sim-missing" => "No SIM",
@@ -301,6 +312,26 @@ pub fn spawn_background_poller(state: Arc<Mutex<SysState>>) {
             format!("4G Modem ({})", pretty)
         } else if !operator.is_empty() {
             format!("4G {} ({})", operator, modem_state)
+        } else if cs_qmi.reg == "registered" {
+            modem_state = "registered".into();
+            if cs_qmi.dbm != 0 {
+                format!("{} {} ({} dBm)", cs_qmi.oper, cs_qmi.tech, cs_qmi.dbm)
+            } else {
+                format!("{} {}", cs_qmi.oper, cs_qmi.tech)
+            }
+        } else if cs_qmi.sim == "pin-required" {
+            modem_state = "locked".into();
+            "SIM PIN Required".into()
+        } else if cs_qmi.sim == "absent" || cs_qmi.sim == "no-atr" {
+            modem_state = "no-sim".into();
+            if cs_qmi.dbm != 0 {
+                format!("No SIM ({} {})", cs_qmi.oper, cs_qmi.tech)
+            } else {
+                "No SIM".into()
+            }
+        } else if cs_qmi.mode == "online" {
+            modem_state = cs_qmi.reg.clone();
+            format!("{} ({})", cs_qmi.oper, cs_qmi.reg)
         } else if mm_out.is_empty() {
             "Modem starting...".to_string()
         } else {
@@ -333,6 +364,11 @@ pub fn spawn_background_poller(state: Arc<Mutex<SysState>>) {
             st.bt_enabled = bt_on;
             st.modem_state = modem_state;
             st.modem_summary = modem_summary;
+            st.cell_reg = cs_qmi.reg;
+            st.cell_tech = cs_qmi.tech;
+            st.cell_oper = cs_qmi.oper;
+            st.cell_pct = cs_qmi.pct;
+            st.cell_sim = cs_qmi.sim;
             st.ip_wlan = ip_wlan;
             st.ip_usb = ip_usb;
         }
@@ -342,39 +378,97 @@ pub fn spawn_background_poller(state: Arc<Mutex<SysState>>) {
 }
 
 /// Lightweight poller for the top status bar (avoids duplicate bluetoothctl/mmcli forks).
+/// Also polls QMI cellular signal/tech every ~15s and checks enabled background alarms.
 pub fn spawn_bar_poller(state: Arc<Mutex<SysState>>) {
-    thread::spawn(move || loop {
-        let vol_out = run_out("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]);
-        let vol_pct = vol_out
-            .split_whitespace()
-            .nth(1)
-            .and_then(|v| v.parse::<f64>().ok())
-            .map(|v| (v * 100.0 + 0.5) as i32);
+    thread::spawn(move || {
+        let mut tick: u32 = 0;
+        let mut last_alarm_fired_min: i32 = -1;
+        loop {
+            let vol_out = run_out("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]);
+            let vol_pct = vol_out
+                .split_whitespace()
+                .nth(1)
+                .and_then(|v| v.parse::<f64>().ok())
+                .map(|v| (v * 100.0 + 0.5) as i32);
 
-        let wifi_radio = run_out("nmcli", &["-t", "-f", "WIFI", "general"]);
-        let wifi_on = wifi_radio.trim().eq_ignore_ascii_case("enabled");
-        let mut active_ssid = String::new();
-        if wifi_on {
-            let cons = run_out("nmcli", &["-t", "-f", "NAME,TYPE", "con", "show", "--active"]);
-            for line in cons.lines() {
-                if let Some((name, kind)) = line.rsplit_once(':') {
-                    if kind == "802-11-wireless" && !name.is_empty() {
-                        active_ssid = name.to_string();
-                        break;
+            let wifi_radio = run_out("nmcli", &["-t", "-f", "WIFI", "general"]);
+            let wifi_on = wifi_radio.trim().eq_ignore_ascii_case("enabled");
+            let mut active_ssid = String::new();
+            if wifi_on {
+                let cons = run_out("nmcli", &["-t", "-f", "NAME,TYPE", "con", "show", "--active"]);
+                for line in cons.lines() {
+                    if let Some((name, kind)) = line.rsplit_once(':') {
+                        if kind == "802-11-wireless" && !name.is_empty() {
+                            active_ssid = name.to_string();
+                            break;
+                        }
                     }
                 }
             }
-        }
 
-        if let Ok(mut st) = state.lock() {
-            if let Some(vp) = vol_pct {
-                st.volume_pct = vp.clamp(0, 100);
+            let cell_update = if tick % 3 == 0 {
+                Some(get_cellular_status())
+            } else {
+                None
+            };
+
+            // Check background alarms once every ~10s so alarms fire even when Clock app is closed
+            if tick % 2 == 0 {
+                check_background_alarms(&mut last_alarm_fired_min);
             }
-            st.wifi_enabled = wifi_on;
-            st.wifi_ssid = active_ssid;
+
+            if let Ok(mut st) = state.lock() {
+                if let Some(vp) = vol_pct {
+                    st.volume_pct = vp.clamp(0, 100);
+                }
+                st.wifi_enabled = wifi_on;
+                st.wifi_ssid = active_ssid;
+                if let Some(cs) = cell_update {
+                    st.cell_reg = cs.reg;
+                    st.cell_tech = cs.tech;
+                    st.cell_oper = cs.oper;
+                    st.cell_pct = cs.pct;
+                    st.cell_sim = cs.sim;
+                }
+            }
+            tick = tick.wrapping_add(1);
+            thread::sleep(Duration::from_millis(5000));
         }
-        thread::sleep(Duration::from_millis(5000));
     });
+}
+
+fn check_background_alarms(last_fired_min: &mut i32) {
+    let (_, _, _, ch, cm) = local_ymd_hm();
+    let cur_min = (ch as i32) * 60 + (cm as i32);
+    if cur_min == *last_fired_min {
+        return;
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
+    let path = format!("{}/.config/cat-s22flip/alarms.tsv", home);
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return;
+    };
+    for line in raw.lines() {
+        let p: Vec<&str> = line.split('\t').collect();
+        if p.len() >= 4 && p[2] == "1" {
+            let ah = p[0].parse::<u32>().unwrap_or(99);
+            let am = p[1].parse::<u32>().unwrap_or(99);
+            if ah == ch && am == cm {
+                *last_fired_min = cur_min;
+                let msg = format!("{:02}:{:02} — {}", ah, am, p[3]);
+                let _ = Command::new("dunstify")
+                    .args(["-u", "critical", "-a", "Clock", "Alarm!", &msg])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn();
+                haptic(400);
+                ui_sound_if(true, 1);
+                launch_detached("/usr/local/bin/cat-s22flip-shell", &["--clock"]);
+                break;
+            }
+        }
+    }
 }
 
 pub fn set_brightness(val: i32, max_val: i32) {
@@ -1471,11 +1565,12 @@ fn accel_to_rotation(x: i32, y: i32, z: i32) -> Option<u8> {
     if az > 185 && ax < 145 && ay < 145 {
         return None;
     }
-    // Require strong tilt (~0.62g on ~240 LSB/g scale) and clear axis dominance
+    // Require strong tilt (~0.62g on ~240 LSB/g scale) and clear axis dominance.
+    // Verified on Cat S22 Flip STK8BA58: vertical y<0 -> 0°, y>0 -> 180°; landscape x>0 -> 270°, x<0 -> 90°.
     if ay >= 150 && ay * 2 >= ax * 3 {
         if y < 0 { Some(0) } else { Some(2) }
     } else if ax >= 150 && ax * 2 >= ay * 3 {
-        if x > 0 { Some(1) } else { Some(3) }
+        if x > 0 { Some(3) } else { Some(1) }
     } else {
         None
     }

@@ -15,6 +15,14 @@ use crate::theme::{Prefs, Theme};
 use crate::ui_gallery::draw_bt_picker;
 use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FilesZone {
+    Header(usize),    // 0: < Home, 1: .Hidden
+    Shortcuts(usize), // 0..=5: Home, Pics, DLs, Data, SD, /
+    List,             // file/folder rows
+    Actions(usize),   // 0..=4: Up .., Move/Cancel, Copy/Paste, BT, Del
+}
+
 #[derive(Clone)]
 struct FileEntry {
     path: PathBuf,
@@ -139,6 +147,7 @@ pub fn run_files() {
     let mut entries = read_dir_entries(&cur_dir, show_hidden);
     let mut selected: usize = 0;
     let mut scroll: usize = 0;
+    let mut zone = FilesZone::List;
     let mut clipboard: Option<(PathBuf, bool)> = None; // (path, is_move)
     let mut del_confirm: Option<PathBuf> = None;
     let mut status_msg = String::new();
@@ -334,101 +343,123 @@ pub fn run_files() {
                         continue;
                     }
 
-                    match act {
-                        KeyAction::Up => {
-                            del_confirm = None;
-                            if selected > 0 {
-                                selected -= 1;
-                                if selected < scroll {
-                                    scroll = selected;
+                    let run_action = |act_idx: usize,
+                                      cur_dir: &mut PathBuf,
+                                      entries: &mut Vec<FileEntry>,
+                                      selected: &mut usize,
+                                      scroll: &mut usize,
+                                      show_hidden: bool,
+                                      clipboard: &mut Option<(PathBuf, bool)>,
+                                      del_confirm: &mut Option<PathBuf>,
+                                      bt_modal: &mut Option<(PathBuf, Vec<(String, String)>, usize)>,
+                                      status_msg: &mut String| {
+                        match act_idx {
+                            0 => {
+                                if let Some(parent) = cur_dir.parent() {
+                                    *cur_dir = parent.to_path_buf();
+                                    *entries = read_dir_entries(cur_dir, show_hidden);
+                                    *selected = 0;
+                                    *scroll = 0;
+                                    *del_confirm = None;
+                                    status_msg.clear();
                                 }
                             }
-                            dirty = true;
-                        }
-                        KeyAction::Down => {
-                            del_confirm = None;
-                            if !entries.is_empty() && selected + 1 < entries.len() {
-                                selected += 1;
-                                if selected >= scroll + vis_rows {
-                                    scroll = selected + 1 - vis_rows;
+                            1 => {
+                                if clipboard.is_some() {
+                                    *clipboard = None;
+                                    *status_msg = "Clipboard cleared".into();
+                                } else if let Some(item) = entries.get(*selected) {
+                                    *clipboard = Some((item.path.clone(), true));
+                                    *status_msg = format!("Move: {} -> go & Paste", item.name);
                                 }
                             }
-                            dirty = true;
-                        }
-                        KeyAction::Left | KeyAction::Backspace => {
-                            del_confirm = None;
-                            if let Some(parent) = cur_dir.parent() {
-                                cur_dir = parent.to_path_buf();
-                                entries = read_dir_entries(&cur_dir, show_hidden);
-                                selected = 0;
-                                scroll = 0;
-                                status_msg.clear();
-                                dirty = true;
-                            }
-                        }
-                        KeyAction::Enter | KeyAction::Right => {
-                            del_confirm = None;
-                            open_selected(
-                                &mut entries,
-                                &mut cur_dir,
-                                &mut selected,
-                                &mut scroll,
-                                show_hidden,
-                                &mut text_viewer,
-                                &mut apk_modal,
-                                &mut status_msg,
-                            );
-                            dirty = true;
-                        }
-                        KeyAction::Char('c') => {
-                            if let Some(item) = entries.get(selected) {
-                                clipboard = Some((item.path.clone(), false));
-                                status_msg = format!("Copy: {}", item.name);
-                                dirty = true;
-                            }
-                        }
-                        KeyAction::Char('m') | KeyAction::Char('x') => {
-                            if let Some(item) = entries.get(selected) {
-                                clipboard = Some((item.path.clone(), true));
-                                status_msg = format!("Move: {}", item.name);
-                                dirty = true;
-                            }
-                        }
-                        KeyAction::Char('v') | KeyAction::Char('p') => {
-                            if let Some((src, is_move)) = clipboard.take() {
-                                let name = src.file_name().unwrap_or_default();
-                                let mut dst = cur_dir.join(name);
-                                if dst == src {
-                                    dst = cur_dir.join(format!("copy_{}", name.to_string_lossy()));
-                                }
-                                let res = if is_move {
-                                    move_path_cross_fs(&src, &dst)
-                                } else {
-                                    copy_path_recursive(&src, &dst)
-                                };
-                                match res {
-                                    Ok(_) => {
-                                        status_msg = if is_move { "Moved".into() } else { "Copied".into() };
-                                        entries = read_dir_entries(&cur_dir, show_hidden);
+                            2 => {
+                                if let Some((src, is_move)) = clipboard.take() {
+                                    let name = src.file_name().unwrap_or_default();
+                                    let mut dst = cur_dir.join(name);
+                                    if dst == src {
+                                        dst = cur_dir.join(format!("copy_{}", name.to_string_lossy()));
                                     }
-                                    Err(e) => status_msg = format!("Failed: {}", e),
+                                    let res = if is_move {
+                                        move_path_cross_fs(&src, &dst)
+                                    } else {
+                                        copy_path_recursive(&src, &dst)
+                                    };
+                                    match res {
+                                        Ok(_) => {
+                                            *status_msg = if is_move { "Moved!".into() } else { "Copied!".into() };
+                                            *entries = read_dir_entries(cur_dir, show_hidden);
+                                        }
+                                        Err(e) => *status_msg = format!("Error: {}", e),
+                                    }
+                                } else if let Some(item) = entries.get(*selected) {
+                                    *clipboard = Some((item.path.clone(), false));
+                                    *status_msg = format!("Copy: {} -> go & Paste", item.name);
                                 }
-                                dirty = true;
+                            }
+                            3 => {
+                                if let Some(item) = entries.get(*selected) {
+                                    if item.is_dir {
+                                        *status_msg = "Select a file to share via BT".into();
+                                    } else {
+                                        let devs = list_bt_paired();
+                                        *bt_modal = Some((item.path.clone(), devs, 0));
+                                    }
+                                }
+                            }
+                            _ => {
+                                if let Some(item) = entries.get(*selected).cloned() {
+                                    if del_confirm.as_ref() == Some(&item.path) {
+                                        let res = if item.is_dir {
+                                            fs::remove_dir_all(&item.path)
+                                        } else {
+                                            fs::remove_file(&item.path)
+                                        };
+                                        *del_confirm = None;
+                                        match res {
+                                            Ok(_) => {
+                                                *status_msg = format!("Deleted {}", item.name);
+                                                *entries = read_dir_entries(cur_dir, show_hidden);
+                                                if *selected >= entries.len() && !entries.is_empty() {
+                                                    *selected = entries.len() - 1;
+                                                }
+                                            }
+                                            Err(_) => *status_msg = "Delete failed".into(),
+                                        }
+                                    } else {
+                                        *del_confirm = Some(item.path.clone());
+                                        *status_msg = format!("Press OK again to delete {}", item.name);
+                                    }
+                                }
                             }
                         }
-                        KeyAction::SoftRight | KeyAction::Char('b') | KeyAction::Char('s') => {
-                            if let Some(item) = entries.get(selected) {
-                                if item.is_dir {
-                                    status_msg = "Select a file to share via BT".into();
-                                } else {
-                                    let devs = list_bt_paired();
-                                    bt_modal = Some((item.path.clone(), devs, 0));
-                                }
-                                dirty = true;
-                            }
+                    };
+
+                    match act {
+                        KeyAction::Home => {
+                            sway_cmd("workspace number 1");
+                        }
+                        KeyAction::SoftLeft => {
+                            zone = match zone {
+                                FilesZone::Shortcuts(_) => FilesZone::Header(0),
+                                FilesZone::Header(_) => FilesZone::List,
+                                _ => FilesZone::Shortcuts(0),
+                            };
+                            dirty = true;
+                        }
+                        KeyAction::SoftRight | KeyAction::Tab => {
+                            zone = match zone {
+                                FilesZone::Actions(_) => FilesZone::List,
+                                _ => FilesZone::Actions(2),
+                            };
+                            dirty = true;
                         }
                         KeyAction::Back => {
-                            if cur_dir != home {
+                            if zone != FilesZone::List {
+                                zone = FilesZone::List;
+                                del_confirm = None;
+                                dirty = true;
+                            } else if cur_dir != home {
                                 if let Some(parent) = cur_dir.parent() {
                                     cur_dir = parent.to_path_buf();
                                     entries = read_dir_entries(&cur_dir, show_hidden);
@@ -443,10 +474,187 @@ pub fn run_files() {
                                 sway_cmd("workspace number 1");
                             }
                         }
-                        KeyAction::Home => {
-                            sway_cmd("workspace number 1");
-                        }
-                        _ => {}
+                        _ => match zone {
+                            FilesZone::Header(i) => match act {
+                                KeyAction::Left | KeyAction::Right => {
+                                    zone = FilesZone::Header(1 - i);
+                                    dirty = true;
+                                }
+                                KeyAction::Down => {
+                                    zone = FilesZone::Shortcuts(if i == 0 { 0 } else { 5 });
+                                    dirty = true;
+                                }
+                                KeyAction::Up => {
+                                    zone = FilesZone::Actions(if i == 0 { 0 } else { 4 });
+                                    dirty = true;
+                                }
+                                KeyAction::Enter => {
+                                    if i == 0 {
+                                        sway_cmd("workspace number 1");
+                                    } else {
+                                        show_hidden = !show_hidden;
+                                        entries = read_dir_entries(&cur_dir, show_hidden);
+                                        selected = 0;
+                                        scroll = 0;
+                                        status_msg = if show_hidden { "Hidden files ON".into() } else { "Hidden files OFF".into() };
+                                        dirty = true;
+                                    }
+                                }
+                                _ => {}
+                            },
+                            FilesZone::Shortcuts(i) => match act {
+                                KeyAction::Left => {
+                                    zone = FilesZone::Shortcuts((i + 5) % 6);
+                                    dirty = true;
+                                }
+                                KeyAction::Right => {
+                                    zone = FilesZone::Shortcuts((i + 1) % 6);
+                                    dirty = true;
+                                }
+                                KeyAction::Up => {
+                                    zone = FilesZone::Header(if i < 3 { 0 } else { 1 });
+                                    dirty = true;
+                                }
+                                KeyAction::Down => {
+                                    zone = if entries.is_empty() { FilesZone::Actions(2) } else { FilesZone::List };
+                                    dirty = true;
+                                }
+                                KeyAction::Enter => {
+                                    if i == 4 {
+                                        scan_mount_sd();
+                                        shortcuts = build_shortcuts(&home);
+                                    }
+                                    if let Some(target) = shortcuts[i].1.clone() {
+                                        if target.is_dir() {
+                                            cur_dir = target;
+                                            entries = read_dir_entries(&cur_dir, show_hidden);
+                                            selected = 0;
+                                            scroll = 0;
+                                            del_confirm = None;
+                                            status_msg.clear();
+                                            zone = FilesZone::List;
+                                        } else {
+                                            status_msg = format!("{} not mounted", shortcuts[i].0);
+                                        }
+                                    } else {
+                                        status_msg = "No microSD card inserted".into();
+                                    }
+                                    dirty = true;
+                                }
+                                _ => {}
+                            },
+                            FilesZone::Actions(i) => match act {
+                                KeyAction::Left => {
+                                    del_confirm = None;
+                                    zone = FilesZone::Actions((i + 4) % 5);
+                                    dirty = true;
+                                }
+                                KeyAction::Right => {
+                                    del_confirm = None;
+                                    zone = FilesZone::Actions((i + 1) % 5);
+                                    dirty = true;
+                                }
+                                KeyAction::Up => {
+                                    del_confirm = None;
+                                    zone = if entries.is_empty() { FilesZone::Shortcuts(0) } else { FilesZone::List };
+                                    dirty = true;
+                                }
+                                KeyAction::Down => {
+                                    del_confirm = None;
+                                    zone = FilesZone::Header(if i < 3 { 0 } else { 1 });
+                                    dirty = true;
+                                }
+                                KeyAction::Enter => {
+                                    run_action(
+                                        i,
+                                        &mut cur_dir,
+                                        &mut entries,
+                                        &mut selected,
+                                        &mut scroll,
+                                        show_hidden,
+                                        &mut clipboard,
+                                        &mut del_confirm,
+                                        &mut bt_modal,
+                                        &mut status_msg,
+                                    );
+                                    if i == 0 {
+                                        zone = FilesZone::List;
+                                    }
+                                    dirty = true;
+                                }
+                                _ => {}
+                            },
+                            FilesZone::List => match act {
+                                KeyAction::Up => {
+                                    del_confirm = None;
+                                    if selected > 0 {
+                                        selected -= 1;
+                                        if selected < scroll {
+                                            scroll = selected;
+                                        }
+                                    } else {
+                                        zone = FilesZone::Shortcuts(0);
+                                    }
+                                    dirty = true;
+                                }
+                                KeyAction::Down => {
+                                    del_confirm = None;
+                                    if !entries.is_empty() && selected + 1 < entries.len() {
+                                        selected += 1;
+                                        if selected >= scroll + vis_rows {
+                                            scroll = selected + 1 - vis_rows;
+                                        }
+                                    } else {
+                                        zone = FilesZone::Actions(2);
+                                    }
+                                    dirty = true;
+                                }
+                                KeyAction::Left | KeyAction::Backspace => {
+                                    del_confirm = None;
+                                    if let Some(parent) = cur_dir.parent() {
+                                        cur_dir = parent.to_path_buf();
+                                        entries = read_dir_entries(&cur_dir, show_hidden);
+                                        selected = 0;
+                                        scroll = 0;
+                                        status_msg.clear();
+                                        dirty = true;
+                                    }
+                                }
+                                KeyAction::Enter | KeyAction::Right => {
+                                    del_confirm = None;
+                                    open_selected(
+                                        &mut entries,
+                                        &mut cur_dir,
+                                        &mut selected,
+                                        &mut scroll,
+                                        show_hidden,
+                                        &mut text_viewer,
+                                        &mut apk_modal,
+                                        &mut status_msg,
+                                    );
+                                    dirty = true;
+                                }
+                                KeyAction::Char('c') => {
+                                    run_action(2, &mut cur_dir, &mut entries, &mut selected, &mut scroll, show_hidden, &mut clipboard, &mut del_confirm, &mut bt_modal, &mut status_msg);
+                                    dirty = true;
+                                }
+                                KeyAction::Char('m') | KeyAction::Char('x') => {
+                                    run_action(1, &mut cur_dir, &mut entries, &mut selected, &mut scroll, show_hidden, &mut clipboard, &mut del_confirm, &mut bt_modal, &mut status_msg);
+                                    dirty = true;
+                                }
+                                KeyAction::Char('v') | KeyAction::Char('p') => {
+                                    if clipboard.is_some() {
+                                        run_action(2, &mut cur_dir, &mut entries, &mut selected, &mut scroll, show_hidden, &mut clipboard, &mut del_confirm, &mut bt_modal, &mut status_msg);
+                                        dirty = true;
+                                    }
+                                }
+                                KeyAction::Char('b') | KeyAction::Char('s') => {
+                                    run_action(3, &mut cur_dir, &mut entries, &mut selected, &mut scroll, show_hidden, &mut clipboard, &mut del_confirm, &mut bt_modal, &mut status_msg);
+                                    dirty = true;
+                                }
+                                _ => {}
+                            },
+                        },
                     }
                 }
                 InputEvent::TouchUp(x, y) => {
@@ -684,6 +892,7 @@ pub fn run_files() {
                     selected,
                     scroll,
                     vis_rows,
+                    zone,
                     show_hidden,
                     clipboard.as_ref().map(|(_, m)| *m),
                     del_confirm.is_some(),
@@ -744,6 +953,7 @@ fn draw_files(
     selected: usize,
     scroll: usize,
     vis_rows: usize,
+    zone: FilesZone,
     show_hidden: bool,
     clip_mode: Option<bool>,
     del_confirm: bool,
@@ -757,11 +967,21 @@ fn draw_files(
     // Header
     c.fill_rect(0.0, 0.0, w, 52.0, th.bar_bg);
     c.fill_rect(0.0, 51.0, w, th.border_w, th.border);
+    let hdr_home_foc = zone == FilesZone::Header(0);
     c.fill_rrect(10.0, 9.0, 74.0, 34.0, th.radius_sm, th.surface_hi);
-    c.stroke_rrect(10.0, 9.0, 74.0, 34.0, th.radius_sm, th.border_w, th.border);
+    c.stroke_rrect(
+        10.0,
+        9.0,
+        74.0,
+        34.0,
+        th.radius_sm,
+        if hdr_home_foc { 2.5 } else { th.border_w },
+        if hdr_home_foc { th.accent } else { th.border },
+    );
     c.draw_text_centered(fonts, "< Home", 47.0, 31.0, 13.5, true, th.text);
     c.draw_text_centered(fonts, "Files", w * 0.5, 32.0, 17.5, true, th.text);
 
+    let hdr_hid_foc = zone == FilesZone::Header(1);
     c.fill_rrect(
         w - 86.0,
         9.0,
@@ -770,6 +990,9 @@ fn draw_files(
         th.radius_sm,
         if show_hidden { th.accent } else { th.surface_hi },
     );
+    if hdr_hid_foc {
+        c.stroke_rrect(w - 86.0, 9.0, 76.0, 34.0, th.radius_sm, 2.5, if show_hidden { th.text } else { th.accent });
+    }
     c.draw_text_centered(
         fonts,
         ".Hidden",
@@ -786,15 +1009,22 @@ fn draw_files(
         let bx = 10.0 + (i as f32) * pw + 2.0;
         let present = target.as_ref().map(|p| p.is_dir()).unwrap_or(false);
         let active = target.as_deref() == Some(cur_dir);
-        c.fill_rrect(bx, 56.0, pw - 4.0, 32.0, th.radius_sm, if active { th.accent } else { th.surface });
+        let foc = zone == FilesZone::Shortcuts(i);
+        c.fill_rrect(bx, 56.0, pw - 4.0, 32.0, th.radius_sm, if active { th.accent } else if foc { th.surface_hi } else { th.surface });
         c.stroke_rrect(
             bx,
             56.0,
             pw - 4.0,
             32.0,
             th.radius_sm,
-            1.0,
-            if i == 4 && present && !active { th.ok } else { th.border },
+            if foc { 2.5 } else { 1.0 },
+            if foc {
+                if active { th.text } else { th.accent }
+            } else if i == 4 && present && !active {
+                th.ok
+            } else {
+                th.border
+            },
         );
         c.draw_text_centered(
             fonts,
@@ -846,6 +1076,7 @@ fn draw_files(
             let e = &entries[idx];
             let ry = list_top + (r as f32) * row_h;
             let is_sel = idx == selected;
+            let list_foc = zone == FilesZone::List;
             c.fill_rrect(10.0, ry + 2.0, w - 20.0, row_h - 4.0, th.radius_sm, if is_sel { th.surface_hi } else { th.surface });
             c.stroke_rrect(
                 10.0,
@@ -853,8 +1084,8 @@ fn draw_files(
                 w - 20.0,
                 row_h - 4.0,
                 th.radius_sm,
-                if is_sel { 2.0 } else { 1.0 },
-                if is_sel { th.accent } else { th.border },
+                if is_sel && list_foc { 2.5 } else if is_sel { 1.5 } else { 1.0 },
+                if is_sel && list_foc { th.accent } else if is_sel { th.info } else { th.border },
             );
 
             // Badge
@@ -922,8 +1153,17 @@ fn draw_files(
     ];
     for (i, (lbl, bg, fg)) in actions.iter().enumerate() {
         let bx = 8.0 + (i as f32) * bw + 3.0;
+        let foc = zone == FilesZone::Actions(i);
         c.fill_rrect(bx, h - 46.0, bw - 6.0, 38.0, th.radius_sm, *bg);
-        c.stroke_rrect(bx, h - 46.0, bw - 6.0, 38.0, th.radius_sm, 1.0, th.border);
+        c.stroke_rrect(
+            bx,
+            h - 46.0,
+            bw - 6.0,
+            38.0,
+            th.radius_sm,
+            if foc { 2.5 } else { 1.0 },
+            if foc { th.accent } else { th.border },
+        );
         c.draw_text_centered(fonts, lbl, bx + (bw - 6.0) * 0.5, h - 22.0, 12.5, true, *fg);
     }
 

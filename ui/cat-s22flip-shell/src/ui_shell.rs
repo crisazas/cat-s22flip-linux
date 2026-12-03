@@ -105,19 +105,16 @@ impl CellUiState {
     }
 }
 
-fn cycle_rotation_mode(prefs: &mut Prefs) {
-    if prefs.auto_rotate {
-        prefs.auto_rotate = false;
-        prefs.rotation = 0;
-    } else if prefs.rotation < 3 {
-        prefs.rotation += 1;
-    } else {
-        prefs.auto_rotate = true;
-    }
+fn toggle_auto_rotate(prefs: &mut Prefs) {
+    prefs.auto_rotate = !prefs.auto_rotate;
     prefs.save();
-    if !prefs.auto_rotate {
-        apply_rotation(prefs.rotation);
-    }
+}
+
+fn cycle_manual_rotation(prefs: &mut Prefs) {
+    prefs.auto_rotate = false;
+    prefs.rotation = (prefs.rotation + 1) % 4;
+    prefs.save();
+    apply_rotation(prefs.rotation);
 }
 
 #[derive(Clone)]
@@ -549,6 +546,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                         &mut wifi_scroll,
                                         &mut theme_scroll,
                                         &mut sub_focus,
+                                        &mut cell_ui,
                                         &mut prefs,
                                         &mut anim,
                                     );
@@ -1362,16 +1360,18 @@ fn quick_item_rect(idx: usize, w: f32) -> RectF {
         0 => RectF { x: 16.0, y: 46.0, w: w - 32.0, h: 32.0 },
         1 => RectF { x: 16.0, y: 98.0, w: w - 32.0, h: 32.0 },
         2 => RectF { x: 16.0, y: 148.0, w: w - 32.0, h: 32.0 },
-        3 => RectF { x: 16.0, y: 188.0, w: cw, h: 76.0 },
-        4 => RectF { x: 26.0 + cw, y: 188.0, w: cw, h: 76.0 },
-        5 => RectF { x: 16.0, y: 272.0, w: cw, h: 50.0 },
-        6 => RectF { x: 26.0 + cw, y: 272.0, w: cw, h: 50.0 },
-        7 => RectF { x: 16.0, y: 330.0, w: cw, h: 54.0 },
-        8 => RectF { x: 26.0 + cw, y: 330.0, w: cw, h: 54.0 },
-        9 => RectF { x: 16.0, y: 392.0, w: cw, h: 50.0 },
-        10 => RectF { x: 26.0 + cw, y: 392.0, w: cw, h: 50.0 },
-        11 => RectF { x: 16.0, y: 450.0, w: cw, h: 50.0 },
-        _ => RectF { x: 26.0 + cw, y: 450.0, w: cw, h: 50.0 },
+        3 => RectF { x: 16.0, y: 186.0, w: cw, h: 74.0 },
+        4 => RectF { x: 26.0 + cw, y: 186.0, w: cw, h: 74.0 },
+        5 => RectF { x: 16.0, y: 266.0, w: cw, h: 42.0 },
+        6 => RectF { x: 26.0 + cw, y: 266.0, w: cw, h: 42.0 },
+        7 => RectF { x: 16.0, y: 314.0, w: cw, h: 46.0 },
+        8 => RectF { x: 26.0 + cw, y: 314.0, w: cw, h: 46.0 },
+        9 => RectF { x: 16.0, y: 366.0, w: cw, h: 46.0 },
+        10 => RectF { x: 26.0 + cw, y: 366.0, w: cw, h: 46.0 },
+        11 => RectF { x: 16.0, y: 418.0, w: cw, h: 42.0 },
+        12 => RectF { x: 26.0 + cw, y: 418.0, w: cw, h: 42.0 },
+        13 => RectF { x: 16.0, y: 466.0, w: cw, h: 42.0 },
+        _ => RectF { x: 26.0 + cw, y: 466.0, w: cw, h: 42.0 },
     }
 }
 
@@ -1658,6 +1658,7 @@ fn handle_quick_tap(
     wifi_scroll: &mut usize,
     theme_scroll: &mut usize,
     sub_focus: &mut usize,
+    cell_ui: &mut CellUiState,
     prefs: &mut Prefs,
     anim: &mut UiAnim,
 ) {
@@ -1682,12 +1683,14 @@ fn handle_quick_tap(
     let r_bt = quick_item_rect(4, w);
     let r_torch = quick_item_rect(5, w);
     let r_kbd = quick_item_rect(6, w);
-    let r_perf = quick_item_rect(7, w);
+    let r_autorot = quick_item_rect(7, w);
     let r_rot = quick_item_rect(8, w);
-    let r_prof = quick_item_rect(9, w);
-    let r_shot = quick_item_rect(10, w);
-    let r_themes = quick_item_rect(11, w);
-    let r_cover = quick_item_rect(12, w);
+    let r_perf = quick_item_rect(9, w);
+    let r_prof = quick_item_rect(10, w);
+    let r_shot = quick_item_rect(11, w);
+    let r_themes = quick_item_rect(12, w);
+    let r_cover = quick_item_rect(13, w);
+    let r_cell = quick_item_rect(14, w);
 
     if r_wifi.contains(x, y) {
         *quick_focus = 3;
@@ -1728,22 +1731,28 @@ fn handle_quick_tap(
         ui_sound_if(prefs.ui_sounds, 1);
         anim.trigger_flash(r_kbd, prefs.animations);
         toggle_kbd_bl(Arc::clone(state));
-    } else if r_perf.contains(x, y) {
+    } else if r_autorot.contains(x, y) {
         *quick_focus = 7;
+        haptic_if(prefs.haptics, 24);
+        ui_sound_if(prefs.ui_sounds, 1);
+        anim.trigger_flash(r_autorot, prefs.animations);
+        toggle_auto_rotate(prefs);
+    } else if r_rot.contains(x, y) {
+        *quick_focus = 8;
+        haptic_if(prefs.haptics, 24);
+        ui_sound_if(prefs.ui_sounds, 1);
+        anim.trigger_flash(r_rot, prefs.animations);
+        cycle_manual_rotation(prefs);
+    } else if r_perf.contains(x, y) {
+        *quick_focus = 9;
         haptic_if(prefs.haptics, 28);
         ui_sound_if(prefs.ui_sounds, 1);
         anim.trigger_flash(r_perf, prefs.animations);
         prefs.perf_mode = !prefs.perf_mode;
         prefs.save();
         set_perf_mode(prefs.perf_mode);
-    } else if r_rot.contains(x, y) {
-        *quick_focus = 8;
-        haptic_if(prefs.haptics, 24);
-        ui_sound_if(prefs.ui_sounds, 1);
-        anim.trigger_flash(r_rot, prefs.animations);
-        cycle_rotation_mode(prefs);
     } else if r_prof.contains(x, y) {
-        *quick_focus = 9;
+        *quick_focus = 10;
         haptic_if(prefs.haptics, 24);
         ui_sound_if(prefs.ui_sounds, 1);
         anim.trigger_flash(r_prof, prefs.animations);
@@ -1751,13 +1760,13 @@ fn handle_quick_tap(
         prefs.save();
         apply_sound_profile(prefs.sound_profile);
     } else if r_shot.contains(x, y) {
-        *quick_focus = 10;
+        *quick_focus = 11;
         haptic_if(prefs.haptics, 28);
         ui_sound_if(prefs.ui_sounds, 1);
         anim.trigger_flash(r_shot, prefs.animations);
         take_screenshot_delayed();
     } else if r_themes.contains(x, y) {
-        *quick_focus = 11;
+        *quick_focus = 12;
         haptic_if(prefs.haptics, 24);
         ui_sound_if(prefs.ui_sounds, 1);
         anim.trigger_flash(r_themes, prefs.animations);
@@ -1769,12 +1778,21 @@ fn handle_quick_tap(
         *qsub = QuickSub::Themes;
         anim.trigger_slide(1.0, prefs.animations);
     } else if r_cover.contains(x, y) {
-        *quick_focus = 12;
+        *quick_focus = 13;
         haptic_if(prefs.haptics, 24);
         ui_sound_if(prefs.ui_sounds, 1);
         anim.trigger_flash(r_cover, prefs.animations);
         *sub_focus = 0;
         *qsub = QuickSub::CoverPrefs;
+        anim.trigger_slide(1.0, prefs.animations);
+    } else if r_cell.contains(x, y) {
+        *quick_focus = 14;
+        haptic_if(prefs.haptics, 24);
+        ui_sound_if(prefs.ui_sounds, 1);
+        anim.trigger_flash(r_cell, prefs.animations);
+        *cell_ui = CellUiState::refresh();
+        *sub_focus = 0;
+        *qsub = QuickSub::Cellular;
         anim.trigger_slide(1.0, prefs.animations);
     }
 }
@@ -1805,18 +1823,12 @@ fn handle_quick_key(
             }
             KeyAction::Up => {
                 *quick_focus = match *quick_focus {
-                    0 => 11,
+                    0 => 13,
                     1 => 0,
                     2 => 1,
                     3 | 4 => 2,
-                    5 => 3,
-                    6 => 4,
-                    7 => 5,
-                    8 => 6,
-                    9 => 7,
-                    10 => 8,
-                    11 => 9,
-                    _ => 10,
+                    i if i >= 5 && i <= 14 => i - 2,
+                    _ => 12,
                 };
                 haptic_if(prefs.haptics, 12);
                 ui_sound_if(prefs.ui_sounds, 0);
@@ -1826,14 +1838,7 @@ fn handle_quick_key(
                     0 => 1,
                     1 => 2,
                     2 => 3,
-                    3 => 5,
-                    4 => 6,
-                    5 => 7,
-                    6 => 8,
-                    7 => 9,
-                    8 => 10,
-                    9 => 11,
-                    10 => 12,
+                    i if i >= 3 && i <= 12 => i + 2,
                     _ => 0,
                 };
                 haptic_if(prefs.haptics, 12);
@@ -1867,12 +1872,12 @@ fn handle_quick_key(
                     set_audio_port(Arc::clone(state), next);
                     haptic_if(prefs.haptics, 18);
                 }
-                3 | 5 | 7 | 9 | 11 => {
+                3 | 5 | 7 | 9 | 11 | 13 => {
                     *quick_focus += 1;
                     haptic_if(prefs.haptics, 12);
                     ui_sound_if(prefs.ui_sounds, 0);
                 }
-                4 | 6 | 8 | 10 | 12 => {
+                4 | 6 | 8 | 10 | 12 | 14 => {
                     *quick_focus -= 1;
                     haptic_if(prefs.haptics, 12);
                     ui_sound_if(prefs.ui_sounds, 0);
@@ -1908,12 +1913,12 @@ fn handle_quick_key(
                     set_audio_port(Arc::clone(state), next);
                     haptic_if(prefs.haptics, 18);
                 }
-                3 | 5 | 7 | 9 | 11 => {
+                3 | 5 | 7 | 9 | 11 | 13 => {
                     *quick_focus += 1;
                     haptic_if(prefs.haptics, 12);
                     ui_sound_if(prefs.ui_sounds, 0);
                 }
-                4 | 6 | 8 | 10 | 12 => {
+                4 | 6 | 8 | 10 | 12 | 14 => {
                     *quick_focus -= 1;
                     haptic_if(prefs.haptics, 12);
                     ui_sound_if(prefs.ui_sounds, 0);
@@ -1947,21 +1952,20 @@ fn handle_quick_key(
                     }
                     5 => toggle_torch(Arc::clone(state)),
                     6 => toggle_kbd_bl(Arc::clone(state)),
-                    7 => {
+                    7 => toggle_auto_rotate(prefs),
+                    8 => cycle_manual_rotation(prefs),
+                    9 => {
                         prefs.perf_mode = !prefs.perf_mode;
                         prefs.save();
                         set_perf_mode(prefs.perf_mode);
                     }
-                    8 => {
-                        cycle_rotation_mode(prefs);
-                    }
-                    9 => {
+                    10 => {
                         prefs.sound_profile = (prefs.sound_profile + 1) % 3;
                         prefs.save();
                         apply_sound_profile(prefs.sound_profile);
                     }
-                    10 => take_screenshot_delayed(),
-                    11 => {
+                    11 => take_screenshot_delayed(),
+                    12 => {
                         *sub_focus = ThemeId::ALL
                             .iter()
                             .position(|&t| t == prefs.theme)
@@ -1970,9 +1974,15 @@ fn handle_quick_key(
                         *qsub = QuickSub::Themes;
                         anim.trigger_slide(1.0, prefs.animations);
                     }
-                    12 => {
+                    13 => {
                         *sub_focus = 0;
                         *qsub = QuickSub::CoverPrefs;
+                        anim.trigger_slide(1.0, prefs.animations);
+                    }
+                    14 => {
+                        *cell_ui = CellUiState::refresh();
+                        *sub_focus = 0;
+                        *qsub = QuickSub::Cellular;
                         anim.trigger_slide(1.0, prefs.animations);
                     }
                     _ => {}
@@ -3791,12 +3801,14 @@ fn draw_quick_main(
     let r_bt = quick_item_rect(4, w);
     let r_torch = quick_item_rect(5, w);
     let r_kbd = quick_item_rect(6, w);
-    let r_perf = quick_item_rect(7, w);
+    let r_autorot = quick_item_rect(7, w);
     let r_rot = quick_item_rect(8, w);
-    let r_prof = quick_item_rect(9, w);
-    let r_shot = quick_item_rect(10, w);
-    let r_themes = quick_item_rect(11, w);
-    let r_cover = quick_item_rect(12, w);
+    let r_perf = quick_item_rect(9, w);
+    let r_prof = quick_item_rect(10, w);
+    let r_shot = quick_item_rect(11, w);
+    let r_themes = quick_item_rect(12, w);
+    let r_cover = quick_item_rect(13, w);
+    let r_cell = quick_item_rect(14, w);
 
     // Wi-Fi card
     let wbg = if st.wifi_enabled { th.ok_dim } else { th.surface };
@@ -3936,6 +3948,68 @@ fn draw_quick_main(
         th.text,
     );
 
+    // Auto-Rotate dedicated ON/OFF toggle (STK8BA58)
+    let abg = if prefs.auto_rotate { th.ok_dim } else { th.surface };
+    let abd = if prefs.auto_rotate { th.ok } else { th.border };
+    c.fill_rrect(r_autorot.x + ox, r_autorot.y, r_autorot.w, r_autorot.h, th.radius, abg);
+    c.stroke_rrect(r_autorot.x + ox, r_autorot.y, r_autorot.w, r_autorot.h, th.radius, th.border_w, abd);
+    c.draw_text_centered(
+        fonts,
+        if prefs.auto_rotate { "Auto-Rot: ON" } else { "Auto-Rot: OFF" },
+        r_autorot.x + ox + r_autorot.w * 0.5,
+        r_autorot.y + 21.0,
+        12.5 * ts,
+        true,
+        if prefs.auto_rotate { th.ok } else { th.text },
+    );
+    c.draw_text_centered(
+        fonts,
+        "Sensor (STK8BA58)",
+        r_autorot.x + ox + r_autorot.w * 0.5,
+        r_autorot.y + 37.0,
+        10.5,
+        false,
+        th.muted,
+    );
+
+    // Manual Screen Rotation (0° / 90° L / 180° / 270° R)
+    let rot_on = !prefs.auto_rotate && prefs.rotation != 0;
+    c.fill_rrect(
+        r_rot.x + ox,
+        r_rot.y,
+        r_rot.w,
+        r_rot.h,
+        th.radius,
+        if rot_on { th.info_dim } else { th.surface },
+    );
+    c.stroke_rrect(
+        r_rot.x + ox,
+        r_rot.y,
+        r_rot.w,
+        r_rot.h,
+        th.radius,
+        th.border_w,
+        if rot_on { th.info } else { th.border },
+    );
+    c.draw_text_centered(
+        fonts,
+        &format!("Rotate: {}", prefs.rotation_label()),
+        r_rot.x + ox + r_rot.w * 0.5,
+        r_rot.y + 21.0,
+        12.5 * ts,
+        true,
+        if rot_on { th.info } else { th.text },
+    );
+    c.draw_text_centered(
+        fonts,
+        "Manual 0/90/180/270°",
+        r_rot.x + ox + r_rot.w * 0.5,
+        r_rot.y + 37.0,
+        10.5,
+        false,
+        th.muted,
+    );
+
     // Performance Mode (Balanced vs Performance)
     let pbg = if prefs.perf_mode { th.accent_dim } else { th.surface };
     let pbd = if prefs.perf_mode { th.accent } else { th.ok };
@@ -3945,8 +4019,8 @@ fn draw_quick_main(
         fonts,
         if prefs.perf_mode { "PERFORMANCE" } else { "BALANCED" },
         r_perf.x + ox + r_perf.w * 0.5,
-        r_perf.y + 24.0,
-        13.0 * ts,
+        r_perf.y + 21.0,
+        12.5 * ts,
         true,
         if prefs.perf_mode { th.accent } else { th.ok },
     );
@@ -3954,69 +4028,8 @@ fn draw_quick_main(
         fonts,
         if prefs.perf_mode { "CPU+GPU Max" } else { "Power Saving" },
         r_perf.x + ox + r_perf.w * 0.5,
-        r_perf.y + 42.0,
-        11.0,
-        false,
-        th.muted,
-    );
-
-    // Screen Rotation (Auto STK8BA58 / 0° / 90° L / 180° / 270° R)
-    let rot_on = prefs.auto_rotate || prefs.rotation != 0;
-    let rot_lbl = if prefs.auto_rotate {
-        format!("Auto ({})", prefs.rotation_label())
-    } else {
-        format!("Rotate: {}", prefs.rotation_label())
-    };
-    c.fill_rrect(
-        r_rot.x + ox,
-        r_rot.y,
-        r_rot.w,
-        r_rot.h,
-        th.radius,
-        if prefs.auto_rotate {
-            th.ok_dim
-        } else if rot_on {
-            th.info_dim
-        } else {
-            th.surface
-        },
-    );
-    c.stroke_rrect(
-        r_rot.x + ox,
-        r_rot.y,
-        r_rot.w,
-        r_rot.h,
-        th.radius,
-        th.border_w,
-        if prefs.auto_rotate {
-            th.ok
-        } else if rot_on {
-            th.info
-        } else {
-            th.border
-        },
-    );
-    c.draw_text_centered(
-        fonts,
-        &rot_lbl,
-        r_rot.x + ox + r_rot.w * 0.5,
-        r_rot.y + 24.0,
-        13.0 * ts,
-        true,
-        if prefs.auto_rotate {
-            th.ok
-        } else if rot_on {
-            th.info
-        } else {
-            th.text
-        },
-    );
-    c.draw_text_centered(
-        fonts,
-        if prefs.auto_rotate { "STK8BA58 Accel" } else { "Auto/0/90/180/270°" },
-        r_rot.x + ox + r_rot.w * 0.5,
-        r_rot.y + 42.0,
-        11.0,
+        r_perf.y + 37.0,
+        10.5,
         false,
         th.muted,
     );
@@ -4030,8 +4043,8 @@ fn draw_quick_main(
         fonts,
         &format!("Mode: {}", prefs.sound_profile_label()),
         r_prof.x + ox + r_prof.w * 0.5,
-        r_prof.y + 30.0,
-        13.5 * ts,
+        r_prof.y + 28.0,
+        13.0 * ts,
         true,
         prof_bd,
     );
@@ -4043,37 +4056,47 @@ fn draw_quick_main(
         fonts,
         "Screenshot",
         r_shot.x + ox + r_shot.w * 0.5,
-        r_shot.y + 23.0,
-        13.0 * ts,
+        r_shot.y + 26.0,
+        12.5 * ts,
         true,
         th.text,
     );
-    c.draw_text_centered(
-        fonts,
-        "Vol+ & Vol-",
-        r_shot.x + ox + r_shot.w * 0.5,
-        r_shot.y + 41.0,
-        11.0,
-        false,
-        th.muted,
-    );
 
-    // Themes & Fonts card (left) + Outer Screen (right)
+    // Themes & Fonts card
     c.fill_rrect(r_themes.x + ox, r_themes.y, r_themes.w, r_themes.h, th.radius, th.surface_hi);
     c.stroke_rrect(r_themes.x + ox, r_themes.y, r_themes.w, r_themes.h, th.radius, th.border_w, th.accent);
-    c.draw_icon_themed("palette", r_themes.x + ox + 22.0, r_themes.y + 25.0, 20.0, th.accent, th.surface_hi, th.info);
-    c.draw_text(fonts, "Themes & UI >", r_themes.x + ox + 40.0, r_themes.y + 30.0, 13.0 * ts, true, th.text);
+    c.draw_icon_themed("palette", r_themes.x + ox + 20.0, r_themes.y + 21.0, 18.0, th.accent, th.surface_hi, th.info);
+    c.draw_text(fonts, "Themes >", r_themes.x + ox + 38.0, r_themes.y + 26.0, 12.5 * ts, true, th.text);
 
+    // Outer Cover Screen (left) + SIM & Cellular (right)
     c.fill_rrect(r_cover.x + ox, r_cover.y, r_cover.w, r_cover.h, th.radius, th.surface_hi);
     c.stroke_rrect(r_cover.x + ox, r_cover.y, r_cover.w, r_cover.h, th.radius, th.border_w, th.info);
     c.draw_text_centered(
         fonts,
         "Outer Screen >",
         r_cover.x + ox + r_cover.w * 0.5,
-        r_cover.y + 30.0,
-        13.5 * ts,
+        r_cover.y + 26.0,
+        12.5 * ts,
         true,
         th.text,
+    );
+
+    let cell_ok = st.cell_reg == "registered";
+    c.fill_rrect(r_cell.x + ox, r_cell.y, r_cell.w, r_cell.h, th.radius, if cell_ok { th.ok_dim } else { th.info_dim });
+    c.stroke_rrect(r_cell.x + ox, r_cell.y, r_cell.w, r_cell.h, th.radius, th.border_w, if cell_ok { th.ok } else { th.info });
+    let cell_lbl = if cell_ok {
+        format!("{} {} >", truncate(&st.cell_oper, 8), if st.cell_tech.contains("4G") { "4G" } else if st.cell_tech.contains("3G") { "3G" } else { "2G" })
+    } else {
+        "SIM & Cell >".into()
+    };
+    c.draw_text_centered(
+        fonts,
+        &cell_lbl,
+        r_cell.x + ox + r_cell.w * 0.5,
+        r_cell.y + 26.0,
+        12.5 * ts,
+        true,
+        if cell_ok { th.ok } else { th.info },
     );
 }
 

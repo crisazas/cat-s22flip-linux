@@ -207,6 +207,45 @@ fn draw_bar(
     c.draw_icon_themed("wifi", rx - 8.0, 18.0, 18.0, wifi_col, th.bar_bg, th.accent);
     rx -= 24.0;
 
+    // Cellular signal bars + 4G/3G/2G indicator (live from QMI QRTR)
+    if st.cell_reg == "registered" {
+        let bars: i32 = if st.cell_pct >= 75 {
+            4
+        } else if st.cell_pct >= 50 {
+            3
+        } else if st.cell_pct >= 25 {
+            2
+        } else if st.cell_pct > 0 {
+            1
+        } else {
+            0
+        };
+        let b0x = rx - 18.0;
+        for i in 0..4 {
+            let bh = 4.0 + (i as f32) * 3.0;
+            let by = 24.0 - bh;
+            let col = if i < bars { th.ok } else { Rgba(th.muted.0, th.muted.1, th.muted.2, 100) };
+            c.fill_rect(b0x + (i as f32) * 4.5, by, 3.0, bh, col);
+        }
+        rx = b0x - 4.0;
+        let tech_short = if st.cell_tech.contains("4G") || st.cell_tech.contains("LTE") {
+            "4G"
+        } else if st.cell_tech.contains("3G") || st.cell_tech.contains("UMTS") {
+            "3G"
+        } else if st.cell_tech.contains("2G") || st.cell_tech.contains("GSM") {
+            "2G"
+        } else {
+            ""
+        };
+        if !tech_short.is_empty() {
+            c.draw_text_right(fonts, tech_short, rx, 23.0, 11.5, true, th.ok);
+            rx -= fonts.measure(tech_short, 11.5, true) + 6.0;
+        }
+    } else if st.cell_sim == "pin-required" {
+        c.draw_text_right(fonts, "PIN", rx, 23.0, 11.0, true, th.accent);
+        rx -= fonts.measure("PIN", 11.0, true) + 6.0;
+    }
+
     // Bluetooth indicator
     if st.bt_enabled {
         c.draw_icon_themed("bt", rx - 6.0, 18.0, 16.0, th.info, th.bar_bg, th.accent);
