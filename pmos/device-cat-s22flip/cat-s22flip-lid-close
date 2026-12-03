@@ -1,7 +1,10 @@
 #!/bin/sh
 # Cat S22 Flip lid-close / idle-blank handler:
-#   - Default (lid closed): blank main screen + keypad backlight, show outer cover clock.
-#   - `--idle` (open-lid timeout): blank main screen + keypad backlight only.
+#   - Saves exact user backlight brightness before blanking so wake restores it.
+#   - Blanks main DSI-1 screen + keypad backlight, drops CPU/Wi-Fi to low power.
+#   - Default (lid closed): shows outer cover clock, then enters kernel suspend
+#     (mem/s2idle) once idle on battery without active calls/audio.
+#   - `--idle` (open-lid timeout): blanks screen and enters suspend after grace period.
 
 if [ -z "${SWAYSOCK:-}" ]; then
 	for s in /run/user/*/sway-ipc.*.sock; do
@@ -9,17 +12,99 @@ if [ -z "${SWAYSOCK:-}" ]; then
 	done
 fi
 
+HOME_DIR="${HOME:-/home/cat}"
+CFG_DIR="$HOME_DIR/.config/cat-s22flip"
+SAVED_BL="/tmp/cat-s22flip-saved-bl"
+PERSIST_BL="$CFG_DIR/brightness"
+SCREEN_OFF="/tmp/cat-s22flip-screen-off"
+SLEEP_TOK="/tmp/cat-s22flip-sleep.tok"
+
+# Save current user brightness ONLY while screen is still on (non-zero)
+cur_bl=$(cat /sys/class/backlight/backlight/brightness 2>/dev/null || echo 0)
+case "$cur_bl" in
+	''|*[!0-9]*) cur_bl=0 ;;
+esac
+if [ "$cur_bl" -ge 8 ] && [ ! -f "$SCREEN_OFF" ]; then
+	printf '%s\n' "$cur_bl" > "$SAVED_BL" 2>/dev/null || true
+	mkdir -p "$CFG_DIR" 2>/dev/null || true
+	printf '%s\n' "$cur_bl" > "$PERSIST_BL" 2>/dev/null || true
+fi
+
+tok="sleep-$$-$(date +%s 2>/dev/null || echo 0)"
+printf '%s\n' "$tok" > "$SLEEP_TOK" 2>/dev/null || true
+touch "$SCREEN_OFF" 2>/dev/null || true
+
 echo 0 > /sys/class/leds/white:kbd_backlight/brightness 2>/dev/null || true
+echo 0 > /sys/class/backlight/backlight/brightness 2>/dev/null || true
 if [ -n "${SWAYSOCK:-}" ] && command -v swaymsg >/dev/null 2>&1; then
 	swaymsg output DSI-1 power off >/dev/null 2>&1 || true
 else
 	wlopm --off "*" >/dev/null 2>&1 || true
 fi
 
+sudo -n /usr/local/bin/cat-s22flip-power sleep-prep >/dev/null 2>&1 || true
+
+cover_secs=8
+if [ -f "$CFG_DIR/prefs.conf" ]; then
+	cs=$(sed -n 's/^cover_secs=//p' "$CFG_DIR/prefs.conf" 2>/dev/null | head -n 1)
+	case "$cs" in
+		''|*[!0-9]*) ;;
+		*) cover_secs="$cs" ;;
+	esac
+fi
+
 if [ "${1:-}" != "--idle" ]; then
 	if [ -x /usr/local/bin/cat-s22flip-shell ]; then
 		/usr/local/bin/cat-s22flip-shell --cover show >/dev/null 2>&1 &
 	else
-		/usr/local/bin/cat-s22flip-cover-clock show 8 >/dev/null 2>&1 &
+		/usr/local/bin/cat-s22flip-cover-clock show "$cover_secs" >/dev/null 2>&1 &
 	fi
+	delay=$((cover_secs + 4))
+else
+	delay=15
 fi
+
+# Background auto-suspend guard: enters real kernel suspend when on battery,
+# screen remains off, and no active audio playback / voice call / USB share.
+(
+	sleep "$delay"
+	while true; do
+		[ -f "$SCREEN_OFF" ] || exit 0
+		cur_tok=$(cat "$SLEEP_TOK" 2>/dev/null || true)
+		[ "$cur_tok" = "$tok" ] || exit 0
+
+		# Skip suspend while plugged into USB/charger
+		online=$(cat /sys/class/power_supply/pm8916-lbc-chgr/online 2>/dev/null || echo 0)
+		if [ "$online" = "1" ]; then
+			sleep 30
+			continue
+		fi
+
+		# Skip suspend if audio is actively playing (music/podcasts with lid closed)
+		if command -v pactl >/dev/null 2>&1; then
+			if pactl list sink-inputs 2>/dev/null | grep -q "State: RUNNING"; then
+				sleep 20
+				continue
+			fi
+		fi
+
+		# Skip suspend if a cellular call is active/ringing or USB share is running
+		if pgrep -x cat-s22flip-usb >/dev/null 2>&1; then
+			sleep 30
+			continue
+		fi
+		if command -v mmcli >/dev/null 2>&1; then
+			if mmcli -m any --voice-list-calls 2>/dev/null | grep -qiE "active|ringing|dialing"; then
+				sleep 15
+				continue
+			fi
+		fi
+
+		# Enter real kernel suspend (blocks until lid open / power key / call / RTC)
+		sudo -n /usr/local/bin/cat-s22flip-power suspend >/dev/null 2>&1 || true
+
+		# If we woke up momentarily (e.g. background network/modem event) while
+		# the screen is STILL off, wait 15s and re-suspend cleanly.
+		sleep 15
+	done
+) >/dev/null 2>&1 &

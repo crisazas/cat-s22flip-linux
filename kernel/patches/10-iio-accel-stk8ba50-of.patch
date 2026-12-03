@@ -1,0 +1,27 @@
+diff --git a/drivers/iio/accel/stk8ba50.c b/drivers/iio/accel/stk8ba50.c
+index a9ff2a273fe1..57c4e4fc6395 100644
+--- a/drivers/iio/accel/stk8ba50.c
++++ b/drivers/iio/accel/stk8ba50.c
+@@ -524,6 +524,14 @@ static const struct i2c_device_id stk8ba50_i2c_id[] = {
+ };
+ MODULE_DEVICE_TABLE(i2c, stk8ba50_i2c_id);
+ 
++static const struct of_device_id stk8ba50_of_match[] = {
++	{ .compatible = "sensortek,stk8ba50" },
++	{ .compatible = "sensortek,stk8ba53" },
++	{ .compatible = "sensortek,stk8ba58" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, stk8ba50_of_match);
++
+ static const struct acpi_device_id stk8ba50_acpi_id[] = {
+ 	{"STK8BA50", 0},
+ 	{ }
+@@ -535,6 +543,7 @@ static struct i2c_driver stk8ba50_driver = {
+ 	.driver = {
+ 		.name = "stk8ba50",
+ 		.pm = pm_sleep_ptr(&stk8ba50_pm_ops),
++		.of_match_table = stk8ba50_of_match,
+ 		.acpi_match_table = stk8ba50_acpi_id,
+ 	},
+ 	.probe =        stk8ba50_probe,

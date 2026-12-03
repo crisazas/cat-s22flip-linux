@@ -1,0 +1,16 @@
+#!/sbin/openrc-run
+# Early-boot powered-off charging mode for Cat S22 Flip.
+# Runs before GUI and radios; exits immediately on normal boots.
+
+description="Cat S22 Flip powered-off charging mode"
+
+depend() {
+	need localmount
+	before tinydm networkmanager modemmanager bluetooth wpa_supplicant
+}
+
+start() {
+	ebegin "Checking Cat S22 Flip powered-off charger mode"
+	/usr/local/bin/cat-s22flip-charger
+	eend $?
+}

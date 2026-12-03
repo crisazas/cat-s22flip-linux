@@ -377,9 +377,15 @@ pub fn spawn_bar_poller(state: Arc<Mutex<SysState>>) {
 }
 
 pub fn set_brightness(val: i32, max_val: i32) {
-    // Enforce safe floor (20) so screen can never accidentally go pitch black
-    let v = val.clamp(20, max_val.max(20));
-    let _ = fs::write(BL_PATH, format!("{}\n", v));
+    // Enforce safe low floor (8) so screen can be dimmed comfortably without going pitch black
+    let v = val.clamp(8, max_val.max(8));
+    let s = format!("{}\n", v);
+    let _ = fs::write(BL_PATH, &s);
+    let _ = fs::write("/tmp/cat-s22flip-saved-bl", &s);
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".to_string());
+    let cfg_dir = format!("{}/.config/cat-s22flip", home);
+    let _ = fs::create_dir_all(&cfg_dir);
+    let _ = fs::write(format!("{}/brightness", cfg_dir), &s);
 }
 
 pub fn set_volume(pct: i32) {

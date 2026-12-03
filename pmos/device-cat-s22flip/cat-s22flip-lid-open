@@ -1,7 +1,7 @@
 #!/bin/sh
-# Cat S22 Flip wake / lid-open handler: turn off outer cover display, restore
-# keypad + panel backlight, force reliable double-commit DSI-1 power-on (needed
-# by QM215 MDP5 after idle blank or S3 suspend), and re-enable touch + redraw.
+# Cat S22 Flip wake / lid-open handler: cancel auto-suspend, turn off outer cover
+# display, force reliable double-commit DSI-1 power-on, restore exact user
+# backlight brightness (never resetting to 50%), and restore Wi-Fi/CPU profile.
 
 if [ -z "${SWAYSOCK:-}" ]; then
 	for s in /run/user/*/sway-ipc.*.sock; do
@@ -9,27 +9,71 @@ if [ -z "${SWAYSOCK:-}" ]; then
 	done
 fi
 
+HOME_DIR="${HOME:-/home/cat}"
+CFG_DIR="$HOME_DIR/.config/cat-s22flip"
+SAVED_BL="/tmp/cat-s22flip-saved-bl"
+PERSIST_BL="$CFG_DIR/brightness"
+SCREEN_OFF="/tmp/cat-s22flip-screen-off"
+SLEEP_TOK="/tmp/cat-s22flip-sleep.tok"
+
+# Immediately cancel any pending auto-suspend worker
+rm -f "$SCREEN_OFF" 2>/dev/null || true
+printf 'wake-%s\n' "$$" > "$SLEEP_TOK" 2>/dev/null || true
+
 if [ -x /usr/local/bin/cat-s22flip-shell ]; then
 	/usr/local/bin/cat-s22flip-shell --cover off >/dev/null 2>&1 || true
 else
 	/usr/local/bin/cat-s22flip-cover-clock off >/dev/null 2>&1 || true
 fi
 
-bl=$(cat /sys/class/backlight/backlight/brightness 2>/dev/null || echo 140)
-[ "$bl" -lt 25 ] && echo 140 > /sys/class/backlight/backlight/brightness 2>/dev/null || true
+# Determine exact saved user brightness (preserve even dim night settings >= 8)
+target_bl=""
+if [ -f "$SAVED_BL" ]; then
+	target_bl=$(cat "$SAVED_BL" 2>/dev/null | tr -cd '0-9')
+fi
+if [ -z "$target_bl" ] && [ -f "$PERSIST_BL" ]; then
+	target_bl=$(cat "$PERSIST_BL" 2>/dev/null | tr -cd '0-9')
+fi
+if [ -z "$target_bl" ] || [ "$target_bl" -lt 8 ]; then
+	cur_bl=$(cat /sys/class/backlight/backlight/brightness 2>/dev/null | tr -cd '0-9')
+	if [ -n "$cur_bl" ] && [ "$cur_bl" -ge 8 ]; then
+		target_bl="$cur_bl"
+	else
+		target_bl=140
+	fi
+fi
+max_bl=$(cat /sys/class/backlight/backlight/max_brightness 2>/dev/null | tr -cd '0-9')
+[ -n "$max_bl" ] && [ "$target_bl" -gt "$max_bl" ] && target_bl="$max_bl"
+
+restore_bl() {
+	printf '%s\n' "$target_bl" > /sys/class/backlight/backlight/brightness 2>/dev/null || true
+}
+
 echo 1 > /sys/class/leds/white:kbd_backlight/brightness 2>/dev/null || true
 
 if [ -n "${SWAYSOCK:-}" ] && command -v swaymsg >/dev/null 2>&1; then
 	swaymsg output DSI-1 power on >/dev/null 2>&1 || true
 	swaymsg input type:touch events enabled >/dev/null 2>&1 || true
+	restore_bl
 	sleep 0.35
 	# Second commit + background nudge guarantees MDP5/DSI panel refreshes even
-	# after open-lid swayidle blank or S3 suspend without needing a lid cycle.
+	# after open-lid swayidle blank or kernel suspend without needing a lid cycle.
 	swaymsg output DSI-1 power on >/dev/null 2>&1 || true
 	swaymsg output DSI-1 bg "#0b0f17" solid_color >/dev/null 2>&1 || true
 	swaymsg input type:touch events enabled >/dev/null 2>&1 || true
+	restore_bl
 else
 	wlopm --on "*" >/dev/null 2>&1 || true
+	restore_bl
 	sleep 0.5
 	wlopm --on "*" >/dev/null 2>&1 || true
+	restore_bl
 fi
+
+# Restore Wi-Fi full throughput (power_save off) and user's CPU/GPU profile
+perf_mode=0
+if [ -f "$CFG_DIR/prefs.conf" ]; then
+	pm=$(sed -n 's/^perf_mode=//p' "$CFG_DIR/prefs.conf" 2>/dev/null | head -n 1)
+	[ "$pm" = "1" ] && perf_mode=1
+fi
+sudo -n /usr/local/bin/cat-s22flip-power wake-restore "$perf_mode" >/dev/null 2>&1 || true

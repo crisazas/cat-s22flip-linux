@@ -119,12 +119,13 @@ flashlight torch, suspend, keypad multitap text input, and cellular modem.
 
 ## Phase 7 — Next Phase (Kernel & Hardware Refinements) & Upstream
 
-### Next Phase — Pending Kernel & Device Tree Work
+### Next Phase — Kernel, Power & Device Tree Work
 
-- **Full `a306a` GPU reset / GDSC recovery in `drm/msm`:** Improve `a3xx_recover()` (`drivers/gpu/drm/msm/adreno/a3xx_gpu.c`) to cycle the QM215 GPU GDSC / GCC BCR reset on ringbuffer hang so an isolated shader lockup recovers cleanly without requiring a reboot.
-- **Qualcomm Venus (`qcom-venus`) hardware video decoder:** Add the `venus` Device Tree node and firmware wiring in `kernel/qm215-cat-s22flip.dts` (`CONFIG_VIDEO_QCOM_VENUS=m` is already built) to offload H.264/VP8 video decoding from the Cortex-A53 CPU.
-- **DMA-BUF heaps + camera sensor crop ioctls (`libcamera` SoftwareISP):** Enable `CONFIG_DMABUF_HEAPS_SYSTEM=y` in `kernel/cat-s22flip.config` and implement `get_selection` crop ioctls in `gc5035.c` / `gc02m2.c` for future `libcamera` `SoftwareISP` support.
-- **I2C accelerometer DT node:** Bind the board accelerometer on I2C in `kernel/qm215-cat-s22flip.dts` to enable hardware-driven auto-rotation alongside the manual 4-way rotation toggle.
+- **Full `a306a` GPU reset / GDSC recovery in `drm/msm` (Done 2026-12-02):** Implemented full `OXILI_GX_GDSC` power-collapse recovery in `a3xx_recover()` (`kernel/patches/08-drm-msm-a3xx-gdsc-recovery.patch`), mirroring upstream `a6xx_recover()`. Built and verified live (`oxili_gx_gdsc` collapses cleanly to `off-0`, `HANGS=0`).
+- **Idle power management, powered-off charging & brightness persistence (Done 2026-12-02):** Added real auto-suspend (`mem`/`s2idle`) + Wi-Fi `power_save on` + `schedutil` drop + explicit WLED `0` on screen-off (`cat-s22flip-power.sh`, `cat-s22flip-lid-close`/`open`), early-boot PM8916 PON-based powered-off charger mode (`cat-s22flip-charger.py` + OpenRC service), and exact user brightness preservation across suspend/wake (`sys.rs` + lid handlers). Verified live (`25 -> 0 -> 25`, `rtcwake -m mem` `suspend_stats/success: 0 -> 1`).
+- **DMA-BUF system heap (Done 2026-12-02) + camera sensor crop ioctls (Pending):** Enabled `CONFIG_DMABUF_HEAPS=y` / `CONFIG_DMABUF_HEAPS_SYSTEM=y` (`/dev/dma_heap/system` verified live). `get_selection` crop ioctls in `gc5035.c` / `gc02m2.c` remain pending for `libcamera` `SoftwareISP`.
+- **Qualcomm Venus (`qcom-venus`) hardware video decoder (Investigated / Blocked on TZ PAS `-22`):** Added `qcom,msm8917-venus` (`HFI_VERSION_3XX`) driver support (`kernel/patches/09-media-qcom-venus-msm8917.patch`) and `venus` DT node (`status = "disabled"` in `kernel/qm215-cat-s22flip.dts` to avoid clock refcount leaks). Measured live: `venus.mdt` loads to `venus_mem` (`0x8d000000`, 4 MiB aligned) and `qcom_scm_pas_supported(9)=1`, but `qcom_scm_pas_auth_and_reset(9)` fails with `-22` (`-EINVAL`) in QM215 TrustZone.
+- **Accelerometer & auto-rotation (Hardware mapped; ADSP QRTR `SNS_SMGR` required):** Extracted factory `sensor_def_qcomdev.conf` (`stk8ba50/58` @ `0x18` on `blsp1_i2c4` `0x78b8000`) and added `of_match_table` (`kernel/patches/10-iio-accel-stk8ba50-of.patch`). Live probe confirmed `blsp1_i2c4` is TZ/XPU-locked to Hexagon ADSP (freezes Linux APPS bus if probed); `qrtr-lookup` confirmed ADSP already exposes `Service 256` (`Sensor Manager service`) on Node 7 Port 1, which requires an AP-side `sns-reg` (QMI service 271) registry daemon + `qcom_smgr` IIO bridge.
 
 ### Upstream Submissions
 

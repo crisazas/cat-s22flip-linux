@@ -218,6 +218,12 @@
 	status = "okay";
 };
 
+&venus_mem {
+	size = <0x0 0x500000>;
+	alignment = <0x0 0x400000>;
+	status = "okay";
+};
+
 &mba_mem {
 	status = "okay";
 };
@@ -229,6 +235,13 @@
 &rpmpd {
 	compatible = "qcom,qm215-rpmpd";
 };
+
+/*
+ * NOTE: blsp1_i2c4 (0x78b8000) hosts the Sensortek STK8BA50/58 accelerometer
+ * (0x18) and ALS/PS (0x48) per factory sensor_def_qcomdev.conf, but is disabled
+ * in factory Linux DT and TZ/XPU-locked to Hexagon ADSP (sensors.qti). Probing
+ * blsp1_i2c4 from Linux APPS hangs the SoC bus during module probe.
+ */
 
 &blsp1_i2c3 {
 	status = "okay";
@@ -301,6 +314,41 @@
 };
 
 &soc {
+	/*
+	 * Qualcomm Venus HFI v3xx video codec (factory qcom,vidc@1d00000).
+	 * Kept disabled: venus.mdt loads cleanly to venus_mem (4 MiB aligned)
+	 * and qcom_scm_pas_supported(9)=1, but qcom_scm_pas_auth_and_reset(9)
+	 * currently returns -22 (-EINVAL) in QM215 TrustZone. Keeping it
+	 * disabled prevents probe-failure clock refcount leaks on VENUS_GDSC.
+	 */
+	venus: video-codec@1d00000 {
+		compatible = "qcom,msm8917-venus";
+		reg = <0x01d00000 0xff000>;
+		interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
+		power-domains = <&gcc VENUS_GDSC>;
+		clocks = <&gcc GCC_VENUS0_VCODEC0_CLK>,
+			 <&gcc GCC_VENUS0_AHB_CLK>,
+			 <&gcc GCC_VENUS0_AXI_CLK>;
+		clock-names = "core", "iface", "bus";
+		iommus = <&apps_iommu 0x16>;
+		memory-region = <&venus_mem>;
+		status = "disabled";
+
+		video-decoder {
+			compatible = "venus-decoder";
+			clocks = <&gcc GCC_VENUS0_CORE0_VCODEC0_CLK>;
+			clock-names = "core";
+			power-domains = <&gcc VENUS_CORE0_GDSC>;
+		};
+
+		video-encoder {
+			compatible = "venus-encoder";
+			clocks = <&gcc GCC_VENUS0_CORE0_VCODEC0_CLK>;
+			clock-names = "core";
+			power-domains = <&gcc VENUS_CORE0_GDSC>;
+		};
+	};
+
 	cci: cci@1b0c000 {
 		compatible = "qcom,msm8974-cci";
 		#address-cells = <1>;

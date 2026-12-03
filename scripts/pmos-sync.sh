@@ -63,7 +63,9 @@ add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat_s22fli
 	cat-s22flip-cover-clock.py cat-s22flip-lid-close cat-s22flip-lid-open \
 	50-cat-s22flip-logind.conf 50-cat-s22flip-modem.start \
 	90-cat-s22flip-adreno.sh 90-cat-s22flip-wifi.conf 99-cat-s22flip.rules cat-s22flip-apk.sudoers \
-	cat-s22flip-multitap.py cat-s22flip-multitap.initd cat-s22flip-sd-mount.sh cat-s22flip-time.sh \
+	cat-s22flip-multitap.py cat-s22flip-multitap.initd \
+	cat-s22flip-power.sh cat-s22flip-charger.py cat-s22flip-charger.initd \
+	cat-s22flip-sd-mount.sh cat-s22flip-time.sh \
 	sway/sway.conf sway/sway-cat-s22flip-session sway/sway-cat-s22flip.desktop \
 	sway/dunstrc sway/cat-s22flip-osd.sh sway/cat-s22flip-shot.sh \
 	sway/cat-s22flip-perf.sh sway/cat-s22flip-bt-share.sh \

@@ -10,6 +10,7 @@ ln -sfn /usr/share/wayland-sessions/sway-cat-s22flip.desktop \
 # Enable core hardware & system services in OpenRC default runlevel
 if command -v rc-update >/dev/null 2>&1; then
 	for svc in \
+		cat-s22flip-charger \
 		cat-s22flip-multitap \
 		bluetooth \
 		chronyd \

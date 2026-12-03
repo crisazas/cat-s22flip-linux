@@ -1,0 +1,68 @@
+diff --git a/drivers/gpu/drm/msm/adreno/a3xx_gpu.c b/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
+index 018183e0ac3f..7a968b378985 100644
+--- a/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
+@@ -6,6 +6,9 @@
+  * Copyright (c) 2014 The Linux Foundation. All rights reserved.
+  */
+ 
++#include <linux/delay.h>
++#include <linux/pm_runtime.h>
++
+ #include "a3xx_gpu.h"
+ 
+ #define A3XX_INT0_MASK \
+@@ -365,7 +368,8 @@ static int a3xx_hw_init(struct msm_gpu *gpu)
+ 
+ static void a3xx_recover(struct msm_gpu *gpu)
+ {
+-	int i;
++	struct device *dev = &gpu->pdev->dev;
++	int i, active_submits, ret;
+ 
+ 	adreno_dump_info(gpu);
+ 
+@@ -381,7 +385,42 @@ static void a3xx_recover(struct msm_gpu *gpu)
+ 	gpu_write(gpu, REG_A3XX_RBBM_SW_RESET_CMD, 1);
+ 	gpu_read(gpu, REG_A3XX_RBBM_SW_RESET_CMD);
+ 	gpu_write(gpu, REG_A3XX_RBBM_SW_RESET_CMD, 0);
+-	adreno_recover(gpu);
++
++	/*
++	 * Perform a real runtime-PM power-collapse so genpd turns off
++	 * OXILI_GX_GDSC (and clamps IO) instead of merely gating clocks via
++	 * gpu->funcs->pm_suspend(). This mirrors a6xx_recover() and lets
++	 * Adreno 306a/308 recover cleanly from shader/VBIF hangs.
++	 */
++	pm_runtime_dont_use_autosuspend(dev);
++
++	mutex_lock(&gpu->active_lock);
++	active_submits = gpu->active_submits;
++	gpu->active_submits = 0;
++
++	if (active_submits)
++		pm_runtime_put(dev);
++
++	pm_runtime_put_sync(dev);
++
++	/* Allow OXILI GX rail and VBIF logic to drain fully before power-on */
++	usleep_range(10000, 15000);
++
++	pm_runtime_use_autosuspend(dev);
++
++	if (active_submits)
++		pm_runtime_get(dev);
++
++	pm_runtime_get_sync(dev);
++
++	gpu->active_submits = active_submits;
++	mutex_unlock(&gpu->active_lock);
++
++	ret = msm_gpu_hw_init(gpu);
++	if (ret) {
++		DRM_DEV_ERROR(gpu->dev->dev,
++			"a3xx GDSC recovery hw init failed: %d\n", ret);
++	}
+ }
+ 
+ static void a3xx_destroy(struct msm_gpu *gpu)
