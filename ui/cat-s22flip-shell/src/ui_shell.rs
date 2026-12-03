@@ -1019,6 +1019,9 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
     };
     let mut call_ui = CallUiState::default();
     let mut lock_ui = LockUiState::default();
+    if deferred_old_pid.is_none() && lock_ui.cfg.is_armed() {
+        lock_ui.open_unlock();
+    }
     let mut dragging: Option<&'static str> = None;
     let mut power_confirm: Option<&'static str> = None;
     let mut last_tick = Instant::now() - Duration::from_secs(10);
@@ -1027,8 +1030,12 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
     let mut anim_running = true;
     let mut dirty = true;
 
-    // Ensure multitap mode matches initial tab
-    sync_input_mode(tab, &qsub);
+    // Ensure multitap mode matches initial tab (or active boot lock screen)
+    if lock_ui.active && matches!(lock_ui.active_mode(), LockMode::Pin | LockMode::Pattern) {
+        set_input_mode_req("dial");
+    } else {
+        sync_input_mode(tab, &qsub);
+    }
 
     loop {
         let th = prefs.theme_colors();
@@ -2947,12 +2954,12 @@ fn current_focus_rect(
                 }
             }
             QuickSub::Security => {
-                let row = sub_focus.min(3);
+                let row = sub_focus.min(5);
                 Some(RectF {
                     x: 16.0,
-                    y: 148.0 + (row as f32) * 62.0,
+                    y: 132.0 + (row as f32) * 52.0,
                     w: w - 32.0,
-                    h: 54.0,
+                    h: 46.0,
                 })
             }
         },
@@ -4639,22 +4646,17 @@ fn handle_quick_key(
                 ui_sound_if(prefs.ui_sounds, 2);
             }
             KeyAction::Up => {
-                *sub_focus = (*sub_focus + 3) % 4;
+                *sub_focus = (*sub_focus + 5) % 6;
                 haptic_if(prefs.haptics, 12);
                 ui_sound_if(prefs.ui_sounds, 0);
             }
             KeyAction::Down => {
-                *sub_focus = (*sub_focus + 1) % 4;
+                *sub_focus = (*sub_focus + 1) % 6;
                 haptic_if(prefs.haptics, 12);
                 ui_sound_if(prefs.ui_sounds, 0);
             }
             KeyAction::Left => {
-                if *sub_focus == 0 {
-                    let next = lock_ui.cfg.mode.step(-1);
-                    lock_ui.open_setup(next);
-                    haptic_if(prefs.haptics, 20);
-                    ui_sound_if(prefs.ui_sounds, 1);
-                } else if *sub_focus == 2 {
+                if *sub_focus == 4 {
                     lock_ui.cfg.lock_on_open = !lock_ui.cfg.lock_on_open;
                     lock_ui.cfg.save();
                     haptic_if(prefs.haptics, 18);
@@ -4673,19 +4675,11 @@ fn apply_security_row(row: usize, lock_ui: &mut LockUiState, prefs: &Prefs) {
     haptic_if(prefs.haptics, 22);
     ui_sound_if(prefs.ui_sounds, 1);
     match row {
-        0 => {
-            let next = lock_ui.cfg.mode.step(1);
-            lock_ui.open_setup(next);
-        }
-        1 => {
-            let mode = if lock_ui.cfg.mode == LockMode::Off {
-                LockMode::Pin
-            } else {
-                lock_ui.cfg.mode
-            };
-            lock_ui.open_setup(mode);
-        }
-        2 => {
+        0 => lock_ui.open_setup(LockMode::Pin),
+        1 => lock_ui.open_setup(LockMode::Pattern),
+        2 => lock_ui.open_setup(LockMode::Dpad),
+        3 => lock_ui.open_setup(LockMode::Off),
+        4 => {
             lock_ui.cfg.lock_on_open = !lock_ui.cfg.lock_on_open;
             lock_ui.cfg.save();
         }
@@ -4718,24 +4712,17 @@ fn handle_security_tap(
         anim.trigger_slide(-1.0, prefs.animations);
         return;
     }
-    for row in 0..4 {
+    for row in 0..6 {
         let r = RectF {
             x: 16.0,
-            y: 148.0 + (row as f32) * 62.0,
+            y: 132.0 + (row as f32) * 52.0,
             w: w - 32.0,
-            h: 54.0,
+            h: 46.0,
         };
         if r.contains(x, y) {
             *sub_focus = row;
             anim.trigger_flash(r, prefs.animations);
-            if row == 0 && x < w * 0.35 {
-                let prev = lock_ui.cfg.mode.step(-1);
-                lock_ui.open_setup(prev);
-                haptic_if(prefs.haptics, 20);
-                ui_sound_if(prefs.ui_sounds, 1);
-            } else {
-                apply_security_row(row, lock_ui, prefs);
-            }
+            apply_security_row(row, lock_ui, prefs);
             return;
         }
     }
@@ -7292,50 +7279,77 @@ fn draw_security_view(
 
     // Status card
     let armed = lock_ui.cfg.is_armed();
-    c.fill_rrect(16.0 + ox, 58.0, w - 32.0, 74.0, th.radius, th.surface);
-    c.stroke_rrect(16.0 + ox, 58.0, w - 32.0, 74.0, th.radius, 1.5, if armed { th.ok } else { th.border });
+    c.fill_rrect(16.0 + ox, 54.0, w - 32.0, 66.0, th.radius, th.surface);
+    c.stroke_rrect(16.0 + ox, 54.0, w - 32.0, 66.0, th.radius, 1.5, if armed { th.ok } else { th.border });
     c.draw_icon_themed(
         "lock",
-        42.0 + ox,
-        95.0,
-        24.0,
+        40.0 + ox,
+        87.0,
+        22.0,
         if armed { th.ok } else { th.muted },
         th.surface,
         th.accent,
     );
+    let status_title = if armed {
+        format!("Armed: {}", lock_ui.cfg.mode.label())
+    } else {
+        "Privacy Lock Disabled".into()
+    };
     c.draw_text(
         fonts,
-        if armed { "Privacy Lock Armed" } else { "Privacy Lock Disabled" },
-        68.0 + ox,
-        88.0,
-        15.0 * ts,
+        &status_title,
+        66.0 + ox,
+        82.0,
+        14.2 * ts,
         true,
         if armed { th.ok } else { th.text },
     );
     c.draw_text(
         fonts,
         if armed {
-            "Triggers when opening flip lid or Lock Now"
+            "Locks automatically when opening flip lid or Lock Now"
         } else {
-            "Choose PIN, Touch Pattern, or D-Pad Combo"
+            "Pick PIN, Touch Pattern, or D-Pad Combo below"
         },
-        68.0 + ox,
-        112.0,
-        11.2 * ts,
+        66.0 + ox,
+        104.0,
+        10.8 * ts,
         false,
         th.muted,
     );
 
-    let rows: [(&str, String, Rgba); 4] = [
+    let rows: [(&str, String, Rgba); 6] = [
         (
-            "Lock Type",
-            format!("< {} >", lock_ui.cfg.mode.label()),
-            th.accent,
+            "Numeric PIN (Keypad / Touch)",
+            if armed && lock_ui.cfg.mode == LockMode::Pin {
+                "ACTIVE • Change >".into()
+            } else {
+                "Set PIN >".into()
+            },
+            if armed && lock_ui.cfg.mode == LockMode::Pin { th.ok } else { th.accent },
         ),
         (
-            "Set / Change Code",
-            if armed { "Update code".into() } else { "Configure PIN".into() },
-            th.purple,
+            "Touch Pattern (3x3 Grid)",
+            if armed && lock_ui.cfg.mode == LockMode::Pattern {
+                "ACTIVE • Change >".into()
+            } else {
+                "Set Pattern >".into()
+            },
+            if armed && lock_ui.cfg.mode == LockMode::Pattern { th.ok } else { th.purple },
+        ),
+        (
+            "D-Pad Combo (Arrows)",
+            if armed && lock_ui.cfg.mode == LockMode::Dpad {
+                "ACTIVE • Change >".into()
+            } else {
+                "Set Combo >".into()
+            },
+            if armed && lock_ui.cfg.mode == LockMode::Dpad { th.ok } else { th.info },
+        ),
+        (
+            "Disable Lock Screen",
+            if armed { "Turn Off".into() } else { "Already Off".into() },
+            if armed { th.danger } else { th.muted },
         ),
         (
             "Lock When Flip Opens",
@@ -7344,45 +7358,45 @@ fn draw_security_view(
         ),
         (
             "Lock Now",
-            if armed { "Test Lock Screen >".into() } else { "Set a lock first".into() },
-            if armed { th.info } else { th.muted },
+            if armed { "Lock Screen >".into() } else { "Set a lock first".into() },
+            if armed { th.accent } else { th.muted },
         ),
     ];
 
     for (idx, (title, val, col)) in rows.iter().enumerate() {
-        let y = 148.0 + (idx as f32) * 62.0;
+        let y = 132.0 + (idx as f32) * 52.0;
         let foc = idx == focus;
         let bg = if foc { th.surface_hi } else { th.surface };
-        c.fill_rrect(16.0 + ox, y, w - 32.0, 54.0, th.radius, bg);
+        c.fill_rrect(16.0 + ox, y, w - 32.0, 46.0, th.radius, bg);
         c.stroke_rrect(
             16.0 + ox,
             y,
             w - 32.0,
-            54.0,
+            46.0,
             th.radius,
             if foc { 2.0 } else { th.border_w },
             if foc { th.accent } else { th.border },
         );
-        c.draw_text(fonts, title, 30.0 + ox, y + 32.0, 14.0 * ts, true, th.text);
-        c.draw_text_right(fonts, val, w - 28.0 + ox, y + 32.0, 13.0 * ts, true, *col);
+        c.draw_text(fonts, title, 28.0 + ox, y + 28.0, 13.0 * ts, true, th.text);
+        c.draw_text_right(fonts, val, w - 28.0 + ox, y + 28.0, 11.8 * ts, true, *col);
     }
 
     // In-call proximity / light sensor ear-guard status info
     let sensor_txt = match read_prox_and_light() {
-        Some((p, l)) if p >= 0 && l >= 0 => format!("In-call Ear Guard: Active (Prox {} • Light {})", p, l),
-        Some((p, _)) if p >= 0 => format!("In-call Ear Guard: Active (Prox {})", p),
-        Some((_, l)) if l >= 0 => format!("In-call Ear Guard: Light sensor ({} lux)", l),
-        _ => "In-call Ear Guard: Waiting for ALS/PS sensor".into(),
+        Some((p, l)) if p >= 0 && l >= 0 => format!("Ear Guard: Active (Prox {} • Light {})", p, l),
+        Some((p, _)) if p >= 0 => format!("Ear Guard: Active (Prox {})", p),
+        Some((_, l)) if l >= 0 => format!("Ear Guard: Light ({} lux)", l),
+        _ => "Ear Guard: Waiting for ALS/PS sensor".into(),
     };
-    c.fill_rrect(16.0 + ox, 408.0, w - 32.0, 56.0, th.radius, th.surface);
-    c.stroke_rrect(16.0 + ox, 408.0, w - 32.0, 56.0, th.radius, th.border_w, th.border);
-    c.draw_text(fonts, &sensor_txt, 28.0 + ox, 432.0, 11.4 * ts, true, th.info);
+    c.fill_rrect(16.0 + ox, 452.0, w - 32.0, 50.0, th.radius, th.surface);
+    c.stroke_rrect(16.0 + ox, 452.0, w - 32.0, 50.0, th.radius, th.border_w, th.border);
+    c.draw_text(fonts, &sensor_txt, 28.0 + ox, 474.0, 11.2 * ts, true, th.info);
     c.draw_text(
         fonts,
         "Blanks screen & blocks ear touches during handset calls",
         28.0 + ox,
-        452.0,
-        10.5 * ts,
+        493.0,
+        10.2 * ts,
         false,
         th.muted,
     );

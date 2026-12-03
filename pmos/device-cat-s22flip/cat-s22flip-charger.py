@@ -75,20 +75,14 @@ def is_charger_boot():
     if "androidboot.mode=charger" in cmdline.split():
         return True, "cmdline"
 
-    online = read_str(CHARGER_ONLINE, "0")
-    if online != "1":
-        return False, "charger_offline"
-
+    # Never guess off-mode charging from PMIC PON_REASON1 alone: on QM215,
+    # normal software reboots and power-on while plugged into USB/charger can
+    # leave pon1=0x10 (USB_CHG) with warm1=warm2=0, which would falsely trap
+    # the user on a blank screen until USB is unplugged.
     regs = read_pon_regs()
     pon1 = regs.get(0x0808, 0)
     warm1 = regs.get(0x080A, 0)
     warm2 = regs.get(0x080B, 0)
-
-    # Pure USB_CHG cold power-on: USB_CHG (0x10) set, no KPDPWR_N (0x80),
-    # no HARD_RESET/SMPL (0x03), no warm software reboot.
-    if (pon1 & 0x10) and not (pon1 & 0x83) and warm1 == 0 and warm2 == 0:
-        return True, f"pon1=0x{pon1:02x}"
-
     return False, f"normal(pon1=0x{pon1:02x},w1=0x{warm1:02x},w2=0x{warm2:02x})"
 
 

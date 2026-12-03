@@ -315,6 +315,7 @@ pub fn run_camera() {
         Arc::clone(&status),
     );
     let mut flash_until: Option<Instant> = None;
+    let mut focused = true;
 
     loop {
         let events = win.poll_events(33);
@@ -334,6 +335,16 @@ pub fn run_camera() {
         for ev in events {
             match ev {
                 InputEvent::Close => do_exit = true,
+                InputEvent::FocusLost => {
+                    focused = false;
+                    if cover_preview {
+                        cover_off();
+                    }
+                }
+                InputEvent::FocusGained => {
+                    focused = true;
+                    dirty.store(true, Ordering::SeqCst);
+                }
                 InputEvent::TouchUp(x, y) => {
                     // Top-right "Sub" pill toggles live 128x128 outer cover screen preview!
                     if y <= 50.0 && x >= w - 106.0 {
@@ -461,7 +472,7 @@ pub fn run_camera() {
                 let dx = ((w as i32) - dw) / 2;
                 let dy = ((view_h as i32) - dh) / 2;
                 canvas.blit_rgb24(&frame.rgb, frame.w, frame.h, dx, dy, dw, dh);
-                if cover_preview {
+                if cover_preview && focused {
                     // Mirror Rear camera on outer screen so user can frame rear-cam selfies!
                     present_camera_rgb24(
                         &frame.rgb,
@@ -607,9 +618,7 @@ pub fn run_camera() {
         }
     }
 
-    if cover_preview {
-        cover_off();
-    }
+    cover_off();
     worker.stop_now();
     if is_sway() {
         sway_cmd("workspace number 1");

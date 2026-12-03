@@ -33,9 +33,10 @@ pub fn run_bar() {
     let mut empty_ws_ticks: u32 = 0;
     let mut touch_down_y: f32 = 0.0;
     let mut pulled_down = false;
+    let mut last_input_mode = String::new();
 
     loop {
-        let events = win.poll_events(200);
+        let events = win.poll_events(70);
         if win.state.closed {
             break;
         }
@@ -113,8 +114,15 @@ pub fn run_bar() {
             notif_dnd = notif_is_paused();
         }
 
+        let cur_input_mode = std::fs::read_to_string("/run/cat-s22flip-mode")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "abc".to_string());
+        let mode_changed = cur_input_mode != last_input_mode;
         let resized = canvas.w != win.state.width || canvas.h != win.state.height;
-        if resized || last_draw.elapsed() >= Duration::from_millis(1000) {
+        if resized || mode_changed || last_draw.elapsed() >= Duration::from_millis(1000) {
+            last_input_mode = cur_input_mode;
             prefs = Prefs::load();
             fonts.reload_if_changed(prefs.font_style);
             let th = prefs.theme_colors();

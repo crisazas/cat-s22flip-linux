@@ -36,7 +36,7 @@ def read_call_vol_pct() -> int:
             v = int(f.read().strip())
             return max(0, min(100, v))
     except Exception:
-        return 80
+        return 65
 
 
 def write_route_flag(speaker: bool) -> None:
@@ -82,7 +82,7 @@ def apply_route(speaker: bool) -> None:
         amixer("QUIN_MI2S_RX Voice Mixer CS-Voice", "1")
         amixer("Speaker Playback Volume", str(spk_val))
     else:
-        ear_val = 60 + (pct * 52) // 100
+        ear_val = 52 + (pct * 36) // 100
         amixer("QUIN_MI2S_RX Voice Mixer CS-Voice", "0")
         amixer("RX1 MIX1 INP1", "RX1")
         amixer("RDAC2 MUX", "RX1")

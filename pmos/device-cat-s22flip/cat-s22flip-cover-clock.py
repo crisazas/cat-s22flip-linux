@@ -78,8 +78,14 @@ def find_cover_fb():
         except OSError:
             continue
         if "cover" in name or "cat-s22flip-cov" in name:
-            fb_dev = "/dev/" + os.path.basename(os.path.dirname(name_path))
+            fb_name = os.path.basename(os.path.dirname(name_path))
+            fb_dev = "/dev/" + fb_name
             if os.path.exists(fb_dev):
+                try:
+                    with open(f"/sys/class/graphics/{fb_name}/blank", "w") as bf:
+                        bf.write("0\n")
+                except OSError:
+                    pass
                 return fb_dev
     return None
 

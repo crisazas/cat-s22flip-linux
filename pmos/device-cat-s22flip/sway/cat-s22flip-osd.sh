@@ -23,12 +23,12 @@ call_audio_active() {
 
 get_call_vol_pct() {
 	if [ -f "$CALL_VOL_FILE" ]; then
-		v=$(awk '{print int($1)}' "$CALL_VOL_FILE" 2>/dev/null || echo 80)
+		v=$(awk '{print int($1)}' "$CALL_VOL_FILE" 2>/dev/null || echo 65)
 		[ "$v" -lt 0 ] && v=0
 		[ "$v" -gt 100 ] && v=100
 		echo "$v"
 	else
-		echo 80
+		echo 65
 	fi
 }
 
@@ -42,7 +42,7 @@ apply_call_vol_pct() {
 		amixer -c 0 -q cset name="Speaker Playback Volume" "$val" >/dev/null 2>&1 || true
 		osd vol "Call Speaker ${pct}%" "$pct"
 	else
-		val=$((60 + (pct * 52) / 100))
+		val=$((52 + (pct * 36) / 100))
 		amixer -c 0 -q cset name="RX1 Digital Volume" "$val" >/dev/null 2>&1 || true
 		osd vol "Call Earpiece ${pct}%" "$pct"
 	fi
@@ -87,7 +87,7 @@ step_vol_up() {
 	if call_audio_active; then
 		cur=$(get_call_vol_pct)
 		cstep="${1:-10}"
-		nxt=$(( ${cur:-80} + cstep ))
+		nxt=$(( ${cur:-65} + cstep ))
 		[ "$nxt" -gt 100 ] && nxt=100
 		apply_call_vol_pct "$nxt"
 		return
@@ -112,7 +112,7 @@ step_vol_down() {
 	if call_audio_active; then
 		cur=$(get_call_vol_pct)
 		cstep="${1:-10}"
-		nxt=$(( ${cur:-80} - cstep ))
+		nxt=$(( ${cur:-65} - cstep ))
 		[ "$nxt" -lt 0 ] && nxt=0
 		apply_call_vol_pct "$nxt"
 		return

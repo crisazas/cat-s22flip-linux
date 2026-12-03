@@ -400,6 +400,7 @@ pub fn sway_kill_window(con_id: i64) {
 }
 
 pub fn sway_kill_window_pid(con_id: i64, pid: u32) {
+    let was_cam = crate::sys::read_pid("/tmp/cat-s22flip-camera.pid") == Some(pid);
     if con_id > 0 {
         sway_cmd(&format!("[con_id={}] kill", con_id));
     }
@@ -420,6 +421,9 @@ pub fn sway_kill_window_pid(con_id: i64, pid: u32) {
             }
             std::thread::sleep(std::time::Duration::from_millis(60));
         }
+    }
+    if was_cam {
+        crate::cover::cover_off();
     }
 }
 

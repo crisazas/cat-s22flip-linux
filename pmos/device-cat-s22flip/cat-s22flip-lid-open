@@ -84,7 +84,7 @@ if [ -f "$CFG_DIR/lock.conf" ] && [ ! -f /tmp/cat-s22flip-call-route ]; then
 	lon=$(sed -n 's/^lock_on_open=//p' "$CFG_DIR/lock.conf" 2>/dev/null | head -n 1)
 	lhash=$(sed -n 's/^hash=//p' "$CFG_DIR/lock.conf" 2>/dev/null | head -n 1)
 	if [ -n "$lmode" ] && [ "$lmode" != "off" ] && [ "$lon" = "1" ] && [ -n "$lhash" ]; then
-		printf 'lock\n' > /tmp/cat-s22flip-shell.cmd 2>/dev/null || true
+		printf 'lock\n' > /tmp/cat-s22flip-shell.ipc 2>/dev/null || true
 		[ -n "${SWAYSOCK:-}" ] && swaymsg "workspace number 1" >/dev/null 2>&1 || true
 	fi
 fi

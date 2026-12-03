@@ -41,12 +41,6 @@ impl LockMode {
             _ => LockMode::Off,
         }
     }
-
-    pub fn step(self, delta: i8) -> Self {
-        let arr = [LockMode::Off, LockMode::Pin, LockMode::Pattern, LockMode::Dpad];
-        let idx = arr.iter().position(|&m| m == self).unwrap_or(0) as i8;
-        arr[((idx + delta + 4) % 4) as usize]
-    }
 }
 
 #[derive(Clone, Debug)]

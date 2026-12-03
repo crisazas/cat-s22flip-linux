@@ -36,6 +36,8 @@ cp -a "$root/pmos/device-cat-s22flip/"* "$dev_dst/"
 cp "$root/out/cat-s22flip-shell" "$dev_dst/cat-s22flip-shell"
 [ -x "$root/out/cat-s22flip-camcap" ] && cp "$root/out/cat-s22flip-camcap" "$dev_dst/cat-s22flip-camcap"
 [ -f "$root/out/freej2me_plus-lr.jar" ] && cp "$root/out/freej2me_plus-lr.jar" "$dev_dst/freej2me_plus-lr.jar"
+[ -f "$root/out/ytc-bundle.tar.gz" ] && cp "$root/out/ytc-bundle.tar.gz" "$dev_dst/ytc-bundle.tar.gz"
+[ -f "$root/out/aw881xx_acf.bin" ] && cp "$root/out/aw881xx_acf.bin" "$dev_dst/aw881xx_acf.bin"
 cp -a "$root/pmos/linux-postmarketos-cat-s22flip/"* "$krn_dst/"
 
 cp "$kd/arch/arm64/boot/Image.gz" "$krn_dst/vmlinuz"
@@ -61,7 +63,7 @@ add_sums() {
 
 add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat_s22flip.sh cat-s22flip.conf HiFi.conf \
 	cat-s22flip-cover-clock.py cat-s22flip-lid-close cat-s22flip-lid-open \
-	50-cat-s22flip-logind.conf 50-cat-s22flip-modem.start \
+	50-cat-s22flip-logind.conf 50-cat-s22flip-modem.start 50-cat-s22flip-polkit.rules \
 	90-cat-s22flip-adreno.sh 90-cat-s22flip-wifi.conf 99-cat-s22flip.rules cat-s22flip-apk.sudoers \
 	cat-s22flip-multitap.py cat-s22flip-multitap.initd \
 	cat-s22flip-power.sh cat-s22flip-cellular.sh cat-s22flip-voice-audio.py cat-s22flip-alarm.sh cat-s22flip-charger.py cat-s22flip-charger.initd \
@@ -78,7 +80,7 @@ add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat_s22fli
 	apps/cat-s22flip-recorder.desktop apps/cat-s22flip-retroarch.desktop apps/cat-s22flip-sensors.desktop \
 	apps/cat-s22flip-settings.desktop apps/cat-s22flip-terminal.desktop \
 	apps/cat-s22flip-torch.desktop apps/cat-s22flip-ytc.desktop \
-	cat-s22flip-shell cat-s22flip-camcap freej2me_plus-lr.jar
+	cat-s22flip-shell cat-s22flip-camcap freej2me_plus-lr.jar ytc-bundle.tar.gz aw881xx_acf.bin
 add_sums "$krn_dst" vmlinuz qm215-cat-s22flip.dtb kernel.release modules.tar.gz
 
 echo "OK: packages synced to $pmaports/device/testing/"

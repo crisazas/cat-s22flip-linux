@@ -1,0 +1,10 @@
+// Allow desktop users in wheel/netdev to manage Wi-Fi, Mobile Data, Modem, and Power via NetworkManager/ModemManager/elogind without auth prompts.
+polkit.addRule(function(action, subject) {
+    if ((subject.isInGroup("wheel") || subject.isInGroup("netdev")) && (
+        action.id.indexOf("org.freedesktop.NetworkManager.") === 0 ||
+        action.id.indexOf("org.freedesktop.ModemManager1.") === 0 ||
+        action.id.indexOf("org.freedesktop.login1.") === 0
+    )) {
+        return polkit.Result.YES;
+    }
+});

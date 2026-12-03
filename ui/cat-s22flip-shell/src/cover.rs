@@ -44,7 +44,14 @@ fn rgba_to_rgb565_le(r: u8, g: u8, b: u8) -> [u8; 2] {
     v.to_le_bytes()
 }
 
+pub fn unblank_cover_fb(fb_dev: &str) {
+    if let Some(fb_name) = fb_dev.rsplit('/').next() {
+        let _ = fs::write(format!("/sys/class/graphics/{}/blank", fb_name), "0\n");
+    }
+}
+
 pub fn write_canvas_to_cover(canvas: &Canvas, fb_dev: &str) {
+    unblank_cover_fb(fb_dev);
     let src = canvas.pixmap.data();
     let mut out = vec![0u8; (COVER_W * COVER_H * 2) as usize];
     let n = (COVER_W * COVER_H) as usize;
@@ -132,6 +139,7 @@ pub fn present_camera_rgb24(
         }
     }
 
+    unblank_cover_fb(&fb);
     if let Ok(mut f) = fs::OpenOptions::new().write(true).open(&fb) {
         let _ = f.write_all(&out);
     }

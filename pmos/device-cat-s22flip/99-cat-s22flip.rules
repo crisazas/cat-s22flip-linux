@@ -1,7 +1,11 @@
-# Allow video group (Wayland/Catacomb/Sway user) to control Cat S22 Flip LEDs, backlight, and cover framebuffer
-SUBSYSTEM=="leds", KERNEL=="white:ext_backlight|white:kbd_backlight|white:torch", RUN+="/bin/chgrp video /sys%p/brightness", RUN+="/bin/chmod 0664 /sys%p/brightness"
-SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys%p/brightness", RUN+="/bin/chmod 0664 /sys%p/brightness"
-SUBSYSTEM=="graphics", KERNEL=="fb*", GROUP="video", MODE="0660"
+# Allow seat/Wayland user (Sway/Cat S22 Shell) to control backlight, LEDs, cover display, cameras, ALSA voice/audio, and haptics
+SUBSYSTEM=="leds", KERNEL=="white:ext_backlight|white:kbd_backlight|white:torch", RUN+="/bin/chgrp seat /sys%p/brightness", RUN+="/bin/chmod 0664 /sys%p/brightness"
+SUBSYSTEM=="backlight", RUN+="/bin/chgrp seat /sys%p/brightness", RUN+="/bin/chmod 0664 /sys%p/brightness"
+SUBSYSTEM=="graphics", KERNEL=="fb*", GROUP="seat", MODE="0660", RUN+="/bin/chgrp seat /sys%p/blank", RUN+="/bin/chmod 0664 /sys%p/blank"
+SUBSYSTEM=="video4linux", GROUP="seat", MODE="0660"
+SUBSYSTEM=="media", GROUP="seat", MODE="0660"
+SUBSYSTEM=="sound", GROUP="seat", MODE="0660"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="pm8xxx_vib_ffmemless", GROUP="seat", MODE="0660"
 
 # Keep the 128x128 SPI outer cover display off seat0 so Wayland compositors
 # (Catacomb, etc.) bind exclusively to the 480x640 DSI-1 display controller (msm).
