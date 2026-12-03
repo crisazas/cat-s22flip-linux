@@ -23,6 +23,9 @@ apply_tz() {
 	fi
 	ln -sfn "/usr/share/zoneinfo/$tz" /etc/localtime
 	printf '%s\n' "$tz" > /etc/timezone
+	# Step NTP clock immediately if chronyd is active and re-arm RTC alarms in the new TZ
+	chronyc makestep >/dev/null 2>&1 || true
+	[ -x /usr/local/bin/cat-s22flip-alarm ] && /usr/local/bin/cat-s22flip-alarm sync >/dev/null 2>&1 || true
 	echo "$tz"
 }
 
@@ -67,12 +70,16 @@ case "${1:-}" in
 		rc-update del chronyd default >/dev/null 2>&1 || true
 		date -s "$dt" >/dev/null
 		hwclock -w >/dev/null 2>&1 || true
+		[ -x /usr/local/bin/cat-s22flip-alarm ] && /usr/local/bin/cat-s22flip-alarm sync >/dev/null 2>&1 || true
 		date "+%Y-%m-%d %H:%M %Z"
 		;;
 	geoip)
 		tz=""
 		if command -v curl >/dev/null 2>&1; then
-			tz=$(curl -fsS --max-time 6 "http://ip-api.com/line/?fields=timezone" 2>/dev/null | head -n 1 | tr -d '\r\n' || true)
+			tz=$(curl -4 -fsS --max-time 6 "http://ip-api.com/line/?fields=timezone" 2>/dev/null | head -n 1 | tr -d '\r\n' || true)
+			if [ -z "$tz" ] || [ ! -f "/usr/share/zoneinfo/$tz" ]; then
+				tz=$(curl -4 -fsS --max-time 6 "https://ipapi.co/timezone/" 2>/dev/null | head -n 1 | tr -d '\r\n' || true)
+			fi
 			if [ -z "$tz" ] || [ ! -f "/usr/share/zoneinfo/$tz" ]; then
 				tz=$(curl -fsS --max-time 6 "https://ipapi.co/timezone/" 2>/dev/null | head -n 1 | tr -d '\r\n' || true)
 			fi

@@ -6,6 +6,8 @@
 export XDG_CURRENT_DESKTOP=sway
 export QT_QPA_PLATFORM=wayland
 export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+export QT_QUICK_BACKEND=software
+export LIBGL_ALWAYS_SOFTWARE=1
 export FD_MESA_DEBUG=inorder
 
 # Read user UI Scale & Text Size from shell prefs so Falkon honors Settings live
@@ -64,7 +66,7 @@ EOF
 	else
 		sed -i "s/^DefaultFontSize=.*/DefaultFontSize=${FFONT}/; s/^MinimumFontSize=.*/MinimumFontSize=${FMIN}/" "$SETTINGS" 2>/dev/null || true
 	fi
-	export QTWEBENGINE_CHROMIUM_FLAGS="--enable-spatial-navigation --enable-smooth-scrolling --disable-seccomp-filter-sandbox --disable-gpu-sandbox --disable-gpu-compositing --disable-dev-shm-usage --force-device-scale-factor=${FSCALE}"
+	export QTWEBENGINE_CHROMIUM_FLAGS="--enable-spatial-navigation --enable-smooth-scrolling --disable-seccomp-filter-sandbox --disable-gpu --disable-gpu-sandbox --disable-gpu-compositing --disable-dev-shm-usage --force-device-scale-factor=${FSCALE}"
 	exec falkon "$URL"
 elif command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1; then
 	BIN=$(command -v chromium 2>/dev/null || command -v chromium-browser)

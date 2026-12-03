@@ -4461,6 +4461,12 @@ fn handle_quick_key(
                                 match set_timezone(TIMEZONES[next]) {
                                     Ok(z) => {
                                         time_ui.tz = z.clone();
+                                        let (yy, mo, dd, hh, mm) = local_ymd_hm();
+                                        time_ui.y = yy;
+                                        time_ui.mo = mo;
+                                        time_ui.d = dd;
+                                        time_ui.h = hh;
+                                        time_ui.mi = mm;
                                         time_ui.status = format!("Region: {}", z);
                                     }
                                     Err(e) => time_ui.status = e,
@@ -4492,6 +4498,12 @@ fn handle_quick_key(
                                 match set_timezone(TIMEZONES[next]) {
                                     Ok(z) => {
                                         time_ui.tz = z.clone();
+                                        let (yy, mo, dd, hh, mm) = local_ymd_hm();
+                                        time_ui.y = yy;
+                                        time_ui.mo = mo;
+                                        time_ui.d = dd;
+                                        time_ui.h = hh;
+                                        time_ui.mi = mm;
                                         time_ui.status = format!("Region: {}", z);
                                     }
                                     Err(e) => time_ui.status = e,
@@ -5785,6 +5797,12 @@ fn handle_time_region_tap(
                     };
                     if let Ok(z) = set_timezone(TIMEZONES[next]) {
                         time_ui.tz = z.clone();
+                        let (yy, mo, dd, hh, mm) = local_ymd_hm();
+                        time_ui.y = yy;
+                        time_ui.mo = mo;
+                        time_ui.d = dd;
+                        time_ui.h = hh;
+                        time_ui.mi = mm;
                         time_ui.status = format!("Region: {}", z);
                     }
                 }

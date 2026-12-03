@@ -32,6 +32,10 @@ if command -v rc-update >/dev/null 2>&1; then
 	done
 	# Disable iio-sensor-proxy (cat-s22flip-shell reads STK8BA58 IIO sysfs directly)
 	rc-update del iio-sensor-proxy default >/dev/null 2>&1 || true
+	# Disable OpenRC backlight service: if the device reboots while idle-blanked
+	# (brightness=0), OpenRC saves 0 and restores a completely black screen on boot.
+	rc-update del backlight default >/dev/null 2>&1 || true
+	rm -f /var/cache/rc/backlight/backlight /run/openrc/backlight/backlight 2>/dev/null || true
 fi
 
 exit 0

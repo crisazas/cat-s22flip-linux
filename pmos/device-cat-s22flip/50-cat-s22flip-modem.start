@@ -44,11 +44,38 @@ PY
 	# Mount any microSD card already inserted at boot
 	[ -x /usr/local/bin/cat-s22flip-sd-mount ] && /usr/local/bin/cat-s22flip-sd-mount scan >/dev/null 2>&1 || true
 
-	# Ensure iio-sensor-proxy stays disabled (no I2C accel DT node yet)
+	# Ensure iio-sensor-proxy and OpenRC backlight stay disabled:
+	# - cat-s22flip-shell reads STK8BA58 IIO sysfs directly
+	# - OpenRC backlight saves 0 if rebooted while idle-blanked, blacking out next boot
 	if rc-service iio-sensor-proxy status >/dev/null 2>&1; then
 		rc-service iio-sensor-proxy stop >/dev/null 2>&1 || true
 		rc-update del iio-sensor-proxy default >/dev/null 2>&1 || true
 	fi
+	rc-update del backlight default >/dev/null 2>&1 || true
+	rm -f /var/cache/rc/backlight/backlight /run/openrc/backlight/backlight /tmp/cat-s22flip-screen-off 2>/dev/null || true
+	if ! grep -qw "androidboot.mode=charger" /proc/cmdline 2>/dev/null; then
+		cur_bl=$(cat /sys/class/backlight/backlight/brightness 2>/dev/null | tr -cd '0-9')
+		if [ -z "$cur_bl" ] || [ "$cur_bl" -lt 8 ]; then
+			saved_bl=$(cat /home/cat/.config/cat-s22flip/brightness 2>/dev/null | tr -cd '0-9')
+			[ -n "$saved_bl" ] && [ "$saved_bl" -ge 8 ] || saved_bl=140
+			printf '%s\n' "$saved_bl" > /sys/class/backlight/backlight/brightness 2>/dev/null || true
+		fi
+	fi
+
+	# Background NTP step + RTC alarm sync as soon as any network (Wi-Fi or LTE) has a route
+	(
+		k=0
+		while [ "$k" -lt 45 ]; do
+			if ip route show default 2>/dev/null | grep -q default || ip -6 route show default 2>/dev/null | grep -q default; then
+				sleep 2
+				chronyc makestep >/dev/null 2>&1 || true
+				[ -x /usr/local/bin/cat-s22flip-alarm ] && /usr/local/bin/cat-s22flip-alarm sync >/dev/null 2>&1 || true
+				break
+			fi
+			sleep 2
+			k=$((k + 1))
+		done
+	) >/dev/null 2>&1 &
 
 	i=0
 	while [ "$i" -lt 30 ]; do
@@ -78,7 +105,8 @@ PY
 				sleep 1
 				j=$((j + 1))
 			done
-			# Sync any scheduled hardware RTC wake alarms
+			# Step NTP clock once cellular/network is online and sync scheduled RTC alarms
+			chronyc makestep >/dev/null 2>&1 || true
 			[ -x /usr/local/bin/cat-s22flip-alarm ] && /usr/local/bin/cat-s22flip-alarm sync >/dev/null 2>&1 || true
 			exit 0
 		fi

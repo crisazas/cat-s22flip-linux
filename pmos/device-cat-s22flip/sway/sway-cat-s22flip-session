@@ -25,7 +25,18 @@ export QT_QPA_PLATFORM=wayland
 export MOZ_ENABLE_WAYLAND=1
 export GDK_BACKEND=wayland
 
-rm -f /tmp/cat-s22flip-vol-* 2>/dev/null || true
+rm -f /tmp/cat-s22flip-vol-* /tmp/cat-s22flip-screen-off 2>/dev/null || true
+
+# Guarantee a visible non-zero backlight on session start (protects against
+# rebooting while idle-blanked or stale saved brightness=0).
+if [ -w /sys/class/backlight/backlight/brightness ]; then
+	cur_bl=$(cat /sys/class/backlight/backlight/brightness 2>/dev/null | tr -cd '0-9')
+	if [ -z "$cur_bl" ] || [ "$cur_bl" -lt 8 ]; then
+		saved_bl=$(cat "$HOME/.config/cat-s22flip/brightness" 2>/dev/null | tr -cd '0-9')
+		[ -n "$saved_bl" ] && [ "$saved_bl" -ge 8 ] || saved_bl=140
+		printf '%s\n' "$saved_bl" > /sys/class/backlight/backlight/brightness 2>/dev/null || true
+	fi
+fi
 
 # Start PipeWire audio stack (PipeWire + PulseAudio compat + WirePlumber UCM2 manager)
 # inside the session D-Bus so speaker, earpiece, headset, Bluetooth, mpv, ytc, FreeJ2ME,
