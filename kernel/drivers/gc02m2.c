@@ -852,11 +852,13 @@ static int gc02m2_check_sensor_id(struct gc02m2 *gc02m2,
 
 	id = GC02M2_SENSOR_ID(pid, ver);
 	if (id != GC02M2_CHIP_ID) {
-		dev_err(dev, "Unexpected sensor id(0x%04x)\n", id);
+		dev_err(dev,
+			"Unrecognized front camera chip ID 0x%04x (reg 0xf0=0x%02x, 0xf1=0x%02x; expected GC02M2 0x%04x; possible GC02M1/variant)\n",
+			id, pid, ver, GC02M2_CHIP_ID);
 		return -ENODEV;
 	}
 
-	dev_info(dev, "Detected GC%04x sensor\n", id);
+	dev_info(dev, "Detected GC02M2 sensor (chip_id=0x%04x)\n", id);
 	return 0;
 }
 

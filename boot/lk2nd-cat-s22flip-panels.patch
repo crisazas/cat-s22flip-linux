@@ -1,0 +1,98 @@
+diff --git a/lk2nd/device/dts/msm8952/qm215-mtp.dts b/lk2nd/device/dts/msm8952/qm215-mtp.dts
+index d052e3bd..6f4f8b8a 100644
+--- a/lk2nd/device/dts/msm8952/qm215-mtp.dts
++++ b/lk2nd/device/dts/msm8952/qm215-mtp.dts
+@@ -13,16 +13,28 @@
+ 		model = "Cat S22 Flip (S22FLIP)";
+ 		compatible = "cat,s22flip";
+ 
+-		// FIXME: lk2nd,dtb-files = "qm215-cat-s22flip";
++		lk2nd,dtb-files = "qm215-cat-s22flip";
+ 
+ 		lk2nd,match-panel;
+ 
+ 		panel {
+ 			compatible = "cat,s22flip-panel", "lk2nd,panel";
+ 
++			qcom,mdss_dsi_st7701s_vga_video {
++				compatible = "cat,s22flip-st7701s";
++			};
++
+ 			qcom,mdss_dsi_jd9161z_boe_ips_video {
+ 				compatible = "cat,s22flip-boe-jd9161z";
+ 			};
++
++			qcom,mdss_dsi_gc9503v_jutai_vga_video {
++				compatible = "cat,s22flip-jutai-gc9503v";
++			};
++
++			qcom,mdss_dsi_rouxian_st7701s_boe_video {
++				compatible = "cat,s22flip-boe-rouxian-st7701s";
++			};
+ 		};
+ 	};
+ };
+diff --git a/lk2nd/device/dts/msm8952/rules.mk b/lk2nd/device/dts/msm8952/rules.mk
+index 98084147..0c36cee4 100644
+--- a/lk2nd/device/dts/msm8952/rules.mk
++++ b/lk2nd/device/dts/msm8952/rules.mk
+@@ -31,6 +31,7 @@ ADTBS += \
+ 	$(LOCAL_DIR)/sdm439-qrd-2.dtb \
+ 	$(LOCAL_DIR)/sdm439-xiaomi-olive.dtb \
+ 	$(LOCAL_DIR)/qm215-mtp.dtb \
++	$(LOCAL_DIR)/qm215-qrd.dtb \
+ 
+ DTBS += \
+ 	$(LOCAL_DIR)/msm8917-huawei-agassi.dtb \
+diff --git a/lk2nd/device/panel.c b/lk2nd/device/panel.c
+index 4f204f3c..e37d908f 100644
+--- a/lk2nd/device/panel.c
++++ b/lk2nd/device/panel.c
+@@ -89,14 +89,46 @@ static int lk2nd_panel_detect(const void *dtb, int node)
+ }
+ LK2ND_DEVICE_INIT("lk2nd,panel", lk2nd_panel_detect);
+ 
++static const char *cat_s22flip_panel_compat(const char *panel_name)
++{
++	if (!panel_name)
++		return NULL;
++	if (strcmp(panel_name, "qcom,mdss_dsi_st7701s_vga_video") == 0)
++		return "cat,s22flip-st7701s";
++	if (strcmp(panel_name, "qcom,mdss_dsi_jd9161z_boe_ips_video") == 0)
++		return "cat,s22flip-boe-jd9161z";
++	if (strcmp(panel_name, "qcom,mdss_dsi_gc9503v_jutai_vga_video") == 0)
++		return "cat,s22flip-jutai-gc9503v";
++	if (strcmp(panel_name, "qcom,mdss_dsi_rouxian_st7701s_boe_video") == 0)
++		return "cat,s22flip-boe-rouxian-st7701s";
++	return NULL;
++}
++
+ static int lk2nd_panel_dt_update(void *dtb, const char *cmdline,
+ 				 enum boot_type boot_type)
+ {
+ 	struct lk2nd_panel *panel = &lk2nd_dev.panel;
+ 	int node, ret;
+ 
+-	if (!panel->compatible || boot_type & (BOOT_DOWNSTREAM | BOOT_LK2ND))
++	if (boot_type & (BOOT_DOWNSTREAM | BOOT_LK2ND))
++		return 0;
++
++	if (!panel->compatible) {
++		const char *compat = cat_s22flip_panel_compat(panel->name);
++		if (!compat)
++			return 0;
++
++		node = fdt_node_offset_by_compatible(dtb, -1, "cat,s22flip-panel");
++		if (node < 0)
++			return 0;
++
++		dprintf(INFO, "cat-s22flip: patching panel compatible -> %s (%s)\n",
++			compat, panel->name);
++		ret = fdt_setprop_string(dtb, node, "compatible", compat);
++		if (ret < 0)
++			return ret;
+ 		return 0;
++	}
+ 
+ 	node = fdt_node_offset_by_compatible(dtb, -1, panel->old_compatible);
+ 	if (node < 0) {

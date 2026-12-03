@@ -47,6 +47,15 @@ impl FontStyle {
         }
     }
 
+    pub fn prev(self) -> Self {
+        match self {
+            FontStyle::Default => FontStyle::Serif,
+            FontStyle::Modern => FontStyle::Default,
+            FontStyle::Mono => FontStyle::Modern,
+            FontStyle::Serif => FontStyle::Mono,
+        }
+    }
+
     pub fn from_str(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
             "modern" | "adwaita" => FontStyle::Modern,
@@ -92,11 +101,19 @@ pub enum ThemeId {
     VaporMiami,
     SwissEink,
     HoloDark,
+    BoldExec,
+    CurveCobalt,
+    HubSlate,
+    PearlGarnet,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 33] = [
+    pub const ALL: [ThemeId; 37] = [
         ThemeId::Amber,
+        ThemeId::BoldExec,
+        ThemeId::CurveCobalt,
+        ThemeId::HubSlate,
+        ThemeId::PearlGarnet,
         ThemeId::LiquidGlass,
         ThemeId::FrutigerAero,
         ThemeId::Skeuo2010,
@@ -166,6 +183,10 @@ impl ThemeId {
             ThemeId::VaporMiami => "vapormiami",
             ThemeId::SwissEink => "swisseink",
             ThemeId::HoloDark => "holodark",
+            ThemeId::BoldExec => "execos7",
+            ThemeId::CurveCobalt => "curvecobalt",
+            ThemeId::HubSlate => "hubslate10",
+            ThemeId::PearlGarnet => "pearlgarnet",
         }
     }
 
@@ -204,6 +225,10 @@ impl ThemeId {
             ThemeId::VaporMiami => "Vapor Miami",
             ThemeId::SwissEink => "Swiss E-Ink",
             ThemeId::HoloDark => "Holo Dark 2012",
+            ThemeId::BoldExec => "Executive OS7",
+            ThemeId::CurveCobalt => "Curve Cobalt",
+            ThemeId::HubSlate => "Hub Slate 10",
+            ThemeId::PearlGarnet => "Pearl Garnet",
         }
     }
 
@@ -242,20 +267,24 @@ impl ThemeId {
             ThemeId::VaporMiami => "Sunset coral, palm aqua & twilight blue",
             ThemeId::SwissEink => "Ultra-crisp off-white e-paper & ink",
             ThemeId::HoloDark => "Classic 2012 dark charcoal & holo blue",
+            ThemeId::BoldExec => "Glossy obsidian leather, chrome & royal blue",
+            ThemeId::CurveCobalt => "2008 deep sapphire blue, silver & pearl",
+            ThemeId::HubSlate => "Sleek obsidian slate, carbon & hub cyan",
+            ThemeId::PearlGarnet => "Midnight plum-black, pearl silver & garnet",
         }
     }
 
     /// Native icon pack paired with each theme when Icon Pack is set to "Auto" (0).
     pub fn default_icon_pack(self) -> u8 {
         match self {
-            ThemeId::Skeuo2010 => 1,                        // Classic Gloss
+            ThemeId::Skeuo2010 | ThemeId::BoldExec | ThemeId::PearlGarnet => 1, // Classic Gloss
             ThemeId::LiquidGlass | ThemeId::AeroGlass7 => 2, // Liquid Crystal
             ThemeId::FrutigerAero | ThemeId::BlissMeadow => 3, // Frutiger Bubble
             ThemeId::Classic95 | ThemeId::Retro | ThemeId::Nokia3310 | ThemeId::GameBoy => 4, // Retro 95 Bevel
-            ThemeId::Series60 | ThemeId::HoloDark => 5,      // Series Metal
+            ThemeId::Series60 | ThemeId::HoloDark | ThemeId::CurveCobalt | ThemeId::HubSlate => 5, // Series Metal
             ThemeId::XenoRig | ThemeId::Cyberpunk | ThemeId::Matrix | ThemeId::OledCyan => 6, // Xeno Neon
             ThemeId::SwissEink | ThemeId::Mono | ThemeId::Paper => 7, // Minimal Ink
-            _ => 0,                                          // Standard clean badge
+            _ => 0,                                          // Classic (Original) soft-glow badge
         }
     }
 
@@ -293,6 +322,10 @@ impl ThemeId {
             "vapormiami" | "miami" => ThemeId::VaporMiami,
             "swisseink" | "eink" => ThemeId::SwissEink,
             "holodark" | "holo" => ThemeId::HoloDark,
+            "execos7" | "boldexec" | "os7" => ThemeId::BoldExec,
+            "curvecobalt" | "curve" => ThemeId::CurveCobalt,
+            "hubslate10" | "hubslate" | "bb10" => ThemeId::HubSlate,
+            "pearlgarnet" | "pearl" => ThemeId::PearlGarnet,
             _ => ThemeId::Amber,
         }
     }
@@ -1252,6 +1285,106 @@ impl Theme {
                 is_light: false,
                 matrix_rain: false,
             },
+            ThemeId::BoldExec => Self {
+                id,
+                bg: Rgba(10, 12, 16, 255),
+                bar_bg: Rgba(18, 22, 30, 255),
+                surface: Rgba(26, 30, 38, 255),
+                surface_hi: Rgba(42, 52, 70, 255),
+                border: Rgba(148, 160, 178, 255),
+                accent: Rgba(46, 140, 255, 255),
+                accent_dim: Rgba(20, 48, 92, 255),
+                accent_fg: Rgba(246, 250, 255, 255),
+                ok: Rgba(76, 214, 128, 255),
+                ok_dim: Rgba(22, 64, 40, 255),
+                info: Rgba(176, 206, 244, 255),
+                info_dim: Rgba(34, 48, 72, 255),
+                purple: Rgba(168, 152, 232, 255),
+                danger: Rgba(236, 72, 78, 255),
+                danger_dim: Rgba(76, 22, 26, 255),
+                text: Rgba(244, 247, 252, 255),
+                muted: Rgba(162, 172, 188, 255),
+                radius: 8.0,
+                radius_sm: 5.0,
+                border_w: 1.6,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::CurveCobalt => Self {
+                id,
+                bg: Rgba(12, 26, 56, 255),
+                bar_bg: Rgba(8, 18, 42, 255),
+                surface: Rgba(22, 44, 88, 255),
+                surface_hi: Rgba(36, 68, 124, 255),
+                border: Rgba(158, 188, 232, 255),
+                accent: Rgba(226, 238, 255, 255),
+                accent_dim: Rgba(38, 78, 146, 255),
+                accent_fg: Rgba(12, 24, 52, 255),
+                ok: Rgba(92, 224, 154, 255),
+                ok_dim: Rgba(22, 76, 62, 255),
+                info: Rgba(124, 198, 255, 255),
+                info_dim: Rgba(26, 64, 114, 255),
+                purple: Rgba(184, 162, 255, 255),
+                danger: Rgba(255, 96, 108, 255),
+                danger_dim: Rgba(88, 26, 44, 255),
+                text: Rgba(244, 248, 255, 255),
+                muted: Rgba(172, 194, 228, 255),
+                radius: 10.0,
+                radius_sm: 6.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::HubSlate => Self {
+                id,
+                bg: Rgba(14, 16, 20, 255),
+                bar_bg: Rgba(8, 10, 14, 255),
+                surface: Rgba(28, 32, 38, 255),
+                surface_hi: Rgba(42, 48, 58, 255),
+                border: Rgba(68, 80, 96, 255),
+                accent: Rgba(0, 168, 224, 255),
+                accent_dim: Rgba(12, 56, 76, 255),
+                accent_fg: Rgba(248, 252, 255, 255),
+                ok: Rgba(62, 208, 138, 255),
+                ok_dim: Rgba(18, 62, 44, 255),
+                info: Rgba(88, 200, 242, 255),
+                info_dim: Rgba(18, 54, 72, 255),
+                purple: Rgba(158, 142, 236, 255),
+                danger: Rgba(238, 66, 82, 255),
+                danger_dim: Rgba(74, 20, 28, 255),
+                text: Rgba(240, 244, 248, 255),
+                muted: Rgba(146, 158, 172, 255),
+                radius: 6.0,
+                radius_sm: 4.0,
+                border_w: 1.4,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::PearlGarnet => Self {
+                id,
+                bg: Rgba(18, 10, 18, 255),
+                bar_bg: Rgba(28, 14, 28, 255),
+                surface: Rgba(36, 20, 36, 255),
+                surface_hi: Rgba(56, 30, 54, 255),
+                border: Rgba(168, 132, 160, 255),
+                accent: Rgba(232, 68, 108, 255),
+                accent_dim: Rgba(88, 22, 44, 255),
+                accent_fg: Rgba(255, 248, 252, 255),
+                ok: Rgba(102, 222, 158, 255),
+                ok_dim: Rgba(26, 68, 48, 255),
+                info: Rgba(218, 198, 236, 255),
+                info_dim: Rgba(62, 38, 68, 255),
+                purple: Rgba(208, 132, 236, 255),
+                danger: Rgba(255, 84, 96, 255),
+                danger_dim: Rgba(92, 22, 34, 255),
+                text: Rgba(250, 244, 248, 255),
+                muted: Rgba(186, 156, 180, 255),
+                radius: 12.0,
+                radius_sm: 7.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
         }
     }
 }
@@ -1458,23 +1591,24 @@ impl Prefs {
     }
 
     pub fn icon_pack_label(&self) -> &'static str {
-        match self.icon_pack % 8 {
-            1 => "Classic Gloss",
-            2 => "Liquid Crystal",
-            3 => "Frutiger Bubble",
-            4 => "Retro 95",
-            5 => "Series Metal",
-            6 => "Xeno Neon",
-            7 => "Minimal Ink",
+        match self.icon_pack % 9 {
+            1 => "Classic (Original)",
+            2 => "Classic Gloss",
+            3 => "Liquid Crystal",
+            4 => "Frutiger Bubble",
+            5 => "Retro 95",
+            6 => "Series Metal",
+            7 => "Xeno Neon",
+            8 => "Minimal Ink",
             _ => "Auto (Theme)",
         }
     }
 
     pub fn effective_icon_pack(&self) -> u8 {
-        if self.icon_pack == 0 {
-            self.theme.default_icon_pack()
-        } else {
-            self.icon_pack % 8
+        match self.icon_pack % 9 {
+            0 => self.theme.default_icon_pack(),
+            1 => 0, // Explicit Classic (Original) soft-glow icons, never overridden by theme
+            n => n - 1,
         }
     }
 
@@ -1506,9 +1640,9 @@ impl Prefs {
         }
     }
 
-    pub fn cycle_anim_style(&mut self) {
-        let cur = if !self.animations { 5 } else { self.anim_style % 6 };
-        let next = (cur + 1) % 6;
+    pub fn step_anim_style(&mut self, delta: i8) {
+        let cur = if !self.animations { 5i8 } else { (self.anim_style % 6) as i8 };
+        let next = ((cur + delta + 6) % 6) as u8;
         self.anim_style = next;
         self.animations = next != 5;
     }
@@ -1591,7 +1725,7 @@ impl Prefs {
                     }
                     "icon_pack" => {
                         if let Ok(n) = v.trim().parse::<u8>() {
-                            p.icon_pack = n % 8;
+                            p.icon_pack = n % 9;
                         }
                     }
                     "home_scroll_horiz" => {
@@ -1750,7 +1884,7 @@ impl Prefs {
             self.home_grid % 5,
             self.icon_shape % 5,
             self.icon_style % 5,
-            self.icon_pack % 8,
+            self.icon_pack % 9,
             if self.home_scroll_horiz { 1 } else { 0 },
             if self.animations { self.anim_style % 6 } else { 5 },
         );

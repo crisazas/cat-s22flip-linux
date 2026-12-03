@@ -221,6 +221,12 @@
 			compatible = "sensortek,stk8ba58", "sensortek,stk8ba50";
 			reg = <0x18>;
 		};
+
+		/* Sensortek STK3310/STK3335 Ambient Light & Proximity sensor (measured live @ 0x48) */
+		proximity@48 {
+			compatible = "sensortek,stk3335", "sensortek,stk3310";
+			reg = <0x48>;
+		};
 	};
 
 	reserved-memory {
@@ -952,7 +958,7 @@
 	status = "okay";
 
 	panel@0 {
-		compatible = "cat,s22flip-st7701s";
+		compatible = "cat,s22flip-panel", "cat,s22flip-st7701s";
 		reg = <0>;
 
 		backlight = <&backlight>;

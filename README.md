@@ -5,17 +5,17 @@
 
 A reproducible **Mainline Linux 7.0.0 (`arm64`) + postmarketOS (`edge`)** port and custom native Rust Wayland mobile shell for the **Cat S22 Flip** rugged flip phone (Qualcomm QM215 / Snapdragon 215, Adreno 308 GPU, 2.8" `480×640` MIPI DSI main display, 1.44" `128×128` SPI outer cover screen, 5×5 physical matrix keypad + touchscreen).
 
-Booting autonomously via `lk2nd` + `extlinux.conf` with hardware-accelerated Sway (`WLR_RENDERER=gles2`), full PipeWire audio, 5 MP rear / 2 MP front cameras, cellular modem, Wi-Fi, Bluetooth, microSD automount, J2ME + RetroArch gaming, and a keypad-first native Rust desktop/app suite.
+Booting autonomously via `lk2nd` + `extlinux.conf` with hardware-accelerated Sway (`WLR_RENDERER=gles2`), full PipeWire + QDSP6 `VoiceMMode1` cellular call audio, **4-panel multi-variant DSI display auto-detection**, 5 MP rear / 2 MP front cameras, LTE/3G cellular modem (calls, SMS, data, GNSS), Wi-Fi, Bluetooth, I2C accelerometer + proximity/light sensors, microSD automount, J2ME + RetroArch gaming, and a keypad-first native Rust desktop/app suite.
 
-> **Pre-built flashable images** (`lk2nd`, `vbmeta`, and compressed postmarketOS rootfs `.img.xz`) with step-by-step `fastboot` flashing instructions are available on the [Releases page](https://github.com/crisazas/cat-s22flip-linux/releases).
+> **Pre-built flashable images** (`lk2nd`, `vbmeta`, compressed postmarketOS rootfs `.img.xz`, and RAM-bootable variant test images) with step-by-step `fastboot` flashing instructions are available on the [Releases page](https://github.com/crisazas/cat-s22flip-linux/releases).
 
 ---
 
 ## Screenshots (Captured Live on Device)
 
-| Home (`Rugged Amber`) | Quick Settings | `Nokia 3310` + `XL` Scale | 15 Themes (`Cyberpunk 2077`) |
+| Home (`Rugged Amber`) | Quick Settings | `Brick 2000 LCD` + `XL` Scale | 37 Themes (`Neon 2077`) |
 | :---: | :---: | :---: | :---: |
-| ![Home Rugged Amber](docs/images/home-amber.png) | ![Quick Settings](docs/images/quick-settings.png) | ![Nokia 3310 XL](docs/images/home-nokia3310-xl.png) | ![Themes Cyberpunk](docs/images/themes-cyberpunk.png) |
+| ![Home Rugged Amber](docs/images/home-amber.png) | ![Quick Settings](docs/images/quick-settings.png) | ![Brick 2000 XL](docs/images/home-nokia3310-xl.png) | ![Themes Neon](docs/images/themes-cyberpunk.png) |
 
 | Home (`Matrix Terminal`) | Files (`Internal + Data + SD`) | FreeJ2ME-Plus (Live) | YouTube (`ytc` GLES2) |
 | :---: | :---: | :---: | :---: |
@@ -29,41 +29,48 @@ All items marked **Working** have been measured and verified live on hardware (`
 
 | Subsystem | Hardware / Driver | Status |
 | :--- | :--- | :--- |
-| **Bootloader** | `lk2nd` (Android Boot v2 + `extlinux.conf`, `ARM64: available`) | **Working** |
-| **Main Display** | 2.8" `480×640 @ 60 Hz` 2-lane MIPI DSI (`panel-cat-s22flip-st7701s`) + PM8916 PWM backlight | **Working** |
-| **Outer Cover Screen** | 1.44" `128×128` RGB565 SPI (`cat-s22flip-cover`, auto clock on lid close + camera selfie preview) | **Working** |
-| **GPU** | Adreno 308 (`a306a`, `drm/msm` + Mesa Freedreno GLES2, `WLR_RENDERER=gles2`) | **Working** |
+| **Bootloader** | `lk2nd` (Android Boot v2 + `extlinux.conf`, QM215 MTP & QRD, automatic 4-panel compatible patching) | **Working** |
+| **Main Display (Multi-Panel)** | 2.8" `480×640 @ 60 Hz` 2-lane MIPI DSI built-in unified driver (`st7701s_vga`, `jd9161z_boe_ips`, `gc9503v_jutai_vga`, `rouxian_st7701s_boe`) + PM8916 PWM backlight | **Working** (`st7701s_vga` live-verified; other 3 factory tables ready for variant testing) |
+| **Outer Cover Screen** | 1.44" `128×128` RGB565 SPI (`cat-s22flip-cover`, auto clock on lid close, offline charger UI, alarm banner, camera selfie preview) | **Working** |
+| **GPU** | Adreno 308 (`a306a`, `drm/msm` + full `OXILI_GX_GDSC` hang recovery + Mesa Freedreno GLES2, `WLR_RENDERER=gles2`) | **Working** |
 | **Touchscreen** | Chipsemi `CHSC5448` (`chipsemi-chsc5x` on I2C3 `0x2e`) | **Working** |
-| **Physical Keypad** | 5×5 GPIO matrix (`cat-s22flip-keypad`) + `cat-s22flip-multitap` (`abc`/`ABC`/`123` + hold-to-repeat nav) | **Working** |
-| **Hinge / Side / Vol** | Hall sensor `SW_LID` (GPIO44), fast `pactl` hold-repeat Volume, `Vol+`+`Vol-` Screenshot, Side Key Quick toggle | **Working** |
-| **Audio** | QDSP6 + PM8916 codec + `AW88194A` SmartPA (Speaker / Earpiece / Headset / Mic via PipeWire & UCM2) | **Working** |
-| **Wi-Fi** | `wcn36xx` (`wlan0`, `power_save: off`, up to `135 MBit/s MCS 7`) | **Working** |
+| **Physical Keypad** | 5×5 GPIO matrix (`cat-s22flip-keypad`) + `cat-s22flip-multitap` (`abc`/`ABC`/`123`/raw game mode + hold-to-repeat nav) | **Working** |
+| **Hinge / Side / Vol** | Hall sensor `SW_LID` (GPIO44), fast `pactl` / in-call hardware Volume, `Vol+`+`Vol-` Screenshot, Side Key Quick Shade toggle | **Working** |
+| **Sensors (I2C)** | Sensortek `STK8BA58` 3-axis accelerometer (`0x18`, hardware auto-rotation + spirit level) + `STK3310`/`STK3335` proximity & ambient light sensor (`0x48`, in-call ear guard) over `i2c-gpio` | **Working** |
+| **Audio & Voice Calls** | QDSP6 `VoiceMMode1` (`11C05000`) + PM8916 codec + `AW88194A` SmartPA (live speaker/earpiece call audio, hardware call volume, mic, PipeWire/UCM2) | **Working** |
+| **Wi-Fi** | `wcn36xx` (`wlan0`, `power_save: off` awake / `on` asleep, up to `135 MBit/s MCS 7`) | **Working** |
 | **Bluetooth** | `btqcomsmd` (`hci0`, BlueZ + `obexd` file send/receive) | **Working** |
-| **Cellular Modem** | `4080000.remoteproc` + `rmtfs` + `tqftpserv` + `qcom_bam_dmux` (`wwan0`) + ModemManager SMS/Voice | **Working** |
-| **Cameras** | Rear 5 MP `GC5035` (`2592×1944`) + Front 2 MP `GC02M2` (`1280×720`) via `cci` + `qcom-camss` + 10-bit C ISP | **Working** |
-| **Storage & microSD** | 16 GB eMMC (`HS400`, `/home/cat/Storage` +3.6 GB reclaimed) + UHS-I `SDR104` microSD (`vfat`/`exfat`/`ntfs`/`ext4` automount) | **Working** |
-| **Battery & Power** | `pm8916-bms-vm` fuel gauge, `pm8916-lbc-chgr` charger, `s2idle` suspend, `wusb3801` USB-C, Flashlight torch | **Working** |
+| **Cellular Modem & GNSS** | `4080000.remoteproc` + `rmtfs` + `tqftpserv` + `qcom_bam_dmux` (`wwan0`) + ModemManager Voice Calls (3G CSFB), SMS, Mobile Data (IPv4/IPv6), Hardware GPS NMEA + BeaconDB | **Working** |
+| **Cameras** | Rear 5 MP `GC5035` (`2592×1944`) + Front 2 MP `GC02M2` (`1280×720`) via `cci` + `qcom-camss` + 10-bit C ISP (`cat-s22flip-camcap`) + variant Chip ID diagnostics | **Working** |
+| **Storage & microSD** | 16 GB eMMC (`HS400`, `/home/cat/Storage` +3.6 GB reclaimed) + UHS-I `SDR104` multi-partition microSD (`vfat`/`exfat`/`ntfs`/`ext4` automount) | **Working** |
+| **Battery, Power & RTC** | `pm8916-bms-vm` fuel gauge, `pm8916-lbc-chgr` charger, `s2idle` kernel suspend, offline-charging service, PM8916 RTC closed-lid alarm wake, Flashlight torch | **Working** |
 
 ---
 
 ## Native Rust Mobile Shell & App Suite (`ui/cat-s22flip-shell`)
 
-A single static `2.1 MB` musl-linked Rust binary (`tiny-skia` + `fontdue` + raw Wayland `layer-shell`/`xdg-shell`) designed specifically for a `480×640` flip phone with full **physical D-pad/keypad + touchscreen** parity:
+A single static `2.7 MB` musl-linked Rust binary (`tiny-skia` + `fontdue` + raw Wayland `layer-shell`/`xdg-shell`) designed specifically for a `480×640` flip phone with full **physical D-pad/keypad + touchscreen** parity:
 
-- **3×4 Home Grid & Persistent Status Bar:** Direct shortcuts to Camera, Phone, Messages, Browser, YouTube, Files, Gallery, RetroArch, FreeJ2ME, Clock, Calc, Apps, plus Flashlight, Alerts, and hardware Multitask switcher.
+- **Swipeable Home Grid, Persistent Status Bar & Dual Quick Panels:**
+  - Customizable Home grids (`1×1`, `2×2`, `3×3`, `3×4`, `4×4`) with vertical or horizontal scrolling, auto-populated installed apps, and a built-in **Home Apps Organizer**.
+  - **Full-Screen Pull-Down Quick Shade** (pull down top bar or press hardware Quick key) with Brightness/Volume sliders, Audio Output, Wi-Fi/Data/Bluetooth, Flashlight/Keypad Light, Auto-Rotate/Rotate, Performance/Sound Profile, and compact live **Alerts** center — plus the classic bottom-bar `Quick` tab.
+  - Dedicated **Settings** app organizing Themes, Personalization & Icons, Home Apps, Wi-Fi, Bluetooth, SIM/Cellular/Data, Outer Cover Screen, Date/Time/Region, **Security & Lock Screen**, and System/Power.
 - **Native Apps Included:**
+  - **Phone, Live Calls & Call History:** Dialer, persisted `Recents` call log (1-tap redial/delete/clear), live in-call UI (Answer/Decline, Speaker/Earpiece live switch, Mute Mic, Call Recording, DTMF keypad, hardware Vol+/Vol- call volume, automatic `STK3310` proximity/light ear-touch guard, and persistent green return-to-call top banner).
+  - **SMS Messages & Contacts:** ModemManager SMS inbox/composer with real-time incoming SMS notifications, plus persistent address book with 1-tap Call & SMS.
+  - **Optional Privacy Lock Screen:** Configurable under `Settings -> Security & Lock Screen` with **Numeric PIN** (keypad + touch numpad), **Touch Pattern** (3×3 connect-the-dots + 1–9 keypad fallback), or **D-Pad Combo**, automatically armed when opening the flip lid or via `Lock Now` (salted SHA-256 local verification).
+  - **Maps & GPS:** Keyless OpenStreetMap tile renderer with offline disk cache, live hardware GNSS NMEA + BeaconDB Cell/Wi-Fi indoor geolocation, Nominatim search, and D-pad/touch pan + `*`/`#` zoom.
   - **5 MP Camera & Gallery:** Live viewfinder + full-resolution 5 MP / HD RAW10 Bayer demosaiced stills (`cat-s22flip-camcap`), 3-column Gallery grid, and Bluetooth sharing.
-  - **Phone, SMS Messages & Contacts:** Dialer, ModemManager SMS inbox/composer, and persistent address book with 1-tap Call & SMS.
-  - **Clock:** Alarms, Timer, and Stopwatch with audio chimes.
-  - **File Manager & USB File Share:** Live hotplug microSD (`SD`) + Internal (`Data`) browsing, cross-filesystem Copy/Move/Paste, Bluetooth OBEX send, local `.apk` & `.jar` launching, and plug-and-play USB HTTP transfer (`http://172.16.42.1:8080`).
-  - **Date, Time & Region Settings:** Auto NTP (`chronyd`), GeoIP auto-region detection, 25-region timezone picker, 12h/24h format, and manual Date/Time + RTC write.
+  - **Clock & Closed-Lid RTC Alarms:** Multi-alarm scheduler with PM8916 `rtc0/wakealarm` suspend wake, 5 built-in chimes + custom audio file picker, outer cover `"ALARM!"` face, Timer, and Stopwatch.
+  - **Notes, Voice Recorder & Sensors/Level:** UTF-8 memo editor (`~/Notes/`), PipeWire microphone recorder (`~/Recordings/`), and live 2D spirit level + telemetry dashboard.
+  - **File Manager & USB File Share:** Live hotplug multi-partition microSD (`SD`) + Internal (`Data`) browsing, cross-filesystem Copy/Move/Paste, Bluetooth OBEX send, local `.apk` & `.jar` launching, and plug-and-play USB HTTP transfer (`http://172.16.42.1:8080`).
   - **6-Game Native Arcade:** Snake, 2048, Flappy, Dino Run, Space Invaders, and InkSpill (MIT port of `lframosferreira/bevy-games`).
 - **Integrated Third-Party Apps (Keypad-Adapted):**
   - **Falkon** (Qt6 WebEngine with D-pad spatial navigation, AdBlock, and dynamic UI/font scaling).
   - **YouTube (`ytc`)** (Adreno 308 GLES2 + `libmpv` `rgba8` dumb-mode + PipeWire audio + full keypad & touch patch).
   - **RetroArch** (Adreno 308 GLES2 + 9 `aarch64` cores: NES, SNES, GB/GBC, GBA, Genesis, PS1, Arcade/FBNeo, PC Engine, Atari 2600).
-  - **FreeJ2ME-Plus** (Native Wayland frontend for classic `.jar` J2ME games with 1:1 keypad, sound, touch, and vibration).
-- **Deep Personalization:** **15 handcrafted themes** (synced automatically across Shell, Bar, Apps, Dunst notifications, Volume OSD, Virtual Keyboard, and Outer 1.44" Cover Screen), **4 font families** (`DejaVu Sans` default, `Adwaita Sans`, `Mono Tech`, `Classic Serif`), **5 Text Sizes (`Small`..`XXL`)**, **5 UI Scales (`Compact`..`XXL`)**, sharp/round corners, optional UI sound effects, Performance/Balanced toggle, Sound Profiles (`Ring`/`Vibrate`/`Silent`), and manual 4-way screen rotation (`0°`/`90°`/`180°`/`270°`).
+  - **FreeJ2ME-Plus** (Native fullscreen `480×640` Wayland frontend for classic `.jar` J2ME games with 1:1 keypad, sound, touch, and vibration).
+- **Deep Personalization:** **37 handcrafted trademark-safe themes** (including Classic OS, Liquid Glass, Frutiger Aero, Retro 95/XP/7, Series 60, BlackBerry-inspired Executive/Curve/Hub/Pearl, Matrix, Cyberpunk/Neon, OLED, and E-Ink — synced across Shell, Bar, Apps, Dunst, OSD, Virtual Keyboard, and Outer 1.44" Cover Screen), **9 mixable Icon Packs** (including `Classic (Original)`), **5 Icon Shapes & 5 Icon Styles**, **6 System Animation Styles** (`Smooth`/`Snappy`/`Spring`/`Gentle`/`Minimal`/`Off`), **4 Font Families**, **5 Text Sizes (`Small`..`XXL`)**, **5 UI Scales (`Compact`..`XXL`)**, accent overrides, background textures, and bidirectional `< >` customization controls.
 
 ---
 
@@ -75,7 +82,7 @@ Every kernel patch, driver, Device Tree, native binary, udev rule, and postmarke
 # 1. Verify pinned upstream sources (Linux, lk2nd, pmaports)
 ./scripts/verify-sources.sh
 
-# 2. Cross-compile Mainline Linux 7.0.0 arm64 + out-of-tree drivers + DTB
+# 2. Cross-compile Mainline Linux 7.0.0 arm64 + built-in 4-panel driver + modules + DTB
 ./scripts/build-kernel.sh
 
 # 3. Cross-compile native Rust shell (aarch64-unknown-linux-musl)
@@ -84,7 +91,10 @@ Every kernel patch, driver, Device Tree, native binary, udev rule, and postmarke
 # 4. Sync kernel + device-cat-s22flip + shell + camcap into local pmaports
 ./scripts/pmos-sync.sh
 
-# 5. Deploy live shell & session updates to a USB-connected phone (172.16.42.1)
+# 5. Build RAM-bootable variant test image (for `fastboot boot` under lk2nd)
+./scripts/mk-boot-test.sh
+
+# 6. Deploy live shell & session updates to a USB-connected phone (172.16.42.1)
 CATS22_PASS=<your-pass> ./scripts/deploy-shell.sh
 ```
 
@@ -94,10 +104,10 @@ See [`docs/00-INDEX.md`](docs/00-INDEX.md), [`PLAN.md`](PLAN.md), [`docs/04-envi
 
 ## Next Phase (Pending Kernel & Hardware Work)
 
-- **Full `a306a` GPU reset / GDSC recovery in `drm/msm`:** Extend `a3xx_recover()` (`drivers/gpu/drm/msm/adreno/a3xx_gpu.c`) to cycle the QM215 GPU GDSC / GCC BCR reset so an isolated ringbuffer hang recovers cleanly without requiring a reboot.
-- **Qualcomm Venus (`qcom-venus`) hardware video decoder:** Add the `venus` Device Tree node and firmware binding in `kernel/qm215-cat-s22flip.dts` (`CONFIG_VIDEO_QCOM_VENUS=m` is already compiled) to offload H.264/VP8 decoding from the CPU.
-- **DMA-BUF heaps + camera sensor crop ioctls (`libcamera` SoftwareISP):** Enable `CONFIG_DMABUF_HEAPS_SYSTEM=y` and add `get_selection` ioctls to `gc5035.c` / `gc02m2.c` for future `libcamera` `SoftwareISP` pipelines.
-- **I2C accelerometer DT node:** Bind the board accelerometer on I2C in `kernel/qm215-cat-s22flip.dts` to enable hardware-driven auto-rotation.
+- **Live Variant Validation (Other Cat S22 Flip Batches):** Confirm `jd9161z_boe_ips`, `gc9503v_jutai_vga`, and `rouxian_st7701s_boe` panels in the wild via `fastboot boot out/boot-test-variants.img`, plus collect any `gc02m1` / `aw883xx` Chip ID reports logged in `dmesg`.
+- **Qualcomm Venus (`qcom-venus`) TZ PAS Authentication:** Investigate QM215 TrustZone `-EINVAL` (`-22`) on `qcom_scm_pas_auth_and_reset(9)` to unlock hardware H.264/VP8 video decoding.
+- **Camera Sensor Crop Ioctls (`libcamera` SoftwareISP):** Add `get_selection` ioctls to `gc5035.c` / `gc02m2.c` (`CONFIG_DMABUF_HEAPS_SYSTEM=y` is already enabled) for future `libcamera` `SoftwareISP` pipelines.
+- **VoLTE / IMS Exploration:** Investigate open-source IMS/SIP registration stacks for networks without 3G CSFB fallback.
 
 ---
 

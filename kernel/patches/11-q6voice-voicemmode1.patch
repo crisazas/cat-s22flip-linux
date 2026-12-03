@@ -1,0 +1,77 @@
+From: crisazas <114834266+crisazas@users.noreply.github.com>
+Subject: [PATCH] ASoC: qdsp6: q6mvm/q6cvp: use VoiceMMode1 (11C05000) with exact pkt_size
+
+QM215/MSM8917/MSM8937 multimode cellular modems attach voice calls to the
+VoiceMMode1 ("11C05000") MVM control session rather than legacy MSM8916
+"default modem voice", and require VSS_IMVM_CMD_CREATE_PASSIVE_CONTROL_SESSION
+pkt_size to match APR_HDR_SIZE + strlen(name) without trailing NUL padding.
+Also zero-initialize the CVP session creation command struct cleanly.
+---
+ sound/soc/qcom/qdsp6/q6cvp.c |  1 +
+ sound/soc/qcom/qdsp6/q6mvm.c | 23 ++++++++++++++++++++---
+ 2 files changed, 21 insertions(+), 3 deletions(-)
+
+diff --git a/sound/soc/qcom/qdsp6/q6cvp.c b/sound/soc/qcom/qdsp6/q6cvp.c
+index 8e31d5263..0305d5318 100644
+--- a/sound/soc/qcom/qdsp6/q6cvp.c
++++ b/sound/soc/qcom/qdsp6/q6cvp.c
+@@ -96,6 +96,7 @@ struct q6voice_session *q6cvp_session_create(enum q6voice_path_type path,
+ {
+ 	struct vss_ivocproc_cmd_create_full_control_session_v2_cmd cmd;
+ 
++	memset(&cmd, 0, sizeof(cmd));
+ 	cmd.hdr.pkt_size = sizeof(cmd);
+ 	cmd.hdr.opcode = VSS_IVOCPROC_CMD_CREATE_FULL_CONTROL_SESSION_V2;
+ 
+diff --git a/sound/soc/qcom/qdsp6/q6mvm.c b/sound/soc/qcom/qdsp6/q6mvm.c
+index c41a2b17f..38d89238e 100644
+--- a/sound/soc/qcom/qdsp6/q6mvm.c
++++ b/sound/soc/qcom/qdsp6/q6mvm.c
+@@ -46,11 +46,16 @@ struct vss_imvm_cmd_attach_vocproc_cmd {
+ #define VSS_IMVM_CMD_START_VOICE			0x00011190
+ #define VSS_IMVM_CMD_STOP_VOICE				0x00011192
+ 
++static char *mvm_session_name = "11C05000";
++module_param_named(session_name, mvm_session_name, charp, 0644);
++MODULE_PARM_DESC(session_name, "Q6 MVM voice session name (default: 11C05000)");
++
+ static inline const char *q6mvm_session_name(enum q6voice_path_type path)
+ {
+ 	switch (path) {
+ 	case Q6VOICE_PATH_VOICE:
+-		return "default modem voice";
++		return (mvm_session_name && mvm_session_name[0]) ?
++			mvm_session_name : "11C05000";
+ 	default:
+ 		return NULL;
+ 	}
+@@ -75,12 +80,24 @@ struct q6voice_session *q6mvm_session_create(enum q6voice_path_type path)
+ 	const char *session_name;
+ 	int ret;
+ 
+-	cmd.hdr.pkt_size = sizeof(cmd);
++	memset(&cmd, 0, sizeof(cmd));
+ 	cmd.hdr.opcode = VSS_IMVM_CMD_CREATE_PASSIVE_CONTROL_SESSION;
+ 
+ 	session_name = q6mvm_session_name(path);
+-	if (session_name)
+-		strscpy(cmd.name, session_name, sizeof(cmd.name));
++	if (session_name) {
++		size_t len = strnlen(session_name, sizeof(cmd.name) - 1);
++
++		/*
++		 * Qualcomm MVM matches variable-length session names using
++		 * (pkt_size - APR_HDR_SIZE); trailing NUL padding breaks
++		 * VoiceMMode1 ("11C05000") matching on QM215/MSM8917 modems.
++		 */
++		memcpy(cmd.name, session_name, len);
++		cmd.hdr.pkt_size = APR_HDR_SIZE + len;
++	} else {
++		cmd.hdr.pkt_size = APR_HDR_SIZE;
++	}
++
+ 
+ 	mvm = q6voice_session_create(Q6VOICE_SERVICE_MVM, path, &cmd.hdr);
+ 	if (IS_ERR(mvm))
+-- 
+2.43.0

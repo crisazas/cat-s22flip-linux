@@ -1,5 +1,6 @@
 mod cover;
 mod gfx;
+mod lock;
 mod sway;
 mod sys;
 mod theme;

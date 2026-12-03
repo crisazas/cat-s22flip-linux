@@ -14,7 +14,45 @@ osd() {
 	fi
 }
 
+CALL_ROUTE_FILE="/tmp/cat-s22flip-call-route"
+CALL_VOL_FILE="${HOME:-/home/cat}/.config/cat-s22flip/call_vol"
+
+call_audio_active() {
+	[ -f "$CALL_ROUTE_FILE" ] && pgrep -f "cat-s22flip-voice-audio" >/dev/null 2>&1
+}
+
+get_call_vol_pct() {
+	if [ -f "$CALL_VOL_FILE" ]; then
+		v=$(awk '{print int($1)}' "$CALL_VOL_FILE" 2>/dev/null || echo 80)
+		[ "$v" -lt 0 ] && v=0
+		[ "$v" -gt 100 ] && v=100
+		echo "$v"
+	else
+		echo 80
+	fi
+}
+
+apply_call_vol_pct() {
+	pct="$1"
+	mkdir -p "$(dirname "$CALL_VOL_FILE")" 2>/dev/null || true
+	printf '%s\n' "$pct" > "$CALL_VOL_FILE" 2>/dev/null || true
+	route=$(cat "$CALL_ROUTE_FILE" 2>/dev/null || echo "earpiece")
+	if [ "$route" = "speaker" ]; then
+		val=$((40 + (pct * 60) / 100))
+		amixer -c 0 -q cset name="Speaker Playback Volume" "$val" >/dev/null 2>&1 || true
+		osd vol "Call Speaker ${pct}%" "$pct"
+	else
+		val=$((60 + (pct * 52) / 100))
+		amixer -c 0 -q cset name="RX1 Digital Volume" "$val" >/dev/null 2>&1 || true
+		osd vol "Call Earpiece ${pct}%" "$pct"
+	fi
+}
+
 get_vol_pct() {
+	if call_audio_active; then
+		get_call_vol_pct
+		return
+	fi
 	if command -v pactl >/dev/null 2>&1; then
 		pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i ~ /%$/){gsub(/%/,"",$i); print $i; exit}}'
 	else
@@ -46,6 +84,14 @@ flag_fresh() {
 
 step_vol_up() {
 	step="${1:-5}"
+	if call_audio_active; then
+		cur=$(get_call_vol_pct)
+		cstep="${1:-10}"
+		nxt=$(( ${cur:-80} + cstep ))
+		[ "$nxt" -gt 100 ] && nxt=100
+		apply_call_vol_pct "$nxt"
+		return
+	fi
 	if command -v pactl >/dev/null 2>&1; then
 		pactl set-sink-mute @DEFAULT_SINK@ 0 >/dev/null 2>&1 || true
 		cur=$(get_vol_pct)
@@ -63,6 +109,14 @@ step_vol_up() {
 
 step_vol_down() {
 	step="${1:-5}"
+	if call_audio_active; then
+		cur=$(get_call_vol_pct)
+		cstep="${1:-10}"
+		nxt=$(( ${cur:-80} - cstep ))
+		[ "$nxt" -lt 0 ] && nxt=0
+		apply_call_vol_pct "$nxt"
+		return
+	fi
 	if command -v pactl >/dev/null 2>&1; then
 		cur=$(get_vol_pct)
 		nxt=$(( ${cur:-0} - step ))

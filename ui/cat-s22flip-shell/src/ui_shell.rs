@@ -2,21 +2,25 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::gfx::{Canvas, FontCache, Rgba};
+use crate::lock::{LockMode, LockUiState};
 use crate::sway::{
     is_sway, sway_cmd, sway_focus_window, sway_kill_all_apps, sway_kill_window_pid,
     sway_launch_or_focus, sway_list_apps, SwayWindow,
 };
 use crate::sys::{
-    apply_rotation, apply_sound_profile, bt_connect, bt_scan_start, bt_toggle, call_answer,
-    call_send_dtmf, call_start_record, call_stop_record, call_toggle_mic_mute, close_all_apps,
+    append_call_history, apply_rotation, apply_sound_profile, bt_connect, bt_scan_start,
+    bt_toggle, call_answer, call_send_dtmf, call_start_record, call_stop_record,
+    call_toggle_mic_mute, clear_call_history, close_all_apps, delete_call_history_entry,
     detect_timezone_geoip, get_cellular_status, get_ntp_auto, get_timezone, haptic_if, hide_osk,
-    is_shell_window_alive, kill_pid, launch_detached, list_running_apps, local_time_date_fmt,
-    local_ymd_hm, modem_dial, modem_hangup, poll_fast, power_action, read_pid, run_cellular_helper,
-    send_shell_ipc, set_audio_port, set_brightness, set_input_mode_req, set_manual_datetime,
-    set_ntp_auto, set_perf_mode, set_timezone, set_volume, spawn_auto_rotate_watcher,
-    spawn_background_poller, sync_ntp_now, take_shell_ipc, toggle_kbd_bl, toggle_mobile_data,
-    toggle_osk, toggle_torch, toggle_usb_share, ui_sound_if, usb_share_active, voice_audio_sync,
-    wifi_connect, wifi_scan, wifi_toggle, write_pid, ActiveCall, CellStatus, SysState, TIMEZONES,
+    is_shell_window_alive, kill_pid, launch_detached, list_running_apps, load_call_history,
+    local_time_date_fmt, local_ymd_hm, modem_dial, modem_hangup, poll_fast, power_action,
+    read_pid, read_prox_and_light, run_cellular_helper, send_shell_ipc, set_audio_port,
+    set_brightness, set_call_ear_blank, set_input_mode_req, set_manual_datetime, set_ntp_auto,
+    set_perf_mode, set_timezone,
+    set_volume, spawn_auto_rotate_watcher, spawn_background_poller, sync_ntp_now, take_shell_ipc,
+    toggle_kbd_bl, toggle_mobile_data, toggle_osk, toggle_torch, toggle_usb_share, ui_sound_if,
+    usb_share_active, voice_audio_sync, wifi_connect, wifi_scan, wifi_toggle, write_pid,
+    ActiveCall, CallLogEntry, CellStatus, SysState, TIMEZONES,
 };
 use crate::theme::{CoverStyle, Prefs, Theme, ThemeId};
 use crate::ui_notifs::{
@@ -78,6 +82,7 @@ enum QuickSub {
     CoverPrefs,
     TimeRegion,
     Cellular,
+    Security,
 }
 
 const APN_PRESETS: [&str; 5] = [
@@ -762,6 +767,13 @@ struct CallUiState {
     focus: usize, // 0=Speaker, 1=Mute, 2=Record, 3=Keypad, 4=HangUp (or 0=Answer, 1=Decline for incoming)
     started_at: Option<Instant>,
     last_id: String,
+    last_number: String,
+    last_direction: String,
+    was_answered: bool,
+    ear_blanked: bool,
+    ear_near_hits: u8,
+    ear_far_hits: u8,
+    last_prox_poll: Instant,
 }
 
 impl Default for CallUiState {
@@ -775,19 +787,53 @@ impl Default for CallUiState {
             focus: 0,
             started_at: None,
             last_id: String::new(),
+            last_number: String::new(),
+            last_direction: String::new(),
+            was_answered: false,
+            ear_blanked: false,
+            ear_near_hits: 0,
+            ear_far_hits: 0,
+            last_prox_poll: Instant::now() - Duration::from_secs(5),
         }
     }
 }
 
 impl CallUiState {
-    fn sync_with(&mut self, call: &Option<ActiveCall>) {
+    fn flush_call_log(&mut self) -> bool {
+        if self.last_number.is_empty() {
+            return false;
+        }
+        let dur = self
+            .started_at
+            .map(|t| t.elapsed().as_secs())
+            .unwrap_or(0);
+        let dir = if self.last_direction == "incoming" {
+            if self.was_answered { "in" } else { "missed" }
+        } else {
+            "out"
+        };
+        append_call_history(dir, &self.last_number, dur);
+        self.last_number.clear();
+        self.last_direction.clear();
+        self.was_answered = false;
+        true
+    }
+
+    fn sync_with(&mut self, call: &Option<ActiveCall>) -> bool {
+        let mut logged = false;
         match call {
             Some(c) => {
                 if c.id != self.last_id {
+                    if !self.last_id.is_empty() {
+                        logged |= self.flush_call_log();
+                    }
                     if let Some(pid) = self.rec_pid.take() {
                         call_stop_record(pid);
                     }
                     self.last_id = c.id.clone();
+                    self.last_number = c.number.clone();
+                    self.last_direction = c.direction.clone();
+                    self.was_answered = c.state == "active";
                     self.dtmf_open = false;
                     self.dtmf_buf.clear();
                     self.focus = 0;
@@ -796,8 +842,16 @@ impl CallUiState {
                     } else {
                         None
                     };
-                } else if c.state == "active" && self.started_at.is_none() {
-                    self.started_at = Some(Instant::now());
+                } else {
+                    if self.last_number.is_empty() && !c.number.is_empty() {
+                        self.last_number = c.number.clone();
+                    }
+                    if c.state == "active" {
+                        self.was_answered = true;
+                        if self.started_at.is_none() {
+                            self.started_at = Some(Instant::now());
+                        }
+                    }
                 }
                 if c.state == "dialing" || c.state == "ringing-out" || c.state == "active" {
                     voice_audio_sync(true, self.speaker);
@@ -805,6 +859,13 @@ impl CallUiState {
             }
             None => {
                 if !self.last_id.is_empty() {
+                    logged |= self.flush_call_log();
+                    if self.ear_blanked {
+                        self.ear_blanked = false;
+                        set_call_ear_blank(false);
+                    }
+                    self.ear_near_hits = 0;
+                    self.ear_far_hits = 0;
                     if let Some(pid) = self.rec_pid.take() {
                         call_stop_record(pid);
                     }
@@ -816,6 +877,48 @@ impl CallUiState {
                     self.speaker = false;
                     self.mic_muted = false;
                 }
+            }
+        }
+        logged
+    }
+
+    fn poll_ear_guard(&mut self, call: &Option<ActiveCall>) {
+        let in_ear_call = call.as_ref().is_some_and(|c| {
+            !self.speaker
+                && (c.state == "active" || c.state == "dialing" || c.state == "ringing-out")
+        });
+        if !in_ear_call {
+            if self.ear_blanked {
+                self.ear_blanked = false;
+                set_call_ear_blank(false);
+            }
+            self.ear_near_hits = 0;
+            self.ear_far_hits = 0;
+            return;
+        }
+        if self.last_prox_poll.elapsed() < Duration::from_millis(240) {
+            return;
+        }
+        self.last_prox_poll = Instant::now();
+        let Some((prox, light)) = read_prox_and_light() else {
+            return;
+        };
+        let is_near = (prox >= 100)
+            || (prox >= 35 && light >= 0 && light <= 12)
+            || (prox < 0 && light >= 0 && light <= 5);
+        if is_near {
+            self.ear_far_hits = 0;
+            self.ear_near_hits = self.ear_near_hits.saturating_add(1);
+            if !self.ear_blanked && self.ear_near_hits >= 2 {
+                self.ear_blanked = true;
+                set_call_ear_blank(true);
+            }
+        } else {
+            self.ear_near_hits = 0;
+            self.ear_far_hits = self.ear_far_hits.saturating_add(1);
+            if self.ear_blanked && self.ear_far_hits >= 2 {
+                self.ear_blanked = false;
+                set_call_ear_blank(false);
             }
         }
     }
@@ -899,6 +1002,10 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
     spawn_auto_rotate_watcher();
 
     let mut dial_num = String::new();
+    let mut phone_history_open = false;
+    let mut call_history: Vec<CallLogEntry> = load_call_history();
+    let mut history_focus: usize = 0;
+    let mut history_scroll: usize = 0;
     let mut wifi_pass = String::new();
     let mut wifi_scroll: usize = 0;
     let mut theme_scroll: usize = 0;
@@ -911,6 +1018,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
         msg: String::new(),
     };
     let mut call_ui = CallUiState::default();
+    let mut lock_ui = LockUiState::default();
     let mut dragging: Option<&'static str> = None;
     let mut power_confirm: Option<&'static str> = None;
     let mut last_tick = Instant::now() - Duration::from_secs(10);
@@ -925,16 +1033,23 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
     loop {
         let th = prefs.theme_colors();
         let rain_active = th.matrix_rain && prefs.animations;
+        let has_active_call = state.lock().unwrap().active_call.is_some();
         let poll_ms = if anim_running {
             16
         } else if rain_active {
             55
+        } else if has_active_call {
+            120
         } else {
             160
         };
         let events = win.poll_events(poll_ms);
         if win.state.closed {
             break;
+        }
+        if has_active_call || call_ui.ear_blanked {
+            let ac = state.lock().unwrap().active_call.clone();
+            call_ui.poll_ear_guard(&ac);
         }
 
         let w = win.state.width as f32;
@@ -945,15 +1060,28 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
         for ev in events {
             match ev {
                 InputEvent::Close => {
+                    set_call_ear_blank(false);
                     set_input_mode_req("abc");
                     return;
                 }
                 InputEvent::FocusGained => {
-                    sync_input_mode(tab, &qsub);
+                    if lock_ui.active && matches!(lock_ui.active_mode(), LockMode::Pin | LockMode::Pattern) {
+                        set_input_mode_req("dial");
+                    } else {
+                        sync_input_mode(tab, &qsub);
+                    }
                     dirty = true;
                 }
                 InputEvent::FocusLost | InputEvent::KeyRelease(_) => {}
                 InputEvent::TouchDown(x, y) => {
+                    if call_ui.ear_blanked {
+                        continue;
+                    }
+                    if lock_ui.active {
+                        lock_ui.handle_touch_down(x, y, w, h, &prefs);
+                        dirty = true;
+                        continue;
+                    }
                     dragging = None;
                     home_touch_start = None;
                     home_swiped = false;
@@ -998,6 +1126,14 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                     }
                 }
                 InputEvent::TouchMove(x, y) => {
+                    if call_ui.ear_blanked {
+                        continue;
+                    }
+                    if lock_ui.active {
+                        lock_ui.handle_touch_move(x, y, w, h, &prefs);
+                        dirty = true;
+                        continue;
+                    }
                     if let Some(kind) = dragging {
                         let r = RectF { x: 16.0, y: 0.0, w: w - 32.0, h: 42.0 };
                         apply_slider(&state, kind, x, r);
@@ -1063,6 +1199,16 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                     }
                 }
                 InputEvent::TouchUp(x, y) => {
+                    if call_ui.ear_blanked {
+                        continue;
+                    }
+                    if lock_ui.active {
+                        if lock_ui.handle_touch_up(x, y, w, h, &prefs) {
+                            sync_input_mode(tab, &qsub);
+                        }
+                        dirty = true;
+                        continue;
+                    }
                     if dragging.is_some() {
                         dragging = None;
                         dirty = true;
@@ -1297,6 +1443,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                         &mut prefs,
                                         &mut qsub,
                                         &mut sub_focus,
+                                        &mut theme_scroll,
                                         &mut anim,
                                     );
                                 }
@@ -1349,13 +1496,33 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                         &mut anim,
                                     );
                                 }
+                                QuickSub::Security => {
+                                    handle_security_tap(
+                                        x,
+                                        y,
+                                        w,
+                                        &prefs,
+                                        &mut qsub,
+                                        &mut sub_focus,
+                                        &mut lock_ui,
+                                        &mut anim,
+                                    );
+                                    if lock_ui.active
+                                        && matches!(lock_ui.active_mode(), LockMode::Pin | LockMode::Pattern)
+                                    {
+                                        set_input_mode_req("dial");
+                                    }
+                                }
                             }
                             dirty = true;
                         }
                         Tab::Phone => {
                             let active_call = state.lock().unwrap().active_call.clone();
-                            call_ui.sync_with(&active_call);
+                            if call_ui.sync_with(&active_call) {
+                                call_history = load_call_history();
+                            }
                             if let Some(call) = active_call {
+                                phone_history_open = false;
                                 handle_active_call_tap(
                                     x,
                                     y,
@@ -1366,8 +1533,24 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                     &mut call_ui,
                                     &prefs,
                                 );
+                            } else if phone_history_open {
+                                handle_call_history_tap(
+                                    x,
+                                    y,
+                                    w,
+                                    &state,
+                                    &mut call_history,
+                                    &mut history_focus,
+                                    &mut history_scroll,
+                                    &mut phone_history_open,
+                                    &mut dial_num,
+                                    &prefs,
+                                    &mut anim,
+                                );
                             } else {
-                                let mod_r = RectF { x: 16.0, y: 12.0, w: w - 204.0, h: 32.0 };
+                                let mod_w = (w - 344.0).max(96.0);
+                                let mod_r = RectF { x: 16.0, y: 12.0, w: mod_w, h: 32.0 };
+                                let rec_r = RectF { x: 22.0 + mod_w, y: 12.0, w: 94.0, h: 32.0 };
                                 if mod_r.contains(x, y) {
                                     haptic_if(prefs.haptics, 22);
                                     anim.trigger_flash(mod_r, prefs.animations);
@@ -1377,6 +1560,15 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                     qsub = QuickSub::Cellular;
                                     anim.trigger_slide(1.0, prefs.animations);
                                     sync_input_mode(tab, &qsub);
+                                } else if rec_r.contains(x, y) {
+                                    haptic_if(prefs.haptics, 22);
+                                    ui_sound_if(prefs.ui_sounds, 1);
+                                    anim.trigger_flash(rec_r, prefs.animations);
+                                    call_history = load_call_history();
+                                    history_focus = 0;
+                                    history_scroll = 0;
+                                    phone_history_open = true;
+                                    anim.trigger_slide(1.0, prefs.animations);
                                 } else {
                                     handle_dialer_tap(
                                         x,
@@ -1429,6 +1621,19 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                     }
                 }
                 InputEvent::Key(act) => {
+                    if call_ui.ear_blanked {
+                        call_ui.ear_blanked = false;
+                        call_ui.ear_near_hits = 0;
+                        call_ui.ear_far_hits = 0;
+                        set_call_ear_blank(false);
+                    }
+                    if lock_ui.active {
+                        if lock_ui.handle_key(act, &prefs) {
+                            sync_input_mode(tab, &qsub);
+                        }
+                        dirty = true;
+                        continue;
+                    }
                     if quick_shade {
                         let view_h = (h - 18.0).max(200.0);
                         match act {
@@ -1743,22 +1948,44 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                 &mut cell_ui,
                                 &mut home_apps,
                                 &mut home_edit,
+                                &mut lock_ui,
                                 &mut prefs,
                                 &mut anim,
                             );
-                            sync_input_mode(tab, &qsub);
+                            if lock_ui.active
+                                && matches!(lock_ui.active_mode(), LockMode::Pin | LockMode::Pattern)
+                            {
+                                set_input_mode_req("dial");
+                            } else {
+                                sync_input_mode(tab, &qsub);
+                            }
                             dirty = true;
                         }
                         Tab::Phone => {
                             let active_call = state.lock().unwrap().active_call.clone();
-                            call_ui.sync_with(&active_call);
+                            if call_ui.sync_with(&active_call) {
+                                call_history = load_call_history();
+                            }
                             if let Some(call) = active_call {
+                                phone_history_open = false;
                                 handle_active_call_key(
                                     act,
                                     &state,
                                     &call,
                                     &mut call_ui,
                                     &prefs,
+                                );
+                            } else if phone_history_open {
+                                handle_call_history_key(
+                                    act,
+                                    &state,
+                                    &mut call_history,
+                                    &mut history_focus,
+                                    &mut history_scroll,
+                                    &mut phone_history_open,
+                                    &mut dial_num,
+                                    &prefs,
+                                    &mut anim,
                                 );
                             } else {
                                 handle_dialer_key(
@@ -1767,6 +1994,10 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                     &mut tab,
                                     &mut dial_num,
                                     &mut dial_focus,
+                                    &mut phone_history_open,
+                                    &mut call_history,
+                                    &mut history_focus,
+                                    &mut history_scroll,
                                     &prefs,
                                     &mut anim,
                                     w,
@@ -1815,7 +2046,21 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
 
         if let Some(cmd) = take_shell_ipc() {
             prefs = Prefs::load();
-            if cmd == "back" {
+            if cmd == "lock" {
+                lock_ui.open_unlock();
+                if lock_ui.active {
+                    quick_shade = false;
+                    if matches!(lock_ui.active_mode(), LockMode::Pin | LockMode::Pattern) {
+                        set_input_mode_req("dial");
+                    } else {
+                        set_input_mode_req("abc");
+                    }
+                    dirty = true;
+                }
+            } else if lock_ui.active {
+                // Ignore navigation IPC while locked so external buttons cannot bypass lock screen
+                dirty = true;
+            } else if cmd == "back" {
                 if quick_shade {
                     quick_shade = false;
                     haptic_if(prefs.haptics, 18);
@@ -1842,7 +2087,8 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         | QuickSub::Customize
                         | QuickSub::CoverPrefs
                         | QuickSub::TimeRegion
-                        | QuickSub::Cellular => {
+                        | QuickSub::Cellular
+                        | QuickSub::Security => {
                             qsub = QuickSub::SettingsHub;
                             anim.trigger_slide(-1.0, prefs.animations);
                         }
@@ -1853,10 +2099,15 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         }
                     },
                     Tab::Home => {}
+                    Tab::Phone if phone_history_open => {
+                        phone_history_open = false;
+                        anim.trigger_slide(-1.0, prefs.animations);
+                    }
                     _ => {
                         tab = Tab::Home;
                         qsub = QuickSub::Main;
                         dial_focus = None;
+                        phone_history_open = false;
                         power_confirm = None;
                         anim.trigger_slide(-1.0, prefs.animations);
                     }
@@ -2001,6 +2252,10 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                 theme_scroll,
                 &time_ui,
                 dial_focus,
+                phone_history_open,
+                history_focus,
+                history_scroll,
+                call_history.len(),
                 sys_focus,
                 task_focus,
                 task_col,
@@ -2067,7 +2322,9 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
 
             let ox = anim.slide_x;
             let oy = anim.slide_y;
-            if quick_shade {
+            if lock_ui.active {
+                lock_ui.draw(&mut canvas, &mut fonts, &th, &prefs, w, h);
+            } else if quick_shade {
                 let view_h = (h - 18.0).max(200.0);
                 draw_quick_shade(
                     &mut canvas,
@@ -2148,6 +2405,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         &snap,
                         &th,
                         &prefs,
+                        &lock_ui,
                         sub_focus,
                         w,
                         ox,
@@ -2199,6 +2457,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         &th,
                         &prefs,
                         sub_focus,
+                        theme_scroll,
                         w,
                         ox,
                     ),
@@ -2243,10 +2502,23 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         w,
                         ox,
                     ),
+                    QuickSub::Security => draw_security_view(
+                        &mut canvas,
+                        &mut fonts,
+                        &th,
+                        &prefs,
+                        &lock_ui,
+                        sub_focus,
+                        w,
+                        ox,
+                    ),
                 },
                 Tab::Phone => {
-                    call_ui.sync_with(&snap.active_call);
+                    if call_ui.sync_with(&snap.active_call) {
+                        call_history = load_call_history();
+                    }
                     if let Some(ref call) = snap.active_call {
+                        phone_history_open = false;
                         draw_active_call(
                             &mut canvas,
                             &mut fonts,
@@ -2256,6 +2528,17 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                             &call_ui,
                             w,
                             body_h,
+                            ox,
+                        );
+                    } else if phone_history_open {
+                        draw_call_history(
+                            &mut canvas,
+                            &mut fonts,
+                            &th,
+                            &call_history,
+                            history_focus,
+                            history_scroll,
+                            w,
                             ox,
                         );
                     } else {
@@ -2465,8 +2748,11 @@ fn quick_item_rect(idx: usize, w: f32) -> RectF {
 }
 
 fn shade_alerts_height(notifs_len: usize) -> f32 {
-    let rows = notifs_len.clamp(1, 6) as f32;
-    (52.0 + rows * 54.0).max(220.0)
+    if notifs_len == 0 {
+        return 84.0;
+    }
+    let rows = notifs_len.min(6) as f32;
+    (52.0 + rows * 54.0).max(110.0)
 }
 
 fn shade_content_height(notifs_len: usize) -> f32 {
@@ -2524,6 +2810,10 @@ fn current_focus_rect(
     theme_scroll: usize,
     time_ui: &TimeUiState,
     dial_focus: Option<usize>,
+    phone_history_open: bool,
+    history_focus: usize,
+    history_scroll: usize,
+    history_len: usize,
     sys_focus: usize,
     task_focus: usize,
     task_col: usize,
@@ -2543,12 +2833,12 @@ fn current_focus_rect(
         Tab::Quick => match qsub {
             QuickSub::Main => Some(quick_item_rect(quick_focus, w)),
             QuickSub::SettingsHub => {
-                let row = sub_focus.min(8);
+                let row = sub_focus.min(9);
                 Some(RectF {
                     x: 16.0,
-                    y: 56.0 + (row as f32) * 52.0,
+                    y: 54.0 + (row as f32) * 47.0,
                     w: w - 32.0,
-                    h: 46.0,
+                    h: 42.0,
                 })
             }
             QuickSub::Themes => {
@@ -2561,15 +2851,12 @@ fn current_focus_rect(
                 })
             }
             QuickSub::Customize => {
-                let ti = sub_focus.min(15);
-                let tw = (w - 42.0) / 2.0;
-                let col = ti % 2;
-                let row = ti / 2;
+                let row = sub_focus.saturating_sub(theme_scroll).min(6);
                 Some(RectF {
-                    x: 16.0 + (col as f32) * (tw + 10.0),
-                    y: 62.0 + (row as f32) * 56.0,
-                    w: tw,
-                    h: 48.0,
+                    x: 16.0,
+                    y: 74.0 + (row as f32) * 56.0,
+                    w: w - 32.0,
+                    h: 50.0,
                 })
             }
             QuickSub::HomeEdit => {
@@ -2659,16 +2946,44 @@ fn current_focus_rect(
                     _ => Some(RectF { x: 16.0, y: 412.0, w: w - 32.0, h: 44.0 }),
                 }
             }
-        },
-        Tab::Phone => dial_focus.map(|i| {
-            if i == 15 {
-                RectF { x: w - 90.0, y: 12.0, w: 74.0, h: 32.0 }
-            } else if i == 16 {
-                RectF { x: w - 182.0, y: 12.0, w: 86.0, h: 32.0 }
-            } else {
-                dial_key_rect(i, w, body_h)
+            QuickSub::Security => {
+                let row = sub_focus.min(3);
+                Some(RectF {
+                    x: 16.0,
+                    y: 148.0 + (row as f32) * 62.0,
+                    w: w - 32.0,
+                    h: 54.0,
+                })
             }
-        }),
+        },
+        Tab::Phone => {
+            if phone_history_open {
+                if history_len == 0 {
+                    None
+                } else {
+                    let row = history_focus.saturating_sub(history_scroll).min(6);
+                    Some(RectF {
+                        x: 16.0,
+                        y: 74.0 + (row as f32) * 58.0,
+                        w: w - 32.0,
+                        h: 52.0,
+                    })
+                }
+            } else {
+                dial_focus.map(|i| {
+                    let mod_w = (w - 344.0).max(96.0);
+                    if i == 15 {
+                        RectF { x: w - 90.0, y: 12.0, w: 74.0, h: 32.0 }
+                    } else if i == 16 {
+                        RectF { x: w - 188.0, y: 12.0, w: 92.0, h: 32.0 }
+                    } else if i == 17 {
+                        RectF { x: 22.0 + mod_w, y: 12.0, w: 94.0, h: 32.0 }
+                    } else {
+                        dial_key_rect(i, w, body_h)
+                    }
+                })
+            }
+        }
         Tab::System => {
             let cw = (w - 42.0) * 0.5;
             match sys_focus.min(7) {
@@ -3283,6 +3598,7 @@ fn activate_settings_hub_row(
         }
         1 => {
             *sub_focus = 0;
+            *theme_scroll = 0;
             *qsub = QuickSub::Customize;
             anim.trigger_slide(1.0, prefs.animations);
         }
@@ -3321,6 +3637,11 @@ fn activate_settings_hub_row(
             *qsub = QuickSub::TimeRegion;
             anim.trigger_slide(1.0, prefs.animations);
         }
+        8 => {
+            *sub_focus = 0;
+            *qsub = QuickSub::Security;
+            anim.trigger_slide(1.0, prefs.animations);
+        }
         _ => {
             *tab = Tab::System;
             *qsub = QuickSub::Main;
@@ -3354,12 +3675,12 @@ fn handle_settings_hub_tap(
         anim.trigger_slide(-1.0, prefs.animations);
         return;
     }
-    for row in 0..9 {
+    for row in 0..10 {
         let r = RectF {
             x: 16.0,
-            y: 56.0 + (row as f32) * 52.0,
+            y: 54.0 + (row as f32) * 47.0,
             w: w - 32.0,
-            h: 46.0,
+            h: 42.0,
         };
         if r.contains(x, y) {
             *sub_focus = row;
@@ -3398,6 +3719,7 @@ fn handle_quick_key(
     cell_ui: &mut CellUiState,
     home_apps: &mut Vec<HomeApp>,
     home_edit: &mut HomeEditUi,
+    lock_ui: &mut LockUiState,
     prefs: &mut Prefs,
     anim: &mut UiAnim,
 ) {
@@ -3588,12 +3910,12 @@ fn handle_quick_key(
                 ui_sound_if(prefs.ui_sounds, 2);
             }
             KeyAction::Up => {
-                *sub_focus = (*sub_focus + 8) % 9;
+                *sub_focus = (*sub_focus + 9) % 10;
                 haptic_if(prefs.haptics, 12);
                 ui_sound_if(prefs.ui_sounds, 0);
             }
             KeyAction::Down => {
-                *sub_focus = (*sub_focus + 1) % 9;
+                *sub_focus = (*sub_focus + 1) % 10;
                 haptic_if(prefs.haptics, 12);
                 ui_sound_if(prefs.ui_sounds, 0);
             }
@@ -3799,6 +4121,7 @@ fn handle_quick_key(
                         ui_sound_if(prefs.ui_sounds, 0);
                     } else {
                         *sub_focus = 0;
+                        *theme_scroll = 0;
                         *qsub = QuickSub::Customize;
                         anim.trigger_slide(1.0, prefs.animations);
                         haptic_if(prefs.haptics, 18);
@@ -3807,6 +4130,7 @@ fn handle_quick_key(
                 }
                 KeyAction::SoftRight | KeyAction::Tab => {
                     *sub_focus = 0;
+                    *theme_scroll = 0;
                     *qsub = QuickSub::Customize;
                     anim.trigger_slide(1.0, prefs.animations);
                     haptic_if(prefs.haptics, 18);
@@ -3826,6 +4150,7 @@ fn handle_quick_key(
         QuickSub::Customize => match act {
             KeyAction::Back => {
                 *sub_focus = 1;
+                *theme_scroll = 0;
                 *qsub = QuickSub::SettingsHub;
                 anim.trigger_slide(-1.0, prefs.animations);
                 haptic_if(prefs.haptics, 18);
@@ -3833,32 +4158,42 @@ fn handle_quick_key(
             }
             KeyAction::Up => {
                 let i = (*sub_focus).min(15);
-                *sub_focus = if i < 2 { i + 14 } else { i - 2 };
+                *sub_focus = if i == 0 { 15 } else { i - 1 };
+                if *sub_focus < *theme_scroll {
+                    *theme_scroll = *sub_focus;
+                } else if *sub_focus >= *theme_scroll + 7 {
+                    *theme_scroll = (*sub_focus).saturating_sub(6);
+                }
                 haptic_if(prefs.haptics, 12);
                 ui_sound_if(prefs.ui_sounds, 0);
             }
             KeyAction::Down => {
                 let i = (*sub_focus).min(15);
-                *sub_focus = (i + 2) % 16;
+                *sub_focus = (i + 1) % 16;
+                if *sub_focus < *theme_scroll {
+                    *theme_scroll = *sub_focus;
+                } else if *sub_focus >= *theme_scroll + 7 {
+                    *theme_scroll = (*sub_focus).saturating_sub(6);
+                }
                 haptic_if(prefs.haptics, 12);
                 ui_sound_if(prefs.ui_sounds, 0);
             }
-            KeyAction::Left | KeyAction::Right => {
+            KeyAction::Left => {
                 let i = (*sub_focus).min(15);
-                *sub_focus = i ^ 1;
-                haptic_if(prefs.haptics, 12);
+                apply_customize_step(i, -1, prefs, anim);
+                haptic_if(prefs.haptics, 18);
                 ui_sound_if(prefs.ui_sounds, 0);
+            }
+            KeyAction::Right | KeyAction::Enter => {
+                let i = (*sub_focus).min(15);
+                apply_customize_step(i, 1, prefs, anim);
+                haptic_if(prefs.haptics, 20);
+                ui_sound_if(prefs.ui_sounds, 1);
             }
             KeyAction::SoftRight | KeyAction::Tab => {
                 prefs.reset_customization();
                 prefs.save();
                 haptic_if(prefs.haptics, 26);
-                ui_sound_if(prefs.ui_sounds, 1);
-            }
-            KeyAction::Enter => {
-                let i = (*sub_focus).min(15);
-                apply_customize_toggle(i, prefs, anim);
-                haptic_if(prefs.haptics, 22);
                 ui_sound_if(prefs.ui_sounds, 1);
             }
             _ => {}
@@ -4295,6 +4630,114 @@ fn handle_quick_key(
             }
             _ => {}
         },
+        QuickSub::Security => match act {
+            KeyAction::Back => {
+                *qsub = QuickSub::SettingsHub;
+                *sub_focus = 8;
+                anim.trigger_slide(-1.0, prefs.animations);
+                haptic_if(prefs.haptics, 18);
+                ui_sound_if(prefs.ui_sounds, 2);
+            }
+            KeyAction::Up => {
+                *sub_focus = (*sub_focus + 3) % 4;
+                haptic_if(prefs.haptics, 12);
+                ui_sound_if(prefs.ui_sounds, 0);
+            }
+            KeyAction::Down => {
+                *sub_focus = (*sub_focus + 1) % 4;
+                haptic_if(prefs.haptics, 12);
+                ui_sound_if(prefs.ui_sounds, 0);
+            }
+            KeyAction::Left => {
+                if *sub_focus == 0 {
+                    let next = lock_ui.cfg.mode.step(-1);
+                    lock_ui.open_setup(next);
+                    haptic_if(prefs.haptics, 20);
+                    ui_sound_if(prefs.ui_sounds, 1);
+                } else if *sub_focus == 2 {
+                    lock_ui.cfg.lock_on_open = !lock_ui.cfg.lock_on_open;
+                    lock_ui.cfg.save();
+                    haptic_if(prefs.haptics, 18);
+                    ui_sound_if(prefs.ui_sounds, 1);
+                }
+            }
+            KeyAction::Right | KeyAction::Enter => {
+                apply_security_row(*sub_focus, lock_ui, prefs);
+            }
+            _ => {}
+        },
+    }
+}
+
+fn apply_security_row(row: usize, lock_ui: &mut LockUiState, prefs: &Prefs) {
+    haptic_if(prefs.haptics, 22);
+    ui_sound_if(prefs.ui_sounds, 1);
+    match row {
+        0 => {
+            let next = lock_ui.cfg.mode.step(1);
+            lock_ui.open_setup(next);
+        }
+        1 => {
+            let mode = if lock_ui.cfg.mode == LockMode::Off {
+                LockMode::Pin
+            } else {
+                lock_ui.cfg.mode
+            };
+            lock_ui.open_setup(mode);
+        }
+        2 => {
+            lock_ui.cfg.lock_on_open = !lock_ui.cfg.lock_on_open;
+            lock_ui.cfg.save();
+        }
+        _ => {
+            if lock_ui.cfg.is_armed() {
+                lock_ui.open_unlock();
+            } else {
+                lock_ui.open_setup(LockMode::Pin);
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_security_tap(
+    x: f32,
+    y: f32,
+    w: f32,
+    prefs: &Prefs,
+    qsub: &mut QuickSub,
+    sub_focus: &mut usize,
+    lock_ui: &mut LockUiState,
+    anim: &mut UiAnim,
+) {
+    if y <= 50.0 && x < 106.0 {
+        haptic_if(prefs.haptics, 18);
+        ui_sound_if(prefs.ui_sounds, 2);
+        *qsub = QuickSub::SettingsHub;
+        *sub_focus = 8;
+        anim.trigger_slide(-1.0, prefs.animations);
+        return;
+    }
+    for row in 0..4 {
+        let r = RectF {
+            x: 16.0,
+            y: 148.0 + (row as f32) * 62.0,
+            w: w - 32.0,
+            h: 54.0,
+        };
+        if r.contains(x, y) {
+            *sub_focus = row;
+            anim.trigger_flash(r, prefs.animations);
+            if row == 0 && x < w * 0.35 {
+                let prev = lock_ui.cfg.mode.step(-1);
+                lock_ui.open_setup(prev);
+                haptic_if(prefs.haptics, 20);
+                ui_sound_if(prefs.ui_sounds, 1);
+            } else {
+                apply_security_row(row, lock_ui, prefs);
+            }
+            return;
+        }
     }
 }
 
@@ -4513,27 +4956,37 @@ fn handle_bt_list_tap(
     }
 }
 
-fn apply_customize_toggle(i: usize, prefs: &mut Prefs, anim: &mut UiAnim) {
+fn step_mod(cur: u8, delta: i8, m: u8) -> u8 {
+    (((cur % m) as i16 + (delta as i16) + (m as i16)) % (m as i16)) as u8
+}
+
+fn apply_customize_step(i: usize, delta: i8, prefs: &mut Prefs, anim: &mut UiAnim) {
     match i {
-        0 => prefs.icon_pack = (prefs.icon_pack + 1) % 8,
-        1 => prefs.icon_shape = (prefs.icon_shape + 1) % 5,
-        2 => prefs.icon_style = (prefs.icon_style + 1) % 5,
-        3 => prefs.accent_override = (prefs.accent_override + 1) % 7,
-        4 => prefs.font_style = prefs.font_style.next(),
-        5 => prefs.bg_pattern = (prefs.bg_pattern + 1) % 4,
+        0 => prefs.icon_pack = step_mod(prefs.icon_pack, delta, 9),
+        1 => prefs.icon_shape = step_mod(prefs.icon_shape, delta, 5),
+        2 => prefs.icon_style = step_mod(prefs.icon_style, delta, 5),
+        3 => prefs.accent_override = step_mod(prefs.accent_override, delta, 7),
+        4 => {
+            prefs.font_style = if delta < 0 {
+                prefs.font_style.prev()
+            } else {
+                prefs.font_style.next()
+            };
+        }
+        5 => prefs.bg_pattern = step_mod(prefs.bg_pattern, delta, 4),
         6 => prefs.sharp_corners = !prefs.sharp_corners,
         7 => prefs.bold_borders = !prefs.bold_borders,
         8 => {
-            prefs.text_scale = (prefs.text_scale + 1) % 5;
+            prefs.text_scale = step_mod(prefs.text_scale, delta, 5);
             prefs.large_text = prefs.text_scale >= 2;
         }
-        9 => prefs.ui_scale = (prefs.ui_scale + 1) % 5,
-        10 => prefs.home_grid = (prefs.home_grid + 1) % 5,
+        9 => prefs.ui_scale = step_mod(prefs.ui_scale, delta, 5),
+        10 => prefs.home_grid = step_mod(prefs.home_grid, delta, 5),
         11 => prefs.home_scroll_horiz = !prefs.home_scroll_horiz,
         12 => {
-            prefs.cycle_anim_style();
+            prefs.step_anim_style(delta);
             anim.style = prefs.anim_style;
-            anim.trigger_slide(1.0, prefs.animations);
+            anim.trigger_slide(if delta < 0 { -1.0 } else { 1.0 }, prefs.animations);
         }
         13 => prefs.clock_24h = !prefs.clock_24h,
         14 => prefs.haptics = !prefs.haptics,
@@ -4566,6 +5019,7 @@ fn handle_themes_tap(
             haptic_if(prefs.haptics, 20);
             ui_sound_if(prefs.ui_sounds, 1);
             *sub_focus = 0;
+            *theme_scroll = 0;
             *qsub = QuickSub::Customize;
             anim.trigger_slide(1.0, prefs.animations);
             return;
@@ -4614,6 +5068,7 @@ fn handle_customize_tap(
     prefs: &mut Prefs,
     qsub: &mut QuickSub,
     sub_focus: &mut usize,
+    cust_scroll: &mut usize,
     anim: &mut UiAnim,
 ) {
     if y <= 56.0 {
@@ -4621,6 +5076,7 @@ fn handle_customize_tap(
             haptic_if(prefs.haptics, 20);
             ui_sound_if(prefs.ui_sounds, 2);
             *sub_focus = 1;
+            *cust_scroll = 0;
             *qsub = QuickSub::SettingsHub;
             anim.trigger_slide(-1.0, prefs.animations);
             return;
@@ -4633,24 +5089,41 @@ fn handle_customize_tap(
             return;
         }
     }
-    let tw = (w - 42.0) / 2.0;
-    for i in 0..16 {
-        let col = i % 2;
-        let row = i / 2;
+    let total = 16usize;
+    let scroll = (*cust_scroll).min(total.saturating_sub(7));
+    for row in 0..7 {
+        let i = scroll + row;
+        if i >= total {
+            break;
+        }
         let r = RectF {
-            x: 16.0 + (col as f32) * (tw + 10.0),
-            y: 62.0 + (row as f32) * 56.0,
-            w: tw,
-            h: 48.0,
+            x: 16.0,
+            y: 74.0 + (row as f32) * 56.0,
+            w: w - 32.0,
+            h: 50.0,
         };
         if r.contains(x, y) {
             *sub_focus = i;
-            apply_customize_toggle(i, prefs, anim);
-            haptic_if(prefs.haptics, 20);
-            ui_sound_if(prefs.ui_sounds, 1);
+            // Left stepper button (<) steps backward (-1); right stepper (>) or body steps forward (+1)
+            let prev_btn = RectF { x: w - 216.0, y: r.y, w: 48.0, h: r.h };
+            let delta = if prev_btn.contains(x, y) { -1 } else { 1 };
+            apply_customize_step(i, delta, prefs, anim);
+            haptic_if(prefs.haptics, 18);
+            ui_sound_if(prefs.ui_sounds, if delta < 0 { 0 } else { 1 });
             anim.trigger_flash(r, prefs.animations);
             return;
         }
+    }
+    // Page controls at bottom (y: 472..526)
+    if y >= 470.0 && y <= 530.0 {
+        haptic_if(prefs.haptics, 16);
+        ui_sound_if(prefs.ui_sounds, 0);
+        if x < w * 0.42 {
+            *cust_scroll = scroll.saturating_sub(7);
+        } else if x > w * 0.58 && scroll + 7 < total {
+            *cust_scroll = (scroll + 7).min(total.saturating_sub(7));
+        }
+        *sub_focus = (*cust_scroll).min(total - 1);
     }
 }
 
@@ -4881,7 +5354,7 @@ fn handle_dialer_tap(
     anim: &mut UiAnim,
 ) {
     let sms_r = RectF { x: w - 90.0, y: 12.0, w: 74.0, h: 32.0 };
-    let ct_r = RectF { x: w - 182.0, y: 12.0, w: 86.0, h: 32.0 };
+    let ct_r = RectF { x: w - 188.0, y: 12.0, w: 92.0, h: 32.0 };
     if sms_r.contains(x, y) {
         haptic_if(prefs.haptics, 24);
         ui_sound_if(prefs.ui_sounds, 1);
@@ -4915,12 +5388,17 @@ fn handle_dialer_tap(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_dialer_key(
     act: KeyAction,
     state: &Arc<Mutex<SysState>>,
     tab: &mut Tab,
     dial_num: &mut String,
     dial_focus: &mut Option<usize>,
+    phone_history_open: &mut bool,
+    call_history: &mut Vec<CallLogEntry>,
+    history_focus: &mut usize,
+    history_scroll: &mut usize,
     prefs: &Prefs,
     anim: &mut UiAnim,
     w: f32,
@@ -4939,9 +5417,10 @@ fn handle_dialer_key(
         }
         KeyAction::Up => {
             *dial_focus = match *dial_focus {
-                None => Some(16),
-                Some(15 | 16) => Some(13),
-                Some(0 | 1) => Some(16),
+                None => Some(17),
+                Some(15 | 16 | 17) => Some(13),
+                Some(0) => Some(17),
+                Some(1) => Some(16),
                 Some(2) => Some(15),
                 Some(cur) => Some(cur - 3),
             };
@@ -4951,9 +5430,11 @@ fn handle_dialer_key(
         KeyAction::Down => {
             *dial_focus = match *dial_focus {
                 None => Some(1),
+                Some(17) => Some(0),
                 Some(16) => Some(1),
                 Some(15) => Some(2),
-                Some(12 | 13) => Some(16),
+                Some(12) => Some(17),
+                Some(13) => Some(16),
                 Some(14) => Some(15),
                 Some(cur) => Some(cur + 3),
             };
@@ -4963,8 +5444,9 @@ fn handle_dialer_key(
         KeyAction::Left => {
             let cur = dial_focus.unwrap_or(1);
             *dial_focus = match cur {
+                17 => Some(15),
+                16 => Some(17),
                 15 => Some(16),
-                16 => Some(15),
                 c => Some((c + 14) % 15),
             };
             haptic_if(prefs.haptics, 12);
@@ -4973,15 +5455,33 @@ fn handle_dialer_key(
         KeyAction::Right => {
             let cur = dial_focus.unwrap_or(0);
             *dial_focus = match cur {
-                15 => Some(16),
+                17 => Some(16),
                 16 => Some(15),
+                15 => Some(17),
                 c => Some((c + 1) % 15),
             };
             haptic_if(prefs.haptics, 12);
             ui_sound_if(prefs.ui_sounds, 0);
         }
+        KeyAction::SoftLeft | KeyAction::Tab => {
+            *call_history = load_call_history();
+            *history_focus = 0;
+            *history_scroll = 0;
+            *phone_history_open = true;
+            anim.trigger_slide(1.0, prefs.animations);
+            haptic_if(prefs.haptics, 20);
+            ui_sound_if(prefs.ui_sounds, 1);
+        }
         KeyAction::Enter => {
-            if *dial_focus == Some(15) {
+            if *dial_focus == Some(17) {
+                *call_history = load_call_history();
+                *history_focus = 0;
+                *history_scroll = 0;
+                *phone_history_open = true;
+                anim.trigger_slide(1.0, prefs.animations);
+                haptic_if(prefs.haptics, 22);
+                ui_sound_if(prefs.ui_sounds, 1);
+            } else if *dial_focus == Some(15) {
                 haptic_if(prefs.haptics, 24);
                 ui_sound_if(prefs.ui_sounds, 1);
                 sway_launch_or_focus(
@@ -5019,6 +5519,157 @@ fn handle_dialer_key(
                     }
                     haptic_if(prefs.haptics, 16);
                 }
+            }
+        }
+        _ => {}
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_call_history_tap(
+    x: f32,
+    y: f32,
+    w: f32,
+    state: &Arc<Mutex<SysState>>,
+    entries: &mut Vec<CallLogEntry>,
+    focus: &mut usize,
+    scroll: &mut usize,
+    open: &mut bool,
+    dial_num: &mut String,
+    prefs: &Prefs,
+    anim: &mut UiAnim,
+) {
+    if y <= 54.0 {
+        if x < 112.0 {
+            *open = false;
+            anim.trigger_slide(-1.0, prefs.animations);
+            haptic_if(prefs.haptics, 18);
+            ui_sound_if(prefs.ui_sounds, 2);
+            return;
+        } else if x > w - 104.0 && !entries.is_empty() {
+            clear_call_history();
+            entries.clear();
+            *focus = 0;
+            *scroll = 0;
+            haptic_if(prefs.haptics, 26);
+            ui_sound_if(prefs.ui_sounds, 2);
+            return;
+        }
+    }
+    let n = entries.len();
+    let sc = (*scroll).min(n.saturating_sub(7));
+    for row in 0..7 {
+        let idx = sc + row;
+        if idx >= n {
+            break;
+        }
+        let r = RectF {
+            x: 16.0,
+            y: 74.0 + (row as f32) * 58.0,
+            w: w - 32.0,
+            h: 52.0,
+        };
+        if r.contains(x, y) {
+            *focus = idx;
+            let num = entries[idx].number.clone();
+            *dial_num = num.clone();
+            *open = false;
+            haptic_if(prefs.haptics, 36);
+            ui_sound_if(prefs.ui_sounds, 1);
+            anim.trigger_flash(r, prefs.animations);
+            modem_dial(Arc::clone(state), num);
+            return;
+        }
+    }
+    // Bottom Prev / Next page controls
+    if y >= 480.0 && y <= 532.0 {
+        haptic_if(prefs.haptics, 16);
+        ui_sound_if(prefs.ui_sounds, 0);
+        if x < w * 0.42 {
+            *scroll = sc.saturating_sub(7);
+        } else if x > w * 0.58 && sc + 7 < n {
+            *scroll = (sc + 7).min(n.saturating_sub(7));
+        }
+        *focus = (*scroll).min(n.saturating_sub(1));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_call_history_key(
+    act: KeyAction,
+    state: &Arc<Mutex<SysState>>,
+    entries: &mut Vec<CallLogEntry>,
+    focus: &mut usize,
+    scroll: &mut usize,
+    open: &mut bool,
+    dial_num: &mut String,
+    prefs: &Prefs,
+    anim: &mut UiAnim,
+) {
+    let n = entries.len();
+    match act {
+        KeyAction::Back => {
+            *open = false;
+            anim.trigger_slide(-1.0, prefs.animations);
+            haptic_if(prefs.haptics, 18);
+            ui_sound_if(prefs.ui_sounds, 2);
+        }
+        KeyAction::Up => {
+            if n > 0 {
+                *focus = if *focus == 0 { n - 1 } else { *focus - 1 };
+                if *focus < *scroll {
+                    *scroll = *focus;
+                } else if *focus >= *scroll + 7 {
+                    *scroll = (*focus).saturating_sub(6);
+                }
+                haptic_if(prefs.haptics, 12);
+                ui_sound_if(prefs.ui_sounds, 0);
+            }
+        }
+        KeyAction::Down => {
+            if n > 0 {
+                *focus = (*focus + 1) % n;
+                if *focus < *scroll {
+                    *scroll = *focus;
+                } else if *focus >= *scroll + 7 {
+                    *scroll = (*focus).saturating_sub(6);
+                }
+                haptic_if(prefs.haptics, 12);
+                ui_sound_if(prefs.ui_sounds, 0);
+            }
+        }
+        KeyAction::Enter => {
+            if let Some(entry) = entries.get(*focus) {
+                let num = entry.number.clone();
+                *dial_num = num.clone();
+                *open = false;
+                haptic_if(prefs.haptics, 36);
+                ui_sound_if(prefs.ui_sounds, 1);
+                modem_dial(Arc::clone(state), num);
+            }
+        }
+        KeyAction::Backspace => {
+            if *focus < n {
+                delete_call_history_entry(*focus);
+                *entries = load_call_history();
+                if *focus >= entries.len() && !entries.is_empty() {
+                    *focus = entries.len() - 1;
+                }
+                if *scroll > *focus {
+                    *scroll = *focus;
+                }
+                haptic_if(prefs.haptics, 22);
+                ui_sound_if(prefs.ui_sounds, 2);
+            }
+        }
+        KeyAction::SoftRight | KeyAction::Tab => {
+            if n > 0 {
+                clear_call_history();
+                entries.clear();
+                *focus = 0;
+                *scroll = 0;
+                haptic_if(prefs.haptics, 28);
+                ui_sound_if(prefs.ui_sounds, 2);
             }
         }
         _ => {}
@@ -6502,14 +7153,15 @@ fn draw_settings_hub(
     st: &SysState,
     th: &Theme,
     prefs: &Prefs,
+    lock_ui: &LockUiState,
     focus: usize,
     w: f32,
     ox: f32,
 ) {
-    let ts = prefs.text_mult().min(1.10);
-    c.fill_rrect(16.0 + ox, 10.0, 84.0, 38.0, th.radius.min(10.0), th.surface_hi);
-    c.draw_text_centered(fonts, "< Home", 58.0 + ox, 34.0, 13.5, true, th.text);
-    c.draw_text_centered(fonts, "Settings", w * 0.5 + ox, 35.0, 18.0 * ts, true, th.accent);
+    let ts = prefs.text_mult().min(1.06);
+    c.fill_rrect(16.0 + ox, 10.0, 84.0, 36.0, th.radius.min(10.0), th.surface_hi);
+    c.draw_text_centered(fonts, "< Home", 58.0 + ox, 33.0, 13.5, true, th.text);
+    c.draw_text_centered(fonts, "Settings", w * 0.5 + ox, 34.0, 17.5 * ts, true, th.accent);
 
     let scroll_lbl = if prefs.home_scroll_horiz { "Horiz" } else { "Vert" };
     let wifi_sub = if !st.wifi_ssid.is_empty() {
@@ -6529,8 +7181,17 @@ fn draw_settings_hub(
     } else {
         format!("SIM & Mobile Data ({})", if st.cell_data_on { "ON" } else { "OFF" })
     };
+    let lock_sub = if lock_ui.cfg.is_armed() {
+        format!(
+            "{}  •  On Open: {}",
+            lock_ui.cfg.mode.label(),
+            if lock_ui.cfg.lock_on_open { "ON" } else { "OFF" }
+        )
+    } else {
+        "Off — PIN, Pattern, or D-Pad".into()
+    };
 
-    let rows: [(&str, &str, String, Rgba); 9] = [
+    let rows: [(&str, &str, String, Rgba); 10] = [
         (
             "palette",
             "Themes",
@@ -6583,6 +7244,7 @@ fn draw_settings_hub(
             ),
             th.info,
         ),
+        ("lock", "Security & Lock Screen", lock_sub, th.purple),
         (
             "system",
             "System & Power",
@@ -6592,24 +7254,138 @@ fn draw_settings_hub(
     ];
 
     for (idx, (icon, title, sub, col)) in rows.iter().enumerate() {
-        let y = 56.0 + (idx as f32) * 52.0;
+        let y = 54.0 + (idx as f32) * 47.0;
         let foc = idx == focus;
         let bg = if foc { th.surface_hi } else { th.surface };
-        c.fill_rrect(16.0 + ox, y, w - 32.0, 46.0, th.radius, bg);
+        c.fill_rrect(16.0 + ox, y, w - 32.0, 42.0, th.radius, bg);
         c.stroke_rrect(
             16.0 + ox,
             y,
             w - 32.0,
-            46.0,
+            42.0,
             th.radius,
             if foc { 2.0 } else { th.border_w },
             if foc { th.accent } else { th.border },
         );
-        c.draw_icon_themed(icon, 38.0 + ox, y + 23.0, 20.0, *col, bg, th.accent);
-        c.draw_text(fonts, title, 60.0 + ox, y + 21.0, 13.8 * ts, true, th.text);
-        c.draw_text(fonts, &truncate(sub, 40), 60.0 + ox, y + 38.0, 10.6 * ts, false, th.muted);
-        c.draw_text_right(fonts, ">", w - 28.0 + ox, y + 29.0, 15.0, true, th.muted);
+        c.draw_icon_themed(icon, 36.0 + ox, y + 21.0, 18.0, *col, bg, th.accent);
+        c.draw_text(fonts, title, 58.0 + ox, y + 19.0, 13.2 * ts, true, th.text);
+        c.draw_text(fonts, &truncate(sub, 42), 58.0 + ox, y + 35.0, 10.2 * ts, false, th.muted);
+        c.draw_text_right(fonts, ">", w - 28.0 + ox, y + 27.0, 14.5, true, th.muted);
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_security_view(
+    c: &mut Canvas,
+    fonts: &mut FontCache,
+    th: &Theme,
+    prefs: &Prefs,
+    lock_ui: &LockUiState,
+    focus: usize,
+    w: f32,
+    ox: f32,
+) {
+    let ts = prefs.text_mult().min(1.08);
+    c.fill_rrect(16.0 + ox, 10.0, 96.0, 36.0, th.radius.min(10.0), th.surface_hi);
+    c.draw_text_centered(fonts, "< Settings", 64.0 + ox, 33.0, 13.0, true, th.text);
+    c.draw_text_centered(fonts, "Security & Lock", w * 0.5 + 24.0 + ox, 34.0, 17.0 * ts, true, th.accent);
+
+    // Status card
+    let armed = lock_ui.cfg.is_armed();
+    c.fill_rrect(16.0 + ox, 58.0, w - 32.0, 74.0, th.radius, th.surface);
+    c.stroke_rrect(16.0 + ox, 58.0, w - 32.0, 74.0, th.radius, 1.5, if armed { th.ok } else { th.border });
+    c.draw_icon_themed(
+        "lock",
+        42.0 + ox,
+        95.0,
+        24.0,
+        if armed { th.ok } else { th.muted },
+        th.surface,
+        th.accent,
+    );
+    c.draw_text(
+        fonts,
+        if armed { "Privacy Lock Armed" } else { "Privacy Lock Disabled" },
+        68.0 + ox,
+        88.0,
+        15.0 * ts,
+        true,
+        if armed { th.ok } else { th.text },
+    );
+    c.draw_text(
+        fonts,
+        if armed {
+            "Triggers when opening flip lid or Lock Now"
+        } else {
+            "Choose PIN, Touch Pattern, or D-Pad Combo"
+        },
+        68.0 + ox,
+        112.0,
+        11.2 * ts,
+        false,
+        th.muted,
+    );
+
+    let rows: [(&str, String, Rgba); 4] = [
+        (
+            "Lock Type",
+            format!("< {} >", lock_ui.cfg.mode.label()),
+            th.accent,
+        ),
+        (
+            "Set / Change Code",
+            if armed { "Update code".into() } else { "Configure PIN".into() },
+            th.purple,
+        ),
+        (
+            "Lock When Flip Opens",
+            if lock_ui.cfg.lock_on_open { "ON".into() } else { "OFF".into() },
+            if lock_ui.cfg.lock_on_open { th.ok } else { th.muted },
+        ),
+        (
+            "Lock Now",
+            if armed { "Test Lock Screen >".into() } else { "Set a lock first".into() },
+            if armed { th.info } else { th.muted },
+        ),
+    ];
+
+    for (idx, (title, val, col)) in rows.iter().enumerate() {
+        let y = 148.0 + (idx as f32) * 62.0;
+        let foc = idx == focus;
+        let bg = if foc { th.surface_hi } else { th.surface };
+        c.fill_rrect(16.0 + ox, y, w - 32.0, 54.0, th.radius, bg);
+        c.stroke_rrect(
+            16.0 + ox,
+            y,
+            w - 32.0,
+            54.0,
+            th.radius,
+            if foc { 2.0 } else { th.border_w },
+            if foc { th.accent } else { th.border },
+        );
+        c.draw_text(fonts, title, 30.0 + ox, y + 32.0, 14.0 * ts, true, th.text);
+        c.draw_text_right(fonts, val, w - 28.0 + ox, y + 32.0, 13.0 * ts, true, *col);
+    }
+
+    // In-call proximity / light sensor ear-guard status info
+    let sensor_txt = match read_prox_and_light() {
+        Some((p, l)) if p >= 0 && l >= 0 => format!("In-call Ear Guard: Active (Prox {} • Light {})", p, l),
+        Some((p, _)) if p >= 0 => format!("In-call Ear Guard: Active (Prox {})", p),
+        Some((_, l)) if l >= 0 => format!("In-call Ear Guard: Light sensor ({} lux)", l),
+        _ => "In-call Ear Guard: Waiting for ALS/PS sensor".into(),
+    };
+    c.fill_rrect(16.0 + ox, 408.0, w - 32.0, 56.0, th.radius, th.surface);
+    c.stroke_rrect(16.0 + ox, 408.0, w - 32.0, 56.0, th.radius, th.border_w, th.border);
+    c.draw_text(fonts, &sensor_txt, 28.0 + ox, 432.0, 11.4 * ts, true, th.info);
+    c.draw_text(
+        fonts,
+        "Blanks screen & blocks ear touches during handset calls",
+        28.0 + ox,
+        452.0,
+        10.5 * ts,
+        false,
+        th.muted,
+    );
 }
 
 fn draw_slider(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, frac: f32, col: Rgba, th: &Theme) {
@@ -6736,6 +7512,7 @@ fn draw_customize_view(
     th: &Theme,
     prefs: &Prefs,
     focus: usize,
+    cust_scroll: usize,
     w: f32,
     ox: f32,
 ) {
@@ -6746,7 +7523,16 @@ fn draw_customize_view(
     c.stroke_rrect(w - 110.0 + ox, 10.0, 94.0, 38.0, th.radius.min(10.0), 1.2, th.danger);
     c.draw_text_centered(fonts, "Defaults", w - 63.0 + ox, 34.0, 12.5, true, th.danger);
 
-    let tw = (w - 42.0) / 2.0;
+    c.draw_text_centered(
+        fonts,
+        "Up/Down: Select  •  Left / Right (< >): Prev / Next",
+        w * 0.5 + ox,
+        64.0,
+        11.0,
+        false,
+        th.muted,
+    );
+
     let items: [(&str, &str, bool); 16] = [
         ("Icon Pack", prefs.icon_pack_label(), prefs.icon_pack != 0),
         ("Icon Shape", if prefs.icon_shape == 0 { "Auto" } else { prefs.icon_shape_label() }, prefs.icon_shape != 0),
@@ -6766,32 +7552,104 @@ fn draw_customize_view(
         ("UI Sounds", if prefs.ui_sounds { "ON" } else { "OFF" }, prefs.ui_sounds),
     ];
 
-    for (i, (k, v, custom)) in items.iter().enumerate() {
-        let col = i % 2;
-        let row = i / 2;
-        let rx = 16.0 + ox + (col as f32) * (tw + 10.0);
-        let ry = 62.0 + (row as f32) * 56.0;
+    let total = items.len();
+    let scroll = cust_scroll.min(total.saturating_sub(7));
+    for row in 0..7 {
+        let i = scroll + row;
+        if i >= total {
+            break;
+        }
+        let (k, v, custom) = items[i];
+        let rx = 16.0 + ox;
+        let ry = 74.0 + (row as f32) * 56.0;
+        let rw = w - 32.0;
         let is_foc = i == focus;
         c.fill_rrect(
             rx,
             ry,
-            tw,
-            48.0,
+            rw,
+            50.0,
             th.radius.min(10.0),
-            if is_foc || *custom { th.surface_hi } else { th.surface },
+            if is_foc || custom { th.surface_hi } else { th.surface },
         );
         c.stroke_rrect(
             rx,
             ry,
-            tw,
-            48.0,
+            rw,
+            50.0,
             th.radius.min(10.0),
             if is_foc { 2.0 } else { th.border_w },
-            if is_foc || *custom { th.accent } else { th.border },
+            if is_foc || custom { th.accent } else { th.border },
         );
-        c.draw_text(fonts, k, rx + 10.0, ry + 19.0, 11.2, true, th.muted);
-        c.draw_text(fonts, &truncate(v, 18), rx + 10.0, ry + 39.0, 13.5, true, if *custom { th.accent } else { th.text });
+        c.draw_text(fonts, k, rx + 14.0, ry + 30.0, 14.0, true, if is_foc { th.accent } else { th.text });
+
+        // Bidirectional value stepper: [ < ]   Value   [ > ]
+        let prev_x = w - 216.0 + ox;
+        let next_x = w - 58.0 + ox;
+        let val_cx = w - 116.0 + ox;
+        c.fill_rrect(prev_x, ry + 9.0, 34.0, 32.0, th.radius_sm, th.surface);
+        c.stroke_rrect(prev_x, ry + 9.0, 34.0, 32.0, th.radius_sm, 1.0, if is_foc { th.accent } else { th.border });
+        c.draw_text_centered(fonts, "<", prev_x + 17.0, ry + 30.0, 15.0, true, if is_foc { th.accent } else { th.text });
+
+        c.draw_text_centered(
+            fonts,
+            &truncate(v, 16),
+            val_cx,
+            ry + 30.0,
+            13.0,
+            true,
+            if custom { th.accent } else { th.text },
+        );
+
+        c.fill_rrect(next_x, ry + 9.0, 34.0, 32.0, th.radius_sm, th.surface);
+        c.stroke_rrect(next_x, ry + 9.0, 34.0, 32.0, th.radius_sm, 1.0, if is_foc { th.accent } else { th.border });
+        c.draw_text_centered(fonts, ">", next_x + 17.0, ry + 30.0, 15.0, true, if is_foc { th.accent } else { th.text });
     }
+
+    // Bottom pager bar
+    let py = 474.0;
+    let bw = (w - 150.0) * 0.5;
+    c.fill_rrect(16.0 + ox, py, bw, 40.0, th.radius_sm, th.surface);
+    c.stroke_rrect(16.0 + ox, py, bw, 40.0, th.radius_sm, 1.2, if scroll > 0 { th.accent } else { th.border });
+    c.draw_text_centered(
+        fonts,
+        "< Prev",
+        16.0 + ox + bw * 0.5,
+        py + 25.0,
+        13.0,
+        true,
+        if scroll > 0 { th.accent } else { th.muted },
+    );
+
+    c.draw_text_centered(
+        fonts,
+        &format!("{}-{} / {}", scroll + 1, (scroll + 7).min(total), total),
+        w * 0.5 + ox,
+        py + 25.0,
+        12.5,
+        true,
+        th.muted,
+    );
+
+    c.fill_rrect(w - 16.0 - bw + ox, py, bw, 40.0, th.radius_sm, th.surface);
+    c.stroke_rrect(
+        w - 16.0 - bw + ox,
+        py,
+        bw,
+        40.0,
+        th.radius_sm,
+        1.2,
+        if scroll + 7 < total { th.accent } else { th.border },
+    );
+    c.draw_text_centered(
+        fonts,
+        "Next >",
+        w - 16.0 - bw * 0.5 + ox,
+        py + 25.0,
+        13.0,
+        true,
+        if scroll + 7 < total { th.accent } else { th.muted },
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -7210,6 +8068,164 @@ fn draw_bt_list(
     }
 }
 
+fn format_call_dur(secs: u64) -> String {
+    if secs == 0 {
+        return "0s".into();
+    }
+    let m = secs / 60;
+    let s = secs % 60;
+    if m > 0 {
+        format!("{}m {:02}s", m, s)
+    } else {
+        format!("{}s", s)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_call_history(
+    c: &mut Canvas,
+    fonts: &mut FontCache,
+    th: &Theme,
+    entries: &[CallLogEntry],
+    focus: usize,
+    scroll: usize,
+    w: f32,
+    ox: f32,
+) {
+    c.fill_rrect(16.0 + ox, 10.0, 92.0, 38.0, th.radius.min(10.0), th.surface_hi);
+    c.draw_text_centered(fonts, "< Dialer", 62.0 + ox, 34.0, 13.0, true, th.text);
+    c.draw_text_centered(
+        fonts,
+        &format!("Call History ({})", entries.len()),
+        w * 0.5 + ox,
+        35.0,
+        15.5,
+        true,
+        th.accent,
+    );
+    if !entries.is_empty() {
+        c.fill_rrect(w - 96.0 + ox, 10.0, 80.0, 38.0, th.radius.min(10.0), th.danger_dim);
+        c.stroke_rrect(w - 96.0 + ox, 10.0, 80.0, 38.0, th.radius.min(10.0), 1.2, th.danger);
+        c.draw_text_centered(fonts, "Clear", w - 56.0 + ox, 34.0, 12.5, true, th.danger);
+    }
+
+    c.draw_text_centered(
+        fonts,
+        "Tap / OK: Redial  •  Del: Remove  •  Back: Dialer",
+        w * 0.5 + ox,
+        64.0,
+        11.0,
+        false,
+        th.muted,
+    );
+
+    if entries.is_empty() {
+        c.fill_rrect(16.0 + ox, 120.0, w - 32.0, 110.0, th.radius, th.surface);
+        c.stroke_rrect(16.0 + ox, 120.0, w - 32.0, 110.0, th.radius, th.border_w, th.border);
+        c.draw_text_centered(
+            fonts,
+            "No calls yet",
+            w * 0.5 + ox,
+            168.0,
+            16.5,
+            true,
+            th.text,
+        );
+        c.draw_text_centered(
+            fonts,
+            "Outgoing, incoming & missed calls appear here",
+            w * 0.5 + ox,
+            196.0,
+            12.0,
+            false,
+            th.muted,
+        );
+        return;
+    }
+
+    let n = entries.len();
+    let sc = scroll.min(n.saturating_sub(7));
+    for row in 0..7 {
+        let idx = sc + row;
+        if idx >= n {
+            break;
+        }
+        let e = &entries[idx];
+        let ry = 74.0 + (row as f32) * 58.0;
+        let is_foc = idx == focus;
+        c.fill_rrect(
+            16.0 + ox,
+            ry,
+            w - 32.0,
+            52.0,
+            th.radius.min(12.0),
+            if is_foc { th.surface_hi } else { th.surface },
+        );
+        c.stroke_rrect(
+            16.0 + ox,
+            ry,
+            w - 32.0,
+            52.0,
+            th.radius.min(12.0),
+            if is_foc { 2.0 } else { th.border_w },
+            if is_foc { th.accent } else { th.border },
+        );
+
+        let (tag, col, bg) = match e.direction.as_str() {
+            "in" => ("IN", th.info, th.info_dim),
+            "missed" => ("MISS", th.danger, th.danger_dim),
+            _ => ("OUT", th.ok, th.ok_dim),
+        };
+        c.fill_rrect(24.0 + ox, ry + 11.0, 48.0, 30.0, th.radius_sm, bg);
+        c.stroke_rrect(24.0 + ox, ry + 11.0, 48.0, 30.0, th.radius_sm, 1.0, col);
+        c.draw_text_centered(fonts, tag, 48.0 + ox, ry + 31.0, 11.0, true, col);
+
+        let primary = if e.name.is_empty() { &e.number } else { &e.name };
+        c.draw_text(
+            fonts,
+            &truncate(primary, 20),
+            82.0 + ox,
+            ry + 23.0,
+            14.5,
+            true,
+            if e.direction == "missed" { th.danger } else { th.text },
+        );
+        let sub = if e.name.is_empty() {
+            if e.direction == "missed" {
+                "Missed call".to_string()
+            } else {
+                format_call_dur(e.duration_secs)
+            }
+        } else {
+            format!("{} • {}", e.number, format_call_dur(e.duration_secs))
+        };
+        c.draw_text(fonts, &truncate(&sub, 24), 82.0 + ox, ry + 42.0, 11.2, false, th.muted);
+
+        c.draw_text_right(fonts, &e.timestamp, w - 26.0 + ox, ry + 23.0, 11.5, true, th.muted);
+        c.draw_text_right(
+            fonts,
+            if e.direction == "missed" { "Missed" } else { "Call >" },
+            w - 26.0 + ox,
+            ry + 42.0,
+            11.5,
+            true,
+            if e.direction == "missed" { th.danger } else { th.ok },
+        );
+    }
+
+    if n > 7 {
+        let py = 482.0;
+        let bw = (w - 150.0) * 0.5;
+        c.fill_rrect(16.0 + ox, py, bw, 38.0, th.radius_sm, th.surface);
+        c.stroke_rrect(16.0 + ox, py, bw, 38.0, th.radius_sm, 1.2, if sc > 0 { th.accent } else { th.border });
+        c.draw_text_centered(fonts, "< Newer", 16.0 + ox + bw * 0.5, py + 24.0, 12.5, true, if sc > 0 { th.accent } else { th.muted });
+        c.draw_text_centered(fonts, &format!("{}-{} / {}", sc + 1, (sc + 7).min(n), n), w * 0.5 + ox, py + 24.0, 12.0, true, th.muted);
+        c.fill_rrect(w - 16.0 - bw + ox, py, bw, 38.0, th.radius_sm, th.surface);
+        c.stroke_rrect(w - 16.0 - bw + ox, py, bw, 38.0, th.radius_sm, 1.2, if sc + 7 < n { th.accent } else { th.border });
+        c.draw_text_centered(fonts, "Older >", w - 16.0 - bw * 0.5 + ox, py + 24.0, 12.5, true, if sc + 7 < n { th.accent } else { th.muted });
+    }
+}
+
 fn draw_dialer(
     c: &mut Canvas,
     fonts: &mut FontCache,
@@ -7221,25 +8237,32 @@ fn draw_dialer(
     body_h: f32,
     ox: f32,
 ) {
-    // Modem status pill + quick Contacts & SMS buttons
-    c.fill_rrect(16.0 + ox, 12.0, w - 204.0, 32.0, th.radius.min(10.0), th.surface);
-    c.stroke_rrect(16.0 + ox, 12.0, w - 204.0, 32.0, th.radius.min(10.0), th.border_w, th.border);
+    // Modem status pill + quick Recents, Contacts & SMS buttons
+    let mod_w = (w - 344.0).max(96.0);
+    c.fill_rrect(16.0 + ox, 12.0, mod_w, 32.0, th.radius.min(10.0), th.surface);
+    c.stroke_rrect(16.0 + ox, 12.0, mod_w, 32.0, th.radius.min(10.0), th.border_w, th.border);
     c.draw_text_centered(
         fonts,
-        &truncate(&st.modem_summary, 20),
-        16.0 + ox + (w - 204.0) * 0.5,
+        &truncate(&st.modem_summary, 14),
+        16.0 + ox + mod_w * 0.5,
         33.0,
-        12.0,
+        11.2,
         true,
         if st.modem_state == "registered" { th.ok } else { th.accent },
     );
-    c.fill_rrect(w - 182.0 + ox, 12.0, 86.0, 32.0, th.radius.min(10.0), th.accent_dim);
-    c.stroke_rrect(w - 182.0 + ox, 12.0, 86.0, 32.0, th.radius.min(10.0), th.border_w, th.accent);
-    c.draw_text_centered(fonts, "Contacts", w - 139.0 + ox, 33.0, 12.0, true, th.accent);
+
+    let rec_x = 22.0 + mod_w + ox;
+    c.fill_rrect(rec_x, 12.0, 94.0, 32.0, th.radius.min(10.0), th.ok_dim);
+    c.stroke_rrect(rec_x, 12.0, 94.0, 32.0, th.radius.min(10.0), th.border_w, th.ok);
+    c.draw_text_centered(fonts, "Recents", rec_x + 47.0, 33.0, 11.8, true, th.ok);
+
+    c.fill_rrect(w - 188.0 + ox, 12.0, 92.0, 32.0, th.radius.min(10.0), th.accent_dim);
+    c.stroke_rrect(w - 188.0 + ox, 12.0, 92.0, 32.0, th.radius.min(10.0), th.border_w, th.accent);
+    c.draw_text_centered(fonts, "Contacts", w - 142.0 + ox, 33.0, 11.8, true, th.accent);
 
     c.fill_rrect(w - 90.0 + ox, 12.0, 74.0, 32.0, th.radius.min(10.0), th.info_dim);
     c.stroke_rrect(w - 90.0 + ox, 12.0, 74.0, 32.0, th.radius.min(10.0), th.border_w, th.info);
-    c.draw_text_centered(fonts, "SMS >", w - 53.0 + ox, 33.0, 12.5, true, th.info);
+    c.draw_text_centered(fonts, "SMS >", w - 53.0 + ox, 33.0, 12.0, true, th.info);
 
     // Number display
     c.fill_rrect(16.0 + ox, 54.0, w - 32.0, 76.0, th.radius, th.surface);

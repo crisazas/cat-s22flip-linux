@@ -939,6 +939,12 @@ impl Canvas {
                 self.fill_rrect(cx - s * 0.34, cy + s * 0.12, s * 0.68, s * 0.10, s * 0.05, color);
                 self.fill_circle(cx, cy + s * 0.30, s * 0.09, accent);
             }
+            "lock" => {
+                self.stroke_circle(cx, cy - s * 0.14, s * 0.19, s * 0.08, color);
+                self.fill_rrect(cx - s * 0.30, cy - s * 0.06, s * 0.60, s * 0.44, s * 0.10, color);
+                self.fill_circle(cx, cy + s * 0.12, s * 0.08, cutout);
+                self.fill_rect(cx - s * 0.03, cy + s * 0.14, s * 0.06, s * 0.12, cutout);
+            }
             _ => {
                 // Clean diamond app badge for generic external Linux apps
                 self.stroke_rrect(cx - s * 0.34, cy - s * 0.34, s * 0.68, s * 0.68, s * 0.16, s * 0.08, color);

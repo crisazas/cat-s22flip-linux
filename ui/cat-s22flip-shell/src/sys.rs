@@ -2139,3 +2139,152 @@ pub fn spawn_auto_rotate_watcher() {
         }
     });
 }
+
+#[derive(Clone, Debug)]
+pub struct CallLogEntry {
+    pub timestamp: String,
+    pub direction: String, // "out" | "in" | "missed"
+    pub number: String,
+    pub name: String,
+    pub duration_secs: u64,
+}
+
+fn call_history_path() -> String {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
+    format!("{}/.config/cat-s22flip/call_history.tsv", home)
+}
+
+pub fn load_call_history() -> Vec<CallLogEntry> {
+    let Ok(raw) = fs::read_to_string(call_history_path()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() < 4 {
+            continue;
+        }
+        let timestamp = parts[0].trim().to_string();
+        let direction = parts[1].trim().to_string();
+        let number = parts[2].trim().to_string();
+        let name = if parts.len() >= 5 {
+            parts[3].trim().to_string()
+        } else {
+            String::new()
+        };
+        let dur_idx = if parts.len() >= 5 { 4 } else { 3 };
+        let duration_secs = parts[dur_idx].trim().parse::<u64>().unwrap_or(0);
+        if number.is_empty() {
+            continue;
+        }
+        out.push(CallLogEntry {
+            timestamp,
+            direction,
+            number,
+            name,
+            duration_secs,
+        });
+    }
+    out
+}
+
+fn save_call_history(entries: &[CallLogEntry]) {
+    let path = call_history_path();
+    if let Some(dir) = Path::new(&path).parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let mut buf = String::new();
+    for e in entries.iter().take(80) {
+        buf.push_str(&format!(
+            "{}\t{}\t{}\t{}\t{}\n",
+            e.timestamp.replace('\t', " "),
+            e.direction.replace('\t', " "),
+            e.number.replace('\t', " "),
+            e.name.replace('\t', " "),
+            e.duration_secs
+        ));
+    }
+    let _ = fs::write(path, buf);
+}
+
+pub fn append_call_history(direction: &str, number: &str, duration_secs: u64) {
+    let num = number.trim();
+    if num.is_empty() {
+        return;
+    }
+    let ts = run_out("date", &["+%m/%d %H:%M"]).trim().to_string();
+    let ts = if ts.is_empty() { "Recent".into() } else { ts };
+    let name = lookup_contact_name(num);
+    let mut entries = load_call_history();
+    entries.insert(
+        0,
+        CallLogEntry {
+            timestamp: ts,
+            direction: direction.to_string(),
+            number: num.to_string(),
+            name,
+            duration_secs,
+        },
+    );
+    entries.truncate(80);
+    save_call_history(&entries);
+}
+
+pub fn delete_call_history_entry(idx: usize) {
+    let mut entries = load_call_history();
+    if idx < entries.len() {
+        entries.remove(idx);
+        save_call_history(&entries);
+    }
+}
+
+pub fn clear_call_history() {
+    save_call_history(&[]);
+}
+
+/// Read live proximity & ambient light from IIO ALS/PS sensor (e.g. STK3310/STK3335 @ 0x48).
+/// Returns Some((prox_raw, light_raw)) when an ALS/PS IIO device is present.
+pub fn read_prox_and_light() -> Option<(i32, i32)> {
+    let entries = fs::read_dir("/sys/bus/iio/devices").ok()?;
+    for e in entries.flatten() {
+        let p = e.path();
+        let prox_p = p.join("in_proximity_raw");
+        let light_p = p.join("in_illuminance_raw");
+        if prox_p.exists() || light_p.exists() {
+            let prox = fs::read_to_string(&prox_p)
+                .ok()
+                .and_then(|s| s.trim().parse::<i32>().ok())
+                .unwrap_or(-1);
+            let light = fs::read_to_string(&light_p)
+                .ok()
+                .and_then(|s| s.trim().parse::<i32>().ok())
+                .unwrap_or(-1);
+            return Some((prox, light));
+        }
+    }
+    None
+}
+
+/// Blank or restore the main LCD backlight during an active ear-to-face call
+/// so cheek/ear contact never triggers accidental touches.
+pub fn set_call_ear_blank(blank: bool) {
+    let bl_path = "/sys/class/backlight/backlight/brightness";
+    let saved_path = "/tmp/cat-s22flip-call-ear-bl";
+    if blank {
+        if let Ok(cur) = fs::read_to_string(bl_path) {
+            let trimmed = cur.trim();
+            if trimmed.parse::<u32>().unwrap_or(0) > 0 {
+                let _ = fs::write(saved_path, format!("{}\n", trimmed));
+            }
+        }
+        let _ = fs::write(bl_path, "0\n");
+    } else {
+        let restore = fs::read_to_string(saved_path)
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .filter(|&v| v >= 8)
+            .unwrap_or(140);
+        let _ = fs::write(bl_path, format!("{}\n", restore));
+        let _ = fs::remove_file(saved_path);
+    }
+}

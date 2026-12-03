@@ -77,3 +77,14 @@ if [ -f "$CFG_DIR/prefs.conf" ]; then
 	[ "$pm" = "1" ] && perf_mode=1
 fi
 sudo -n /usr/local/bin/cat-s22flip-power wake-restore "$perf_mode" >/dev/null 2>&1 || true
+
+# If optional Privacy Lock Screen is enabled on lid-open (and no active call), lock shell immediately
+if [ -f "$CFG_DIR/lock.conf" ] && [ ! -f /tmp/cat-s22flip-call-route ]; then
+	lmode=$(sed -n 's/^mode=//p' "$CFG_DIR/lock.conf" 2>/dev/null | head -n 1)
+	lon=$(sed -n 's/^lock_on_open=//p' "$CFG_DIR/lock.conf" 2>/dev/null | head -n 1)
+	lhash=$(sed -n 's/^hash=//p' "$CFG_DIR/lock.conf" 2>/dev/null | head -n 1)
+	if [ -n "$lmode" ] && [ "$lmode" != "off" ] && [ "$lon" = "1" ] && [ -n "$lhash" ]; then
+		printf 'lock\n' > /tmp/cat-s22flip-shell.cmd 2>/dev/null || true
+		[ -n "${SWAYSOCK:-}" ] && swaymsg "workspace number 1" >/dev/null 2>&1 || true
+	fi
+fi

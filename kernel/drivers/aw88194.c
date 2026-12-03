@@ -750,7 +750,9 @@ static int aw88194_i2c_probe(struct i2c_client *i2c)
 		usleep_range(2000, 2200);
 	}
 	if (ret || id != AW88194_CHIPID) {
-		dev_err(&i2c->dev, "unexpected chipid 0x%04x (ret=%d)\n", id, ret);
+		dev_err(&i2c->dev,
+			"Unrecognized SmartPA chip ID 0x%04x (ret=%d; expected AW88194 0x%04x; possible AW883xx/variant)\n",
+			id, ret, AW88194_CHIPID);
 		return ret ? ret : -ENODEV;
 	}
 	aw->chipid = id;
