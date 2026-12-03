@@ -327,6 +327,10 @@ fn launch_desktop_exec(exec: &str) {
             "--messages" | "--sms" => sway_launch_or_focus("cat-s22flip-messages", bin, &["--messages"]),
             "--clock" | "--alarm" => sway_launch_or_focus("cat-s22flip-clock", bin, &["--clock"]),
             "--contacts" => sway_launch_or_focus("cat-s22flip-contacts", bin, &["--contacts"]),
+            "--maps" | "--gps" => sway_launch_or_focus("cat-s22flip-maps", bin, &["--maps"]),
+            "--notes" => sway_launch_or_focus("cat-s22flip-notes", bin, &["--notes"]),
+            "--recorder" | "--voice" => sway_launch_or_focus("cat-s22flip-recorder", bin, &["--recorder"]),
+            "--sensors" | "--level" => sway_launch_or_focus("cat-s22flip-sensors", bin, &["--sensors"]),
             "--settings" | "--quick" => {
                 send_shell_ipc("quick");
                 sway_cmd("workspace number 1");

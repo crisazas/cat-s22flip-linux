@@ -6,10 +6,11 @@ KBD_BL="/sys/class/leds/white:kbd_backlight/brightness"
 
 osd() {
 	# $1=tag $2=title $3=percent(optional)
+	# Always mark transient + appname=OSD so volume/torch OSD never lingers in Notification history.
 	if [ -n "${3:-}" ]; then
-		dunstify -t 1400 -h string:x-dunst-stack-tag:"$1" -h int:value:"$3" "$2" >/dev/null 2>&1 &
+		dunstify -a "OSD" -t 1400 -h int:transient:1 -h string:x-dunst-stack-tag:"$1" -h int:value:"$3" "$2" >/dev/null 2>&1 &
 	else
-		dunstify -t 1400 -h string:x-dunst-stack-tag:"$1" "$2" >/dev/null 2>&1 &
+		dunstify -a "OSD" -t 1400 -h int:transient:1 -h string:x-dunst-stack-tag:"$1" "$2" >/dev/null 2>&1 &
 	fi
 }
 

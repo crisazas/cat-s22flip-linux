@@ -115,25 +115,33 @@ impl TileManager {
             let dir = self.cache_dir.join(format!("{}/{}", z, wx));
             thread::spawn(move || {
                 let _ = fs::create_dir_all(&dir);
-                let url = format!("https://tile.openstreetmap.org/{}/{}/{}.png", z, wx, y);
-                let out = Command::new("curl")
-                    .args([
-                        "-fsSL",
-                        "-m",
-                        "8",
-                        "-A",
-                        "CatS22Flip-MainlineMaps/1.0 (postmarketOS)",
-                        &url,
-                    ])
-                    .stdin(Stdio::null())
-                    .output();
-                let decoded = match out {
-                    Ok(o) if o.status.success() && o.stdout.len() > 100 => {
-                        let _ = fs::write(&disk_path, &o.stdout);
-                        decode_png_rgb24(&o.stdout)
+                let urls = [
+                    format!("https://tile.openstreetmap.org/{}/{}/{}.png", z, wx, y),
+                    format!("https://a.basemaps.cartocdn.com/rastertiles/voyager/{}/{}/{}.png", z, wx, y),
+                ];
+                let mut decoded = None;
+                for url in urls {
+                    let out = Command::new("curl")
+                        .args([
+                            "-fsSL",
+                            "-m",
+                            "8",
+                            "-A",
+                            "Mozilla/5.0 (Linux; CatS22Flip) CatS22Maps/1.0",
+                            &url,
+                        ])
+                        .stdin(Stdio::null())
+                        .output();
+                    if let Ok(o) = out {
+                        if o.status.success() && o.stdout.len() > 100 {
+                            if let Some(rgb) = decode_png_rgb24(&o.stdout) {
+                                let _ = fs::write(&disk_path, &o.stdout);
+                                decoded = Some(rgb);
+                                break;
+                            }
+                        }
                     }
-                    _ => None,
-                };
+                }
                 let _ = tx.send((key, decoded));
             });
         }
@@ -467,6 +475,7 @@ pub fn run_maps() {
     let mut touch_down: Option<(f32, f32)> = None;
     let mut dirty = true;
     let mut last_tick = Instant::now();
+    let mut retry_ticks: u32 = 0;
 
     loop {
         let events = win.poll_events(120);
@@ -492,6 +501,40 @@ pub fn run_maps() {
 
         if last_tick.elapsed() >= Duration::from_secs(1) {
             last_tick = Instant::now();
+            retry_ticks = retry_ticks.wrapping_add(1);
+            // Periodically retry failed tiles & approximate IP geolocation if network comes online
+            if retry_ticks % 5 == 0 {
+                if !tiles.failed.is_empty() {
+                    tiles.clear_failed();
+                }
+                if !ip_applied {
+                    let ip_c = Arc::clone(&ip_center);
+                    thread::spawn(move || {
+                        if let Ok(o) = Command::new("curl")
+                            .args(["-fsSL", "-m", "5", "http://ip-api.com/line/?fields=status,lat,lon,city"])
+                            .stdin(Stdio::null())
+                            .output()
+                        {
+                            if o.status.success() {
+                                let s = String::from_utf8_lossy(&o.stdout);
+                                let lines: Vec<&str> = s.lines().collect();
+                                if lines.len() >= 4 && lines[0] == "success" {
+                                    if let (Ok(la), Ok(lo)) = (lines[1].parse::<f64>(), lines[2].parse::<f64>()) {
+                                        if let Ok(mut c) = ip_c.lock() {
+                                            *c = Some((la, lo, lines[3].to_string()));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+            if tiles.mem.is_empty() && !tiles.failed.is_empty() && banner_msg.is_empty() {
+                banner_msg = "Offline — connect Wi-Fi or 4G Data for map tiles".into();
+            } else if !tiles.mem.is_empty() && banner_msg.starts_with("Offline") {
+                banner_msg.clear();
+            }
             let np = Prefs::load();
             if np != prefs {
                 prefs = np;
@@ -906,9 +949,11 @@ pub fn run_maps() {
             } else if !gsnap.utc_time.is_empty() {
                 gsnap.utc_time.clone()
             } else {
-                gsnap.cell_info.clone()
+                String::new()
             };
-            canvas.draw_text_right(&mut fonts, &right_meta, w - 14.0, map_bot + 21.0, 11.5, true, th.info);
+            if !right_meta.is_empty() {
+                canvas.draw_text_right(&mut fonts, &right_meta, w - 14.0, map_bot + 21.0, 11.5, true, th.info);
+            }
 
             let coords = if gsnap.has_fix {
                 format!("GPS {:.5}, {:.5}", gsnap.lat, gsnap.lon)

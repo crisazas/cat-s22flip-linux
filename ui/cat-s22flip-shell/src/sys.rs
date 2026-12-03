@@ -49,6 +49,15 @@ pub struct BtDev {
     pub connected: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ActiveCall {
+    pub id: String,
+    pub number: String,
+    pub contact_name: String,
+    pub state: String,     // ringing-in, dialing, ringing-out, active, held
+    pub direction: String, // incoming, outgoing
+}
+
 #[derive(Clone, Debug)]
 pub struct SysState {
     pub time_str: String,
@@ -78,6 +87,7 @@ pub struct SysState {
     pub cell_oper: String,
     pub cell_pct: i32,
     pub cell_sim: String,
+    pub active_call: Option<ActiveCall>,
     pub cpu_temp_c: i32,
     pub ram_used_mb: u64,
     pub ram_total_mb: u64,
@@ -117,6 +127,7 @@ impl Default for SysState {
             cell_oper: String::new(),
             cell_pct: 0,
             cell_sim: "checking".into(),
+            active_call: None,
             cpu_temp_c: 0,
             ram_used_mb: 0,
             ram_total_mb: 1847,
@@ -254,6 +265,16 @@ pub fn poll_fast(st: &mut SysState) {
 }
 
 pub fn spawn_background_poller(state: Arc<Mutex<SysState>>) {
+    // Dedicated fast voice-call watcher (1.2s) so In-Call UI responds immediately
+    let st_call = Arc::clone(&state);
+    thread::spawn(move || loop {
+        let cur = poll_active_call();
+        if let Ok(mut st) = st_call.lock() {
+            st.active_call = cur;
+        }
+        thread::sleep(Duration::from_millis(1200));
+    });
+
     thread::spawn(move || loop {
         // Volume
         let vol_out = run_out("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]);
@@ -504,28 +525,257 @@ pub fn alarm_rtc_status_line() -> String {
     }
 }
 
-fn check_background_alarms(last_fired_min: &mut i32) {
-    // Also check for incoming cellular calls so the phone rings & opens Dialer!
-    let calls_raw = run_out("mmcli", &["-m", "any", "--voice-list-calls"]);
-    if calls_raw.contains("ringing-in") {
-        let _ = Command::new("dunstify")
-            .args(["-u", "critical", "-a", "Phone", "Incoming Call", "Press Green Call to Answer"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        haptic(400);
-        ui_sound_if(true, 1);
-        send_shell_ipc("phone");
-        let _ = Command::new("swaymsg")
-            .arg("workspace number 1")
+pub fn lookup_contact_name(number: &str) -> String {
+    let digits: String = number.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.len() < 4 {
+        return String::new();
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
+    let Ok(raw) = fs::read_to_string(format!("{}/.config/cat-s22flip/contacts.tsv", home)) else {
+        return String::new();
+    };
+    let tail_n = digits.len().min(7);
+    let tail = &digits[digits.len() - tail_n..];
+    for line in raw.lines() {
+        let p: Vec<&str> = line.split('\t').collect();
+        if p.len() >= 2 {
+            let cd: String = p[1].chars().filter(|c| c.is_ascii_digit()).collect();
+            if !cd.is_empty() && (cd == digits || cd.ends_with(tail) || digits.ends_with(&cd)) {
+                return p[0].trim().to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+pub fn poll_active_call() -> Option<ActiveCall> {
+    let list = run_out("mmcli", &["-m", "any", "--voice-list-calls"]);
+    for line in list.lines() {
+        let low = line.to_ascii_lowercase();
+        if low.contains("terminated") || !line.contains("/Call/") {
+            continue;
+        }
+        if let Some(pos) = line.find("/Call/") {
+            let cid: String = line[pos + 6..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            if cid.is_empty() {
+                continue;
+            }
+            let kv = run_out("mmcli", &["-m", "any", "-o", &cid, "-K"]);
+            let mut number = String::new();
+            let mut state = String::new();
+            let mut direction = String::new();
+            for l in kv.lines() {
+                if let Some((k, v)) = l.split_once(':') {
+                    let k = k.trim();
+                    let v = v.trim();
+                    if v == "--" {
+                        continue;
+                    }
+                    match k {
+                        "call.properties.number" => number = v.to_string(),
+                        "call.properties.state" => state = v.to_string(),
+                        "call.properties.direction" => direction = v.to_string(),
+                        _ => {}
+                    }
+                }
+            }
+            if state == "terminated" || state == "unknown" || state.is_empty() {
+                continue;
+            }
+            let contact_name = lookup_contact_name(&number);
+            return Some(ActiveCall {
+                id: cid,
+                number: if number.is_empty() { "Unknown".into() } else { number },
+                contact_name,
+                state,
+                direction,
+            });
+        }
+    }
+    None
+}
+
+pub fn call_answer(state: Arc<Mutex<SysState>>, cid: String) {
+    thread::spawn(move || {
+        let _ = Command::new("mmcli")
+            .args(["-m", "any", "-o", &cid, "--accept"])
+            .status();
+        let cur = poll_active_call();
+        if let Ok(mut st) = state.lock() {
+            st.active_call = cur;
+            st.modem_summary = "Call active".into();
+        }
+    });
+}
+
+pub fn call_send_dtmf(cid: String, digit: char) {
+    thread::spawn(move || {
+        let arg = format!("--send-dtmf={}", digit);
+        let _ = Command::new("mmcli")
+            .args(["-m", "any", "-o", &cid, &arg])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
+    });
+}
+
+pub fn call_toggle_mic_mute() -> bool {
+    let _ = Command::new("wpctl")
+        .args(["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"])
+        .status();
+    run_out("wpctl", &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).contains("MUTED")
+}
+
+pub fn call_start_record(number: &str) -> Option<u32> {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
+    let dir = format!("{}/Recordings", home);
+    let _ = fs::create_dir_all(&dir);
+    let (y, mo, d, hh, mm) = local_ymd_hm();
+    let ss = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|t| t.as_secs() % 60)
+        .unwrap_or(0);
+    let clean: String = number.chars().filter(|c| c.is_ascii_alphanumeric()).take(14).collect();
+    let tag = if clean.is_empty() { "call".to_string() } else { format!("call_{}", clean) };
+    let path = format!("{}/{}_{:04}{:02}{:02}_{:02}{:02}{:02}.wav", dir, tag, y, mo, d, hh, mm, ss);
+    Command::new("pw-record")
+        .args(["--rate", "44100", "--channels", "1", &path])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()
+        .map(|c| c.id())
+}
+
+pub fn call_stop_record(pid: u32) {
+    unsafe {
+        libc::kill(pid as i32, libc::SIGINT);
+    }
+    thread::sleep(Duration::from_millis(80));
+    unsafe {
+        libc::kill(pid as i32, libc::SIGKILL);
+    }
+}
+
+fn check_incoming_sms() {
+    let list = run_out("mmcli", &["-m", "any", "--messaging-list-sms"]);
+    let mut cur_ids = Vec::new();
+    for line in list.lines() {
+        if let Some(pos) = line.find("/SMS/") {
+            let id: String = line[pos + 5..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            if !id.is_empty() {
+                cur_ids.push(id);
+            }
+        }
+    }
+    let seen_path = "/tmp/cat-s22flip-seen-sms.ids";
+    if !Path::new(seen_path).exists() {
+        // Seed existing SMS IDs on first check so old inbox items never re-notify
+        let _ = fs::write(seen_path, cur_ids.join("\n"));
+        return;
+    }
+    let seen_raw = fs::read_to_string(seen_path).unwrap_or_default();
+    let mut seen: std::collections::HashSet<String> = seen_raw
+        .lines()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut changed = false;
+    for id in &cur_ids {
+        if seen.contains(id) {
+            continue;
+        }
+        seen.insert(id.clone());
+        changed = true;
+        let kv = run_out("mmcli", &["-m", "any", "-s", id, "-K"]);
+        let mut number = String::new();
+        let mut text = String::new();
+        let mut is_deliver = false;
+        for line in kv.lines() {
+            if let Some((k, v)) = line.split_once(':') {
+                let k = k.trim();
+                let v = v.trim();
+                if v == "--" {
+                    continue;
+                }
+                match k {
+                    "sms.content.number" => number = v.to_string(),
+                    "sms.content.text" => text = v.to_string(),
+                    "sms.properties.pdu-type" => is_deliver = v.contains("deliver"),
+                    _ => {}
+                }
+            }
+        }
+        if is_deliver {
+            let cname = lookup_contact_name(&number);
+            let who = if !cname.is_empty() {
+                cname
+            } else if !number.is_empty() {
+                number
+            } else {
+                "Unknown".into()
+            };
+            let title = format!("SMS: {}", who);
+            let body = if text.is_empty() { "(New message)".into() } else { text };
+            let _ = Command::new("dunstify")
+                .args(["-a", "Messages", "-u", "normal", &title, &body])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+            haptic(220);
+            ui_sound_if(true, 1);
+        }
+    }
+    if changed {
+        let mut all: Vec<String> = seen.into_iter().collect();
+        all.sort();
+        let _ = fs::write(seen_path, all.join("\n"));
+    }
+}
+
+fn check_background_alarms(last_fired_min: &mut i32) {
+    // 1. Real-time incoming SMS notifier -> sends dunstify to Notification Center
+    check_incoming_sms();
+
+    // 2. Check for incoming cellular calls so the phone rings, wakes screen & opens Call UI!
+    if let Some(call) = poll_active_call() {
+        if call.state == "ringing-in" {
+            let who = if !call.contact_name.is_empty() {
+                format!("{} ({})", call.contact_name, call.number)
+            } else {
+                call.number.clone()
+            };
+            if Path::new("/tmp/cat-s22flip-screen-off").exists() {
+                launch_detached("/usr/local/bin/cat-s22flip-lid-open", &[]);
+            }
+            let _ = Command::new("dunstify")
+                .args(["-u", "critical", "-a", "Phone", "Incoming Call", &who])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+            haptic(450);
+            ui_sound_if(true, 1);
+            send_shell_ipc("phone");
+            let _ = Command::new("swaymsg")
+                .arg("workspace number 1")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
     }
 
-    // Delegate scheduled alarm trigger to root RTC alarm engine (handles tones, vibration & closed lid)
+    // 3. Delegate scheduled alarm trigger to root RTC alarm engine (handles tones, vibration & closed lid)
     let _ = Command::new("sudo")
         .args(["-n", "/usr/local/bin/cat-s22flip-alarm", "check-due"])
         .stdin(Stdio::null())
@@ -863,8 +1113,10 @@ pub fn modem_dial(state: Arc<Mutex<SysState>>, number: String) {
             }
             Err(_) => "mmcli unavailable".into(),
         };
+        let cur = poll_active_call();
         if let Ok(mut st) = state.lock() {
             st.modem_summary = msg;
+            st.active_call = cur;
         }
     });
 }
@@ -876,6 +1128,7 @@ pub fn modem_hangup(state: Arc<Mutex<SysState>>) {
             .status();
         if let Ok(mut st) = state.lock() {
             st.modem_summary = "Call ended".into();
+            st.active_call = None;
         }
     });
 }

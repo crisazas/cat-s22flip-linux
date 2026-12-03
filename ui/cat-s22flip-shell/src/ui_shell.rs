@@ -7,16 +7,16 @@ use crate::sway::{
     sway_launch_or_focus, sway_list_apps, SwayWindow,
 };
 use crate::sys::{
-    apply_rotation, apply_sound_profile, bt_connect, bt_scan_start, bt_toggle,
-    close_all_apps, detect_timezone_geoip, get_cellular_status, get_ntp_auto, get_timezone,
-    haptic_if, hide_osk, is_shell_window_alive, kill_pid, launch_detached, list_running_apps,
-    local_time_date_fmt, local_ymd_hm, modem_dial, modem_hangup, poll_fast, power_action,
-    read_pid, run_cellular_helper, send_shell_ipc, set_audio_port, set_brightness,
-    set_input_mode_req, set_manual_datetime, set_ntp_auto, set_perf_mode, set_timezone,
-    set_volume, spawn_auto_rotate_watcher, spawn_background_poller, sync_ntp_now,
-    take_screenshot_delayed, take_shell_ipc, toggle_kbd_bl, toggle_osk, toggle_torch,
-    toggle_usb_share, ui_sound_if, usb_share_active, wifi_connect, wifi_scan, wifi_toggle,
-    write_pid, CellStatus, SysState, TIMEZONES,
+    apply_rotation, apply_sound_profile, bt_connect, bt_scan_start, bt_toggle, call_answer,
+    call_send_dtmf, call_start_record, call_stop_record, call_toggle_mic_mute, close_all_apps,
+    detect_timezone_geoip, get_cellular_status, get_ntp_auto, get_timezone, haptic_if, hide_osk,
+    is_shell_window_alive, kill_pid, launch_detached, list_running_apps, local_time_date_fmt,
+    local_ymd_hm, modem_dial, modem_hangup, poll_fast, power_action, read_pid, run_cellular_helper,
+    send_shell_ipc, set_audio_port, set_brightness, set_input_mode_req, set_manual_datetime,
+    set_ntp_auto, set_perf_mode, set_timezone, set_volume, spawn_auto_rotate_watcher,
+    spawn_background_poller, sync_ntp_now, take_screenshot_delayed, take_shell_ipc, toggle_kbd_bl,
+    toggle_osk, toggle_torch, toggle_usb_share, ui_sound_if, usb_share_active, wifi_connect,
+    wifi_scan, wifi_toggle, write_pid, ActiveCall, CellStatus, SysState, TIMEZONES,
 };
 use crate::theme::{CoverStyle, Prefs, Theme, ThemeId};
 use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
@@ -69,6 +69,7 @@ enum QuickSub {
     WifiPass(String),
     BtList,
     Themes,
+    HomeEdit,
     CoverPrefs,
     TimeRegion,
     Cellular,
@@ -201,26 +202,318 @@ impl RectF {
     }
 }
 
-struct AppTile {
-    name: &'static str,
-    icon: &'static str,
+const HOME_FOC_FLASH: usize = 100;
+const HOME_FOC_ALERTS: usize = 101;
+const HOME_FOC_PREV: usize = 102;
+const HOME_FOC_NEXT: usize = 103;
+const HOME_FOC_EDIT: usize = 104;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HomeApp {
+    id: String,
+    name: String,
+    exec: String,
+    icon: String,
     tone: u8, // 0=accent, 1=ok, 2=info, 3=purple, 4=text
+    hidden: bool,
+    builtin: bool,
 }
 
-const APPS: [AppTile; 12] = [
-    AppTile { name: "Camera", icon: "camera", tone: 0 },
-    AppTile { name: "Phone", icon: "phone", tone: 1 },
-    AppTile { name: "Messages", icon: "bell", tone: 2 },
-    AppTile { name: "Browser", icon: "browser", tone: 2 },
-    AppTile { name: "YouTube", icon: "photos", tone: 0 },
-    AppTile { name: "Files", icon: "files", tone: 0 },
-    AppTile { name: "Gallery", icon: "photos", tone: 3 },
-    AppTile { name: "RetroArch", icon: "apps", tone: 1 },
-    AppTile { name: "FreeJ2ME", icon: "apps", tone: 3 },
-    AppTile { name: "Clock", icon: "settings", tone: 2 },
-    AppTile { name: "Calc", icon: "calc", tone: 4 },
-    AppTile { name: "Apps", icon: "apps", tone: 1 },
-];
+fn home_apps_path() -> String {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
+    format!("{}/.config/cat-s22flip/home_apps.tsv", home)
+}
+
+fn default_home_apps() -> Vec<HomeApp> {
+    let defs: &[(&str, &str, &str, &str, u8)] = &[
+        ("camera", "Camera", "shell:--camera", "camera", 0),
+        ("phone", "Phone", "tab:phone", "phone", 1),
+        ("messages", "Messages", "shell:--messages", "messages", 2),
+        ("maps", "Maps", "shell:--maps", "maps", 1),
+        ("browser", "Browser", "bin:falkon|/usr/local/bin/cat-s22flip-browser", "browser", 2),
+        ("youtube", "YouTube", "bin:yt_ui|/usr/local/bin/cat-s22flip-ytc", "youtube", 0),
+        ("files", "Files", "shell:--files", "files", 0),
+        ("gallery", "Gallery", "shell:--gallery", "gallery", 3),
+        ("clock", "Clock", "shell:--clock", "clock", 2),
+        ("contacts", "Contacts", "shell:--contacts", "contacts", 1),
+        ("notes", "Notes", "shell:--notes", "notes", 0),
+        ("recorder", "Recorder", "shell:--recorder", "recorder", 3),
+        ("sensors", "Sensors", "shell:--sensors", "sensors", 2),
+        ("calc", "Calc", "shell:--calc", "calc", 4),
+        ("retroarch", "RetroArch", "bin:retroarch|/usr/local/bin/cat-s22flip-retroarch", "retroarch", 1),
+        ("j2me", "FreeJ2ME", "shell:--j2me", "j2me", 3),
+        ("terminal", "Terminal", "shell:--terminal", "terminal", 4),
+        ("apps", "Apps", "shell:--apps", "apps", 1),
+    ];
+    defs.iter()
+        .map(|(id, name, exec, icon, tone)| HomeApp {
+            id: (*id).to_string(),
+            name: (*name).to_string(),
+            exec: (*exec).to_string(),
+            icon: (*icon).to_string(),
+            tone: *tone,
+            hidden: false,
+            builtin: true,
+        })
+        .collect()
+}
+
+fn infer_app_icon_and_tone(name: &str, exec: &str, desktop_icon: &str) -> (&'static str, u8) {
+    let hay = format!("{} {} {}", name, exec, desktop_icon).to_ascii_lowercase();
+    if hay.contains("camera") || hay.contains("cam") {
+        ("camera", 0)
+    } else if hay.contains("phone") || hay.contains("dial") || hay.contains("call") {
+        ("phone", 1)
+    } else if hay.contains("message") || hay.contains("sms") || hay.contains("chat") {
+        ("messages", 2)
+    } else if hay.contains("map") || hay.contains("gps") || hay.contains("nav") {
+        ("maps", 1)
+    } else if hay.contains("youtube") || hay.contains("video") || hay.contains("mpv") || hay.contains("ytc") {
+        ("youtube", 0)
+    } else if hay.contains("browser") || hay.contains("falkon") || hay.contains("badwolf") || hay.contains("web") || hay.contains("firefox") {
+        ("browser", 2)
+    } else if hay.contains("file") || hay.contains("folder") || hay.contains("ranger") || hay.contains("mc") {
+        ("files", 0)
+    } else if hay.contains("gallery") || hay.contains("photo") || hay.contains("image") {
+        ("gallery", 3)
+    } else if hay.contains("clock") || hay.contains("alarm") || hay.contains("timer") {
+        ("clock", 2)
+    } else if hay.contains("contact") || hay.contains("address") {
+        ("contacts", 1)
+    } else if hay.contains("note") || hay.contains("edit") || hay.contains("nano") || hay.contains("vim") {
+        ("notes", 0)
+    } else if hay.contains("record") || hay.contains("mic") || hay.contains("voice") {
+        ("recorder", 3)
+    } else if hay.contains("sensor") || hay.contains("level") || hay.contains("compass") {
+        ("sensors", 2)
+    } else if hay.contains("calc") || hay.contains("math") {
+        ("calc", 4)
+    } else if hay.contains("retro") || hay.contains("game") || hay.contains("mgba") || hay.contains("emu") {
+        ("retroarch", 1)
+    } else if hay.contains("j2me") || hay.contains("java") {
+        ("j2me", 3)
+    } else if hay.contains("term") || hay.contains("foot") || hay.contains("console") || hay.contains("htop") || hay.contains("btop") {
+        ("terminal", 4)
+    } else if hay.contains("music") || hay.contains("audio") || hay.contains("cmus") || hay.contains("sound") {
+        ("music", 3)
+    } else if hay.contains("notif") || hay.contains("alert") {
+        ("bell", 0)
+    } else if hay.contains("setting") || hay.contains("config") || hay.contains("theme") {
+        ("settings", 2)
+    } else if hay.contains("app") || hay.contains("store") {
+        ("apps", 1)
+    } else {
+        ("app", 2)
+    }
+}
+
+fn load_home_apps() -> Vec<HomeApp> {
+    let defaults = default_home_apps();
+    let Ok(raw) = std::fs::read_to_string(home_apps_path()) else {
+        return defaults;
+    };
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let cols: Vec<&str> = t.split('\t').collect();
+        if cols.len() < 6 {
+            continue;
+        }
+        let id = cols[0].trim().to_string();
+        let name = cols[1].trim().to_string();
+        let exec = cols[2].trim().to_string();
+        let icon = cols[3].trim().to_string();
+        let tone = cols[4].trim().parse::<u8>().unwrap_or(0) % 5;
+        let hidden = cols[5].trim() == "1";
+        let builtin = cols.get(6).map(|v| v.trim() == "1").unwrap_or_else(|| {
+            defaults.iter().any(|d| d.id == id)
+        });
+        if !id.is_empty() && !name.is_empty() && !exec.is_empty() {
+            out.push(HomeApp {
+                id,
+                name,
+                exec,
+                icon,
+                tone,
+                hidden,
+                builtin,
+            });
+        }
+    }
+    if out.is_empty() {
+        return defaults;
+    }
+    // Ensure newly added native built-ins are appended if missing from an older saved file
+    for d in defaults {
+        if !out.iter().any(|a| a.id == d.id) {
+            out.push(d);
+        }
+    }
+    out
+}
+
+fn save_home_apps(apps: &[HomeApp]) {
+    let path = home_apps_path();
+    if let Some(dir) = std::path::Path::new(&path).parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let mut buf = String::new();
+    for a in apps {
+        let clean_name = a.name.replace('\t', " ").replace('\n', " ");
+        let clean_exec = a.exec.replace('\t', " ").replace('\n', " ");
+        buf.push_str(&format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            a.id,
+            clean_name,
+            clean_exec,
+            a.icon,
+            a.tone % 5,
+            if a.hidden { 1 } else { 0 },
+            if a.builtin { 1 } else { 0 },
+        ));
+    }
+    let _ = std::fs::write(path, buf);
+}
+
+fn scan_system_apps_for_home() -> Vec<HomeApp> {
+    let mut out = Vec::new();
+    let dirs = ["/usr/share/applications", "/usr/local/share/applications"];
+    for dir in dirs {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|e| e.to_str()) != Some("desktop") {
+                continue;
+            }
+            let fname = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if fname == "cat-s22flip-torch.desktop"
+                || fname == "chromium.desktop"
+                || fname == "org.kde.falkon.desktop"
+                || fname == "com.libretro.retroarch.desktop"
+                || fname.starts_with("conky")
+                || fname.starts_with("gcr-")
+                || fname.starts_with("geoclue-")
+                || fname.starts_with("libfm-")
+                || fname.starts_with("lxshortcut")
+                || fname.starts_with("org.freedesktop.")
+                || fname.starts_with("org.gnome.")
+                || fname.starts_with("sxmo-")
+                || fname.starts_with("xdg-desktop-portal")
+            {
+                continue;
+            }
+            let Ok(txt) = std::fs::read_to_string(&p) else {
+                continue;
+            };
+            let mut in_entry = false;
+            let mut name = String::new();
+            let mut exec = String::new();
+            let mut d_icon = String::new();
+            let mut no_display = false;
+            for line in txt.lines() {
+                let l = line.trim();
+                if l.starts_with('[') {
+                    in_entry = l == "[Desktop Entry]";
+                    continue;
+                }
+                if !in_entry {
+                    continue;
+                }
+                if let Some(v) = l.strip_prefix("Name=") {
+                    if name.is_empty() {
+                        name = v.to_string();
+                    }
+                } else if let Some(v) = l.strip_prefix("Exec=") {
+                    exec = v.to_string();
+                } else if let Some(v) = l.strip_prefix("Icon=") {
+                    d_icon = v.to_string();
+                } else if l == "NoDisplay=true" || l == "Hidden=true" {
+                    no_display = true;
+                }
+            }
+            if !no_display && !name.is_empty() && !exec.is_empty() {
+                let clean: Vec<&str> = exec
+                    .split_whitespace()
+                    .filter(|tok| !tok.starts_with('%'))
+                    .collect();
+                if clean.is_empty() {
+                    continue;
+                }
+                let exec_clean = clean.join(" ");
+                let (icon, tone) = infer_app_icon_and_tone(&name, &exec_clean, &d_icon);
+                let id = format!(
+                    "sys:{}",
+                    fname.strip_suffix(".desktop").unwrap_or(&fname)
+                );
+                let norm_exec = if exec_clean.contains("cat-s22flip-shell") {
+                    if let Some(flag) = clean.iter().find(|t| t.starts_with("--")) {
+                        format!("shell:{}", flag)
+                    } else {
+                        format!("cmd:{}", exec_clean)
+                    }
+                } else {
+                    format!("cmd:{}", exec_clean)
+                };
+                out.push(HomeApp {
+                    id,
+                    name,
+                    exec: norm_exec,
+                    icon: icon.to_string(),
+                    tone,
+                    hidden: false,
+                    builtin: false,
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+    out
+}
+
+struct HomeEditUi {
+    add_mode: bool,
+    scroll: usize,
+    row_focus: usize,
+    col_focus: usize, // 0=Show/Hide, 1=Up, 2=Dn, 3=Del
+    sys_apps: Vec<HomeApp>,
+    msg: String,
+    return_to_home: bool,
+}
+
+impl Default for HomeEditUi {
+    fn default() -> Self {
+        Self {
+            add_mode: false,
+            scroll: 0,
+            row_focus: 0,
+            col_focus: 0,
+            sys_apps: Vec::new(),
+            msg: String::new(),
+            return_to_home: false,
+        }
+    }
+}
+
+impl HomeEditUi {
+    fn open(&mut self, from_home: bool) {
+        self.add_mode = false;
+        self.scroll = 0;
+        self.row_focus = 0;
+        self.col_focus = 0;
+        self.sys_apps = scan_system_apps_for_home();
+        self.msg.clear();
+        self.return_to_home = from_home;
+    }
+}
 
 const DIAL_KEYS: [&str; 15] = [
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#", "DEL", "CALL", "END",
@@ -316,6 +609,66 @@ impl UiAnim {
     }
 }
 
+struct CallUiState {
+    speaker: bool,
+    mic_muted: bool,
+    rec_pid: Option<u32>,
+    dtmf_open: bool,
+    dtmf_buf: String,
+    focus: usize, // 0=Speaker, 1=Mute, 2=Record, 3=Keypad, 4=HangUp (or 0=Answer, 1=Decline for incoming)
+    started_at: Option<Instant>,
+    last_id: String,
+}
+
+impl Default for CallUiState {
+    fn default() -> Self {
+        Self {
+            speaker: false,
+            mic_muted: false,
+            rec_pid: None,
+            dtmf_open: false,
+            dtmf_buf: String::new(),
+            focus: 0,
+            started_at: None,
+            last_id: String::new(),
+        }
+    }
+}
+
+impl CallUiState {
+    fn sync_with(&mut self, call: &Option<ActiveCall>) {
+        match call {
+            Some(c) => {
+                if c.id != self.last_id {
+                    if let Some(pid) = self.rec_pid.take() {
+                        call_stop_record(pid);
+                    }
+                    self.last_id = c.id.clone();
+                    self.dtmf_open = false;
+                    self.dtmf_buf.clear();
+                    self.focus = 0;
+                    self.started_at = if c.state == "active" {
+                        Some(Instant::now())
+                    } else {
+                        None
+                    };
+                } else if c.state == "active" && self.started_at.is_none() {
+                    self.started_at = Some(Instant::now());
+                }
+            }
+            None => {
+                if let Some(pid) = self.rec_pid.take() {
+                    call_stop_record(pid);
+                }
+                self.last_id.clear();
+                self.dtmf_open = false;
+                self.dtmf_buf.clear();
+                self.started_at = None;
+            }
+        }
+    }
+}
+
 pub fn run_shell(initial_tab: Tab, open_themes: bool) {
     let ipc_cmd = if open_themes {
         "themes"
@@ -359,8 +712,11 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
 
     let mut tab = initial_tab;
     let mut qsub = if open_themes { QuickSub::Themes } else { QuickSub::Main };
-    let mut home_focus: usize = 0; // 0..8 grid tiles, 9=FLASH, 10=ALERTS
-    let mut quick_focus: usize = 0; // 0..10 quick items
+    let mut home_apps: Vec<HomeApp> = load_home_apps();
+    let mut home_page: usize = 0;
+    let mut home_focus: usize = 0; // 0..per_page tiles, or HOME_FOC_*
+    let mut home_edit = HomeEditUi::default();
+    let mut quick_focus: usize = 0; // 0..14 quick items
     let mut sub_focus: usize = 0; // list/theme focus
     let mut dial_focus: Option<usize> = None; // 0..14 dialpad key focus
     let mut sys_focus: usize = 0; // 0..4 system items
@@ -391,6 +747,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
         editing_pin: false,
         msg: String::new(),
     };
+    let mut call_ui = CallUiState::default();
     let mut dragging: Option<&'static str> = None;
     let mut power_confirm: Option<&'static str> = None;
     let mut last_tick = Instant::now() - Duration::from_secs(10);
@@ -492,17 +849,34 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
 
                     match tab {
                         Tab::Home => {
-                            // Hero flash pill (top right of hero card) & Alerts pill right below it
+                            let (cols, rows) = prefs.home_grid_dims();
+                            let per_page = (cols * rows).max(1);
+                            let vis_indices: Vec<usize> = home_apps
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, a)| !a.hidden)
+                                .map(|(i, _)| i)
+                                .collect();
+                            let total_pages = vis_indices.len().max(1).div_ceil(per_page);
+                            home_page = home_page.min(total_pages - 1);
+                            let page_start = home_page * per_page;
+                            let page_slice = &vis_indices[page_start.min(vis_indices.len())
+                                ..(page_start + per_page).min(vis_indices.len())];
+
                             let flash_r = RectF { x: w - 118.0, y: 16.0, w: 94.0, h: 36.0 };
                             let alerts_r = RectF { x: w - 118.0, y: 58.0, w: 94.0, h: 34.0 };
+                            let prev_r = RectF { x: 12.0, y: body_h - 28.0, w: 66.0, h: 24.0 };
+                            let next_r = RectF { x: w - 148.0, y: body_h - 28.0, w: 66.0, h: 24.0 };
+                            let edit_r = RectF { x: w - 76.0, y: body_h - 28.0, w: 64.0, h: 24.0 };
+
                             if flash_r.contains(x, y) {
-                                home_focus = 12;
+                                home_focus = HOME_FOC_FLASH;
                                 haptic_if(prefs.haptics, 30);
                                 ui_sound_if(prefs.ui_sounds, 1);
                                 anim.trigger_flash(flash_r, prefs.animations);
                                 toggle_torch(Arc::clone(&state));
                             } else if alerts_r.contains(x, y) {
-                                home_focus = 13;
+                                home_focus = HOME_FOC_ALERTS;
                                 haptic_if(prefs.haptics, 22);
                                 ui_sound_if(prefs.ui_sounds, 1);
                                 anim.trigger_flash(alerts_r, prefs.animations);
@@ -511,17 +885,35 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                     "/usr/local/bin/cat-s22flip-shell",
                                     &["--notifs"],
                                 );
+                            } else if prev_r.contains(x, y) && total_pages > 1 {
+                                home_page = (home_page + total_pages - 1) % total_pages;
+                                home_focus = 0;
+                                haptic_if(prefs.haptics, 16);
+                                ui_sound_if(prefs.ui_sounds, 0);
+                                anim.trigger_slide(-1.0, prefs.animations);
+                            } else if next_r.contains(x, y) && total_pages > 1 {
+                                home_page = (home_page + 1) % total_pages;
+                                home_focus = 0;
+                                haptic_if(prefs.haptics, 16);
+                                ui_sound_if(prefs.ui_sounds, 0);
+                                anim.trigger_slide(1.0, prefs.animations);
+                            } else if edit_r.contains(x, y) {
+                                home_edit.open(true);
+                                tab = Tab::Quick;
+                                qsub = QuickSub::HomeEdit;
+                                haptic_if(prefs.haptics, 22);
+                                ui_sound_if(prefs.ui_sounds, 1);
+                                anim.trigger_slide(1.0, prefs.animations);
+                                sync_input_mode(tab, &qsub);
                             } else {
-                                for idx in 0..12 {
-                                    let r = home_tile_rect(idx, w, body_h);
+                                for (slot, &app_idx) in page_slice.iter().enumerate() {
+                                    let r = home_tile_rect(slot, cols, rows, w, body_h);
                                     if r.contains(x, y) {
-                                        home_focus = idx;
+                                        home_focus = slot;
                                         anim.trigger_flash(r, prefs.animations);
                                         if activate_home_app(
-                                            idx,
-                                            &state,
+                                            &home_apps[app_idx],
                                             &mut tab,
-                                            &mut qsub,
                                             &prefs,
                                             &mut anim,
                                         ) {
@@ -591,8 +983,24 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                         &mut qsub,
                                         &mut sub_focus,
                                         &mut theme_scroll,
+                                        &mut home_edit,
                                         &mut anim,
                                     );
+                                }
+                                QuickSub::HomeEdit => {
+                                    handle_home_edit_tap(
+                                        x,
+                                        y,
+                                        w,
+                                        body_h,
+                                        &prefs,
+                                        &mut tab,
+                                        &mut qsub,
+                                        &mut home_apps,
+                                        &mut home_edit,
+                                        &mut anim,
+                                    );
+                                    sync_input_mode(tab, &qsub);
                                 }
                                 QuickSub::CoverPrefs => {
                                     handle_cover_prefs_tap(
@@ -632,27 +1040,42 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                             dirty = true;
                         }
                         Tab::Phone => {
-                            let mod_r = RectF { x: 16.0, y: 12.0, w: w - 204.0, h: 32.0 };
-                            if mod_r.contains(x, y) {
-                                haptic_if(prefs.haptics, 22);
-                                anim.trigger_flash(mod_r, prefs.animations);
-                                cell_ui = CellUiState::refresh();
-                                sub_focus = 0;
-                                tab = Tab::Quick;
-                                qsub = QuickSub::Cellular;
-                                anim.trigger_slide(1.0, prefs.animations);
-                                sync_input_mode(tab, &qsub);
-                            } else {
-                                handle_dialer_tap(
+                            let active_call = state.lock().unwrap().active_call.clone();
+                            call_ui.sync_with(&active_call);
+                            if let Some(call) = active_call {
+                                handle_active_call_tap(
                                     x,
                                     y,
                                     w,
                                     body_h,
                                     &state,
-                                    &mut dial_num,
+                                    &call,
+                                    &mut call_ui,
                                     &prefs,
-                                    &mut anim,
                                 );
+                            } else {
+                                let mod_r = RectF { x: 16.0, y: 12.0, w: w - 204.0, h: 32.0 };
+                                if mod_r.contains(x, y) {
+                                    haptic_if(prefs.haptics, 22);
+                                    anim.trigger_flash(mod_r, prefs.animations);
+                                    cell_ui = CellUiState::refresh();
+                                    sub_focus = 0;
+                                    tab = Tab::Quick;
+                                    qsub = QuickSub::Cellular;
+                                    anim.trigger_slide(1.0, prefs.animations);
+                                    sync_input_mode(tab, &qsub);
+                                } else {
+                                    handle_dialer_tap(
+                                        x,
+                                        y,
+                                        w,
+                                        body_h,
+                                        &state,
+                                        &mut dial_num,
+                                        &prefs,
+                                        &mut anim,
+                                    );
+                                }
                             }
                             dirty = true;
                         }
@@ -762,73 +1185,180 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
 
                     match tab {
                         Tab::Home => {
+                            let (cols, rows) = prefs.home_grid_dims();
+                            let per_page = (cols * rows).max(1);
+                            let vis_indices: Vec<usize> = home_apps
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, a)| !a.hidden)
+                                .map(|(i, _)| i)
+                                .collect();
+                            let total_pages = vis_indices.len().max(1).div_ceil(per_page);
+                            home_page = home_page.min(total_pages - 1);
+                            let page_start = home_page * per_page;
+                            let page_slice = &vis_indices[page_start.min(vis_indices.len())
+                                ..(page_start + per_page).min(vis_indices.len())];
+                            let pcount = page_slice.len();
+                            if home_focus < HOME_FOC_FLASH && pcount > 0 && home_focus >= pcount {
+                                home_focus = pcount - 1;
+                            }
+
                             match act {
                                 KeyAction::Up => {
-                                    home_focus = match home_focus {
-                                        0 | 1 | 2 => 13,  // ALERTS pill
-                                        13 => 12,         // FLASH pill
-                                        12 => 11,         // wrap to bottom-right tile
-                                        i => i.saturating_sub(3),
+                                    home_focus = if home_focus == HOME_FOC_ALERTS {
+                                        HOME_FOC_FLASH
+                                    } else if home_focus == HOME_FOC_FLASH {
+                                        HOME_FOC_EDIT
+                                    } else if home_focus == HOME_FOC_PREV
+                                        || home_focus == HOME_FOC_NEXT
+                                        || home_focus == HOME_FOC_EDIT
+                                    {
+                                        if pcount > 0 { pcount - 1 } else { HOME_FOC_ALERTS }
+                                    } else if home_focus < cols {
+                                        HOME_FOC_ALERTS
+                                    } else {
+                                        home_focus - cols
                                     };
                                     haptic_if(prefs.haptics, 12);
                                     ui_sound_if(prefs.ui_sounds, 0);
                                 }
                                 KeyAction::Down => {
-                                    home_focus = match home_focus {
-                                        12 => 13,          // FLASH -> ALERTS
-                                        13 => 2,           // ALERTS -> top-right tile
-                                        9 | 10 | 11 => 12, // bottom row -> FLASH
-                                        i => i + 3,
+                                    home_focus = if home_focus == HOME_FOC_FLASH {
+                                        HOME_FOC_ALERTS
+                                    } else if home_focus == HOME_FOC_ALERTS {
+                                        if pcount > 0 { 0 } else { HOME_FOC_EDIT }
+                                    } else if home_focus == HOME_FOC_PREV
+                                        || home_focus == HOME_FOC_NEXT
+                                        || home_focus == HOME_FOC_EDIT
+                                    {
+                                        HOME_FOC_FLASH
+                                    } else if home_focus + cols < pcount {
+                                        home_focus + cols
+                                    } else if total_pages > 1 {
+                                        HOME_FOC_NEXT
+                                    } else {
+                                        HOME_FOC_EDIT
                                     };
                                     haptic_if(prefs.haptics, 12);
                                     ui_sound_if(prefs.ui_sounds, 0);
                                 }
                                 KeyAction::Left => {
-                                    home_focus = match home_focus {
-                                        12 => 13,
-                                        13 => 12,
-                                        i => (i + 11) % 12,
-                                    };
+                                    match home_focus {
+                                        HOME_FOC_FLASH => home_focus = HOME_FOC_ALERTS,
+                                        HOME_FOC_ALERTS => home_focus = HOME_FOC_FLASH,
+                                        HOME_FOC_EDIT => {
+                                            home_focus = if total_pages > 1 {
+                                                HOME_FOC_NEXT
+                                            } else {
+                                                HOME_FOC_EDIT
+                                            };
+                                        }
+                                        HOME_FOC_NEXT => home_focus = HOME_FOC_PREV,
+                                        HOME_FOC_PREV => home_focus = HOME_FOC_EDIT,
+                                        i => {
+                                            if pcount == 0 {
+                                                home_focus = HOME_FOC_EDIT;
+                                            } else if i % cols == 0 && total_pages > 1 {
+                                                home_page = (home_page + total_pages - 1) % total_pages;
+                                                let ns = home_page * per_page;
+                                                let nc = vis_indices
+                                                    .len()
+                                                    .saturating_sub(ns)
+                                                    .min(per_page);
+                                                home_focus = nc.saturating_sub(1);
+                                                anim.trigger_slide(-1.0, prefs.animations);
+                                            } else if i > 0 {
+                                                home_focus = i - 1;
+                                            } else {
+                                                home_focus = pcount - 1;
+                                            }
+                                        }
+                                    }
                                     haptic_if(prefs.haptics, 12);
                                     ui_sound_if(prefs.ui_sounds, 0);
                                 }
                                 KeyAction::Right => {
-                                    home_focus = match home_focus {
-                                        12 => 13,
-                                        13 => 12,
-                                        i => (i + 1) % 12,
-                                    };
+                                    match home_focus {
+                                        HOME_FOC_FLASH => home_focus = HOME_FOC_ALERTS,
+                                        HOME_FOC_ALERTS => home_focus = HOME_FOC_FLASH,
+                                        HOME_FOC_PREV => home_focus = HOME_FOC_NEXT,
+                                        HOME_FOC_NEXT => home_focus = HOME_FOC_EDIT,
+                                        HOME_FOC_EDIT => {
+                                            home_focus = if total_pages > 1 {
+                                                HOME_FOC_PREV
+                                            } else {
+                                                HOME_FOC_EDIT
+                                            };
+                                        }
+                                        i => {
+                                            if pcount == 0 {
+                                                home_focus = HOME_FOC_EDIT;
+                                            } else if ((i + 1) % cols == 0 || i + 1 >= pcount)
+                                                && total_pages > 1
+                                            {
+                                                home_page = (home_page + 1) % total_pages;
+                                                home_focus = 0;
+                                                anim.trigger_slide(1.0, prefs.animations);
+                                            } else {
+                                                home_focus = (i + 1) % pcount;
+                                            }
+                                        }
+                                    }
                                     haptic_if(prefs.haptics, 12);
                                     ui_sound_if(prefs.ui_sounds, 0);
                                 }
                                 KeyAction::Enter => {
                                     ui_sound_if(prefs.ui_sounds, 1);
-                                    if home_focus == 12 {
-                                        let flash_r = RectF { x: w - 118.0, y: 16.0, w: 94.0, h: 36.0 };
-                                        haptic_if(prefs.haptics, 30);
-                                        anim.trigger_flash(flash_r, prefs.animations);
-                                        toggle_torch(Arc::clone(&state));
-                                    } else if home_focus == 13 {
-                                        let alerts_r = RectF { x: w - 118.0, y: 58.0, w: 94.0, h: 34.0 };
-                                        haptic_if(prefs.haptics, 22);
-                                        anim.trigger_flash(alerts_r, prefs.animations);
-                                        sway_launch_or_focus(
-                                            "cat-s22flip-notifs",
-                                            "/usr/local/bin/cat-s22flip-shell",
-                                            &["--notifs"],
-                                        );
-                                    } else {
-                                        let r = home_tile_rect(home_focus, w, body_h);
-                                        anim.trigger_flash(r, prefs.animations);
-                                        if activate_home_app(
-                                            home_focus,
-                                            &state,
-                                            &mut tab,
-                                            &mut qsub,
-                                            &prefs,
-                                            &mut anim,
-                                        ) {
+                                    match home_focus {
+                                        HOME_FOC_FLASH => {
+                                            let flash_r = RectF { x: w - 118.0, y: 16.0, w: 94.0, h: 36.0 };
+                                            haptic_if(prefs.haptics, 30);
+                                            anim.trigger_flash(flash_r, prefs.animations);
+                                            toggle_torch(Arc::clone(&state));
+                                        }
+                                        HOME_FOC_ALERTS => {
+                                            let alerts_r = RectF { x: w - 118.0, y: 58.0, w: 94.0, h: 34.0 };
+                                            haptic_if(prefs.haptics, 22);
+                                            anim.trigger_flash(alerts_r, prefs.animations);
+                                            sway_launch_or_focus(
+                                                "cat-s22flip-notifs",
+                                                "/usr/local/bin/cat-s22flip-shell",
+                                                &["--notifs"],
+                                            );
+                                        }
+                                        HOME_FOC_PREV if total_pages > 1 => {
+                                            home_page = (home_page + total_pages - 1) % total_pages;
+                                            home_focus = 0;
+                                            haptic_if(prefs.haptics, 16);
+                                            anim.trigger_slide(-1.0, prefs.animations);
+                                        }
+                                        HOME_FOC_NEXT if total_pages > 1 => {
+                                            home_page = (home_page + 1) % total_pages;
+                                            home_focus = 0;
+                                            haptic_if(prefs.haptics, 16);
+                                            anim.trigger_slide(1.0, prefs.animations);
+                                        }
+                                        HOME_FOC_EDIT => {
+                                            home_edit.open(true);
+                                            tab = Tab::Quick;
+                                            qsub = QuickSub::HomeEdit;
+                                            haptic_if(prefs.haptics, 22);
+                                            anim.trigger_slide(1.0, prefs.animations);
                                             sync_input_mode(tab, &qsub);
+                                        }
+                                        slot => {
+                                            if let Some(&app_idx) = page_slice.get(slot) {
+                                                let r = home_tile_rect(slot, cols, rows, w, body_h);
+                                                anim.trigger_flash(r, prefs.animations);
+                                                if activate_home_app(
+                                                    &home_apps[app_idx],
+                                                    &mut tab,
+                                                    &prefs,
+                                                    &mut anim,
+                                                ) {
+                                                    sync_input_mode(tab, &qsub);
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -836,19 +1366,29 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                     haptic_if(prefs.haptics, 12);
                                 }
                                 KeyAction::Char(c) => {
-                                    if let Some(idx) = home_shortcut_index(c) {
-                                        home_focus = idx;
-                                        let r = home_tile_rect(idx, w, body_h);
-                                        anim.trigger_flash(r, prefs.animations);
-                                        if activate_home_app(
-                                            idx,
-                                            &state,
-                                            &mut tab,
-                                            &mut qsub,
-                                            &prefs,
-                                            &mut anim,
-                                        ) {
-                                            sync_input_mode(tab, &qsub);
+                                    if c == '*' && total_pages > 1 && per_page <= 9 {
+                                        home_page = (home_page + total_pages - 1) % total_pages;
+                                        home_focus = 0;
+                                        haptic_if(prefs.haptics, 16);
+                                        anim.trigger_slide(-1.0, prefs.animations);
+                                    } else if c == '#' && total_pages > 1 && per_page <= 9 {
+                                        home_page = (home_page + 1) % total_pages;
+                                        home_focus = 0;
+                                        haptic_if(prefs.haptics, 16);
+                                        anim.trigger_slide(1.0, prefs.animations);
+                                    } else if let Some(slot) = home_shortcut_index(c) {
+                                        if let Some(&app_idx) = page_slice.get(slot) {
+                                            home_focus = slot;
+                                            let r = home_tile_rect(slot, cols, rows, w, body_h);
+                                            anim.trigger_flash(r, prefs.animations);
+                                            if activate_home_app(
+                                                &home_apps[app_idx],
+                                                &mut tab,
+                                                &prefs,
+                                                &mut anim,
+                                            ) {
+                                                sync_input_mode(tab, &qsub);
+                                            }
                                         }
                                     }
                                 }
@@ -869,6 +1409,8 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                 &mut theme_scroll,
                                 &mut time_ui,
                                 &mut cell_ui,
+                                &mut home_apps,
+                                &mut home_edit,
                                 &mut prefs,
                                 &mut anim,
                             );
@@ -876,17 +1418,29 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                             dirty = true;
                         }
                         Tab::Phone => {
-                            handle_dialer_key(
-                                act,
-                                &state,
-                                &mut tab,
-                                &mut dial_num,
-                                &mut dial_focus,
-                                &prefs,
-                                &mut anim,
-                                w,
-                                body_h,
-                            );
+                            let active_call = state.lock().unwrap().active_call.clone();
+                            call_ui.sync_with(&active_call);
+                            if let Some(call) = active_call {
+                                handle_active_call_key(
+                                    act,
+                                    &state,
+                                    &call,
+                                    &mut call_ui,
+                                    &prefs,
+                                );
+                            } else {
+                                handle_dialer_key(
+                                    act,
+                                    &state,
+                                    &mut tab,
+                                    &mut dial_num,
+                                    &mut dial_focus,
+                                    &prefs,
+                                    &mut anim,
+                                    w,
+                                    body_h,
+                                );
+                            }
                             sync_input_mode(tab, &qsub);
                             dirty = true;
                         }
@@ -934,6 +1488,15 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                     Tab::Quick => match qsub {
                         QuickSub::WifiPass(_) => {
                             qsub = QuickSub::WifiList;
+                            anim.trigger_slide(-1.0, prefs.animations);
+                        }
+                        QuickSub::HomeEdit => {
+                            if home_edit.return_to_home {
+                                tab = Tab::Home;
+                                qsub = QuickSub::Main;
+                            } else {
+                                qsub = QuickSub::Themes;
+                            }
                             anim.trigger_slide(-1.0, prefs.animations);
                         }
                         QuickSub::WifiList
@@ -1037,6 +1600,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                 let (ts, ds) = local_time_date_fmt(prefs.clock_24h);
                 st.time_str = ts;
                 st.date_str = ds;
+                call_ui.sync_with(&st.active_call);
             }
             if tab == Tab::Tasks {
                 tasks = fetch_tasks();
@@ -1061,7 +1625,10 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
         let target_focus = current_focus_rect(
             tab,
             &qsub,
+            &prefs,
             home_focus,
+            &home_edit,
+            home_apps.len(),
             quick_focus,
             sub_focus,
             theme_scroll,
@@ -1138,6 +1705,8 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         &snap,
                         &th,
                         &prefs,
+                        &home_apps,
+                        home_page,
                         home_focus,
                         w,
                         body_h,
@@ -1196,6 +1765,17 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         w,
                         ox,
                     ),
+                    QuickSub::HomeEdit => draw_home_edit_view(
+                        &mut canvas,
+                        &mut fonts,
+                        &th,
+                        &prefs,
+                        &home_apps,
+                        &home_edit,
+                        w,
+                        body_h,
+                        ox,
+                    ),
                     QuickSub::CoverPrefs => draw_cover_prefs_view(
                         &mut canvas,
                         &mut fonts,
@@ -1227,17 +1807,34 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         ox,
                     ),
                 },
-                Tab::Phone => draw_dialer(
-                    &mut canvas,
-                    &mut fonts,
-                    &snap,
-                    &th,
-                    &dial_num,
-                    dial_focus,
-                    w,
-                    body_h,
-                    ox,
-                ),
+                Tab::Phone => {
+                    call_ui.sync_with(&snap.active_call);
+                    if let Some(ref call) = snap.active_call {
+                        draw_active_call(
+                            &mut canvas,
+                            &mut fonts,
+                            &snap,
+                            &th,
+                            call,
+                            &call_ui,
+                            w,
+                            body_h,
+                            ox,
+                        );
+                    } else {
+                        draw_dialer(
+                            &mut canvas,
+                            &mut fonts,
+                            &snap,
+                            &th,
+                            &dial_num,
+                            dial_focus,
+                            w,
+                            body_h,
+                            ox,
+                        );
+                    }
+                }
                 Tab::System => draw_system(
                     &mut canvas,
                     &mut fonts,
@@ -1359,14 +1956,18 @@ fn dial_char_from_key(c: char) -> Option<char> {
     }
 }
 
-fn home_tile_rect(idx: usize, w: f32, body_h: f32) -> RectF {
-    let row = idx / 3;
-    let col = idx % 3;
-    let pad_x = 12.0;
-    let gap = 7.0;
-    let tile_w = (w - pad_x * 2.0 - gap * 2.0) / 3.0;
-    let grid_top = 112.0;
-    let tile_h = ((body_h - grid_top - 8.0 - gap * 3.0) / 4.0).clamp(78.0, 102.0);
+fn home_tile_rect(idx: usize, cols: usize, rows: usize, w: f32, body_h: f32) -> RectF {
+    let cols = cols.max(1);
+    let rows = rows.max(1);
+    let row = idx / cols;
+    let col = idx % cols;
+    let pad_x = if cols == 1 { 26.0 } else if cols >= 4 { 8.0 } else { 12.0 };
+    let gap = if cols == 1 { 0.0 } else if cols >= 4 { 5.0 } else { 7.0 };
+    let tile_w = (w - pad_x * 2.0 - gap * (cols.saturating_sub(1) as f32)) / (cols as f32);
+    let grid_top = 110.0;
+    let grid_bot = body_h - 34.0;
+    let avail_h = (grid_bot - grid_top - gap * (rows.saturating_sub(1) as f32)).max(60.0);
+    let tile_h = avail_h / (rows as f32);
     RectF {
         x: pad_x + (col as f32) * (tile_w + gap),
         y: grid_top + (row as f32) * (tile_h + gap),
@@ -1428,7 +2029,10 @@ fn quick_item_rect(idx: usize, w: f32) -> RectF {
 fn current_focus_rect(
     tab: Tab,
     qsub: &QuickSub,
+    prefs: &Prefs,
     home_focus: usize,
+    home_edit: &HomeEditUi,
+    home_app_count: usize,
     quick_focus: usize,
     sub_focus: usize,
     theme_scroll: usize,
@@ -1442,11 +2046,17 @@ fn current_focus_rect(
     body_h: f32,
 ) -> Option<RectF> {
     match tab {
-        Tab::Home => match home_focus {
-            12 => Some(RectF { x: w - 118.0, y: 16.0, w: 94.0, h: 36.0 }),
-            13 => Some(RectF { x: w - 118.0, y: 58.0, w: 94.0, h: 34.0 }),
-            i => Some(home_tile_rect(i.min(11), w, body_h)),
-        },
+        Tab::Home => {
+            let (cols, rows) = prefs.home_grid_dims();
+            match home_focus {
+                HOME_FOC_FLASH => Some(RectF { x: w - 118.0, y: 16.0, w: 94.0, h: 36.0 }),
+                HOME_FOC_ALERTS => Some(RectF { x: w - 118.0, y: 58.0, w: 94.0, h: 34.0 }),
+                HOME_FOC_PREV => Some(RectF { x: 12.0, y: body_h - 28.0, w: 66.0, h: 24.0 }),
+                HOME_FOC_NEXT => Some(RectF { x: w - 148.0, y: body_h - 28.0, w: 66.0, h: 24.0 }),
+                HOME_FOC_EDIT => Some(RectF { x: w - 76.0, y: body_h - 28.0, w: 64.0, h: 24.0 }),
+                i => Some(home_tile_rect(i.min((cols * rows).saturating_sub(1)), cols, rows, w, body_h)),
+            }
+        }
         Tab::Quick => match qsub {
             QuickSub::Main => Some(quick_item_rect(quick_focus, w)),
             QuickSub::Themes => {
@@ -1459,16 +2069,39 @@ fn current_focus_rect(
                         h: 48.0,
                     })
                 } else {
-                    let ti = (sub_focus - ThemeId::ALL.len()).min(11);
+                    let ti = (sub_focus - ThemeId::ALL.len()).min(15);
                     let tw = (w - 42.0) / 2.0;
                     let col = ti % 2;
                     let row = ti / 2;
                     Some(RectF {
                         x: 16.0 + (col as f32) * (tw + 10.0),
-                        y: 260.0 + (row as f32) * 40.0,
+                        y: 256.0 + (row as f32) * 34.0,
                         w: tw,
-                        h: 34.0,
+                        h: 30.0,
                     })
+                }
+            }
+            QuickSub::HomeEdit => {
+                let total = if home_edit.add_mode {
+                    home_edit.sys_apps.len()
+                } else {
+                    home_app_count
+                };
+                if total == 0 {
+                    None
+                } else {
+                    let vis = home_edit.row_focus.saturating_sub(home_edit.scroll).min(5);
+                    let ry = 104.0 + (vis as f32) * 60.0;
+                    if home_edit.add_mode {
+                        Some(RectF { x: 16.0, y: ry, w: w - 32.0, h: 54.0 })
+                    } else {
+                        match home_edit.col_focus {
+                            1 => Some(RectF { x: w - 154.0, y: ry + 11.0, w: 38.0, h: 32.0 }),
+                            2 => Some(RectF { x: w - 110.0, y: ry + 11.0, w: 38.0, h: 32.0 }),
+                            3 => Some(RectF { x: w - 66.0, y: ry + 11.0, w: 42.0, h: 32.0 }),
+                            _ => Some(RectF { x: 16.0, y: ry, w: w - 32.0, h: 54.0 }),
+                        }
+                    }
                 }
             }
             QuickSub::WifiList | QuickSub::BtList => {
@@ -1601,99 +2234,52 @@ fn apply_slider(state: &Arc<Mutex<SysState>>, kind: &str, x: f32, r: RectF) {
 
 /// Returns `true` when staying inside `ui_shell` (tab switch), `false` when launching an external app.
 fn activate_home_app(
-    idx: usize,
-    _state: &Arc<Mutex<SysState>>,
+    app: &HomeApp,
     tab: &mut Tab,
-    _qsub: &mut QuickSub,
     prefs: &Prefs,
     anim: &mut UiAnim,
 ) -> bool {
     haptic_if(prefs.haptics, 28);
     ui_sound_if(prefs.ui_sounds, 1);
-    match idx {
-        0 => {
-            sway_launch_or_focus(
-                "cat-s22flip-camera",
-                "/usr/local/bin/cat-s22flip-shell",
-                &["--camera"],
-            );
-            false
-        }
-        1 => {
-            *tab = Tab::Phone;
-            anim.trigger_slide(1.0, prefs.animations);
-            true
-        }
-        2 => {
-            sway_launch_or_focus(
-                "cat-s22flip-messages",
-                "/usr/local/bin/cat-s22flip-shell",
-                &["--messages"],
-            );
-            false
-        }
-        3 => {
-            sway_launch_or_focus("falkon", "/usr/local/bin/cat-s22flip-browser", &[]);
-            false
-        }
-        4 => {
-            sway_launch_or_focus("yt_ui", "/usr/local/bin/cat-s22flip-ytc", &[]);
-            false
-        }
-        5 => {
-            sway_launch_or_focus(
-                "cat-s22flip-files",
-                "/usr/local/bin/cat-s22flip-shell",
-                &["--files"],
-            );
-            false
-        }
-        6 => {
-            sway_launch_or_focus(
-                "cat-s22flip-gallery",
-                "/usr/local/bin/cat-s22flip-shell",
-                &["--gallery"],
-            );
-            false
-        }
-        7 => {
-            sway_launch_or_focus("retroarch", "/usr/local/bin/cat-s22flip-retroarch", &[]);
-            false
-        }
-        8 => {
-            sway_launch_or_focus(
-                "cat-s22flip-j2me",
-                "/usr/local/bin/cat-s22flip-shell",
-                &["--j2me"],
-            );
-            false
-        }
-        9 => {
-            sway_launch_or_focus(
-                "cat-s22flip-clock",
-                "/usr/local/bin/cat-s22flip-shell",
-                &["--clock"],
-            );
-            false
-        }
-        10 => {
-            sway_launch_or_focus(
-                "cat-s22flip-calc",
-                "/usr/local/bin/cat-s22flip-shell",
-                &["--calc"],
-            );
-            false
-        }
-        11 => {
-            sway_launch_or_focus(
-                "cat-s22flip-apps",
-                "/usr/local/bin/cat-s22flip-shell",
-                &["--apps"],
-            );
-            false
-        }
-        _ => true,
+    let ex = app.exec.trim();
+    if ex == "tab:phone" {
+        *tab = Tab::Phone;
+        anim.trigger_slide(1.0, prefs.animations);
+        return true;
     }
+    if let Some(flag) = ex.strip_prefix("shell:") {
+        let app_id = match flag {
+            "--camera" => "cat-s22flip-camera",
+            "--messages" => "cat-s22flip-messages",
+            "--maps" => "cat-s22flip-maps",
+            "--files" => "cat-s22flip-files",
+            "--gallery" => "cat-s22flip-gallery",
+            "--clock" => "cat-s22flip-clock",
+            "--contacts" => "cat-s22flip-contacts",
+            "--notes" => "cat-s22flip-notes",
+            "--recorder" => "cat-s22flip-recorder",
+            "--sensors" => "cat-s22flip-sensors",
+            "--calc" => "cat-s22flip-calc",
+            "--j2me" => "cat-s22flip-j2me",
+            "--terminal" => "cat-s22flip-terminal",
+            "--apps" => "cat-s22flip-apps",
+            "--notifs" => "cat-s22flip-notifs",
+            _ => "cat-s22flip-shell",
+        };
+        sway_launch_or_focus(app_id, "/usr/local/bin/cat-s22flip-shell", &[flag]);
+        return false;
+    }
+    if let Some(rest) = ex.strip_prefix("bin:") {
+        if let Some((aid, path)) = rest.split_once('|') {
+            sway_launch_or_focus(aid, path, &[]);
+            return false;
+        }
+    }
+    let cmd = ex.strip_prefix("cmd:").unwrap_or(ex);
+    if !cmd.is_empty() {
+        launch_detached("/bin/sh", &["-c", cmd]);
+    }
+    false
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1859,6 +2445,8 @@ fn handle_quick_key(
     theme_scroll: &mut usize,
     time_ui: &mut TimeUiState,
     cell_ui: &mut CellUiState,
+    home_apps: &mut Vec<HomeApp>,
+    home_edit: &mut HomeEditUi,
     prefs: &mut Prefs,
     anim: &mut UiAnim,
 ) {
@@ -2188,7 +2776,7 @@ fn handle_quick_key(
             }
         }
         QuickSub::Themes => {
-            let n = ThemeId::ALL.len(); // 21 themes (0..n-1), then 2x6 toggles (n..n+11)
+            let n = ThemeId::ALL.len(); // 21 themes (0..n-1), then 2x8 toggles (n..n+15)
             match act {
                 KeyAction::Back => {
                     *qsub = QuickSub::Main;
@@ -2198,7 +2786,7 @@ fn handle_quick_key(
                 }
                 KeyAction::Up => {
                     *sub_focus = match *sub_focus {
-                        0 => n + 10,
+                        0 => n + 14,
                         i if i < n => i - 1,
                         i if i == n || i == n + 1 => n - 1,
                         i => i - 2,
@@ -2217,7 +2805,7 @@ fn handle_quick_key(
                     *sub_focus = match *sub_focus {
                         i if i + 1 < n => i + 1,
                         i if i == n - 1 => n,
-                        i if i < n + 10 => i + 2,
+                        i if i < n + 14 => i + 2,
                         _ => 0,
                     };
                     if *sub_focus < n {
@@ -2260,29 +2848,194 @@ fn handle_quick_key(
                         ui_sound_if(prefs.ui_sounds, 1);
                     } else {
                         match *sub_focus - ThemeId::ALL.len() {
-                            0 => prefs.font_style = prefs.font_style.next(),
+                            0 => prefs.home_grid = (prefs.home_grid + 1) % 5,
                             1 => {
+                                home_edit.open(false);
+                                *qsub = QuickSub::HomeEdit;
+                                anim.trigger_slide(1.0, prefs.animations);
+                                ui_sound_if(prefs.ui_sounds, 1);
+                                return;
+                            }
+                            2 => prefs.icon_shape = (prefs.icon_shape + 1) % 5,
+                            3 => prefs.icon_style = (prefs.icon_style + 1) % 5,
+                            4 => prefs.font_style = prefs.font_style.next(),
+                            5 => prefs.accent_override = (prefs.accent_override + 1) % 7,
+                            6 => {
                                 prefs.text_scale = (prefs.text_scale + 1) % 5;
                                 prefs.large_text = prefs.text_scale >= 2;
                             }
-                            2 => prefs.ui_scale = (prefs.ui_scale + 1) % 5,
-                            3 => prefs.sharp_corners = !prefs.sharp_corners,
-                            4 => prefs.accent_override = (prefs.accent_override + 1) % 7,
-                            5 => prefs.bg_pattern = (prefs.bg_pattern + 1) % 4,
-                            6 => prefs.ui_sounds = !prefs.ui_sounds,
-                            7 => prefs.haptics = !prefs.haptics,
-                            8 => prefs.animations = !prefs.animations,
-                            9 => prefs.clock_24h = !prefs.clock_24h,
+                            7 => prefs.ui_scale = (prefs.ui_scale + 1) % 5,
+                            8 => prefs.sharp_corners = !prefs.sharp_corners,
+                            9 => prefs.bg_pattern = (prefs.bg_pattern + 1) % 4,
                             10 => prefs.bold_borders = !prefs.bold_borders,
+                            11 => prefs.clock_24h = !prefs.clock_24h,
+                            12 => prefs.haptics = !prefs.haptics,
+                            13 => prefs.ui_sounds = !prefs.ui_sounds,
+                            14 => prefs.animations = !prefs.animations,
                             _ => {
                                 *sub_focus = 0;
                                 *qsub = QuickSub::CoverPrefs;
                                 anim.trigger_slide(1.0, prefs.animations);
+                                ui_sound_if(prefs.ui_sounds, 1);
                                 return;
                             }
                         }
                         prefs.save();
                         ui_sound_if(prefs.ui_sounds, 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+        QuickSub::HomeEdit => {
+            let total = if home_edit.add_mode {
+                home_edit.sys_apps.len()
+            } else {
+                home_apps.len()
+            };
+            match act {
+                KeyAction::Back => {
+                    if home_edit.return_to_home {
+                        *tab = Tab::Home;
+                        *qsub = QuickSub::Main;
+                    } else {
+                        *qsub = QuickSub::Themes;
+                    }
+                    anim.trigger_slide(-1.0, prefs.animations);
+                    haptic_if(prefs.haptics, 18);
+                    ui_sound_if(prefs.ui_sounds, 2);
+                }
+                KeyAction::SoftLeft | KeyAction::SoftRight | KeyAction::Tab => {
+                    home_edit.add_mode = !home_edit.add_mode;
+                    home_edit.scroll = 0;
+                    home_edit.row_focus = 0;
+                    home_edit.col_focus = 0;
+                    if home_edit.add_mode {
+                        home_edit.sys_apps = scan_system_apps_for_home();
+                    }
+                    haptic_if(prefs.haptics, 16);
+                    ui_sound_if(prefs.ui_sounds, 0);
+                }
+                KeyAction::Up => {
+                    if total > 0 {
+                        if home_edit.row_focus > 0 {
+                            home_edit.row_focus -= 1;
+                        } else {
+                            home_edit.row_focus = total - 1;
+                        }
+                        if home_edit.row_focus < home_edit.scroll {
+                            home_edit.scroll = home_edit.row_focus;
+                        } else if home_edit.row_focus >= home_edit.scroll + 6 {
+                            home_edit.scroll = home_edit.row_focus.saturating_sub(5);
+                        }
+                    }
+                    haptic_if(prefs.haptics, 12);
+                    ui_sound_if(prefs.ui_sounds, 0);
+                }
+                KeyAction::Down => {
+                    if total > 0 {
+                        home_edit.row_focus = (home_edit.row_focus + 1) % total;
+                        if home_edit.row_focus < home_edit.scroll {
+                            home_edit.scroll = home_edit.row_focus;
+                        } else if home_edit.row_focus >= home_edit.scroll + 6 {
+                            home_edit.scroll = home_edit.row_focus.saturating_sub(5);
+                        }
+                    }
+                    haptic_if(prefs.haptics, 12);
+                    ui_sound_if(prefs.ui_sounds, 0);
+                }
+                KeyAction::Left => {
+                    if home_edit.add_mode {
+                        home_edit.add_mode = false;
+                        home_edit.scroll = 0;
+                        home_edit.row_focus = 0;
+                        home_edit.col_focus = 0;
+                    } else {
+                        home_edit.col_focus = (home_edit.col_focus + 3) % 4;
+                    }
+                    haptic_if(prefs.haptics, 12);
+                    ui_sound_if(prefs.ui_sounds, 0);
+                }
+                KeyAction::Right => {
+                    if home_edit.add_mode {
+                        home_edit.add_mode = false;
+                        home_edit.scroll = 0;
+                        home_edit.row_focus = 0;
+                        home_edit.col_focus = 0;
+                    } else {
+                        home_edit.col_focus = (home_edit.col_focus + 1) % 4;
+                    }
+                    haptic_if(prefs.haptics, 12);
+                    ui_sound_if(prefs.ui_sounds, 0);
+                }
+                KeyAction::Enter => {
+                    haptic_if(prefs.haptics, 24);
+                    ui_sound_if(prefs.ui_sounds, 1);
+                    if home_edit.add_mode {
+                        if let Some(sys_app) = home_edit.sys_apps.get(home_edit.row_focus).cloned() {
+                            if let Some(existing) = home_apps
+                                .iter_mut()
+                                .find(|a| a.id == sys_app.id || a.exec == sys_app.exec)
+                            {
+                                existing.hidden = false;
+                                home_edit.msg = format!("Shown on Home: {}", existing.name);
+                            } else {
+                                home_edit.msg = format!("Added to Home: {}", sys_app.name);
+                                home_apps.push(sys_app);
+                            }
+                            save_home_apps(home_apps);
+                        }
+                    } else if home_edit.row_focus < home_apps.len() {
+                        let idx = home_edit.row_focus;
+                        match home_edit.col_focus {
+                            1 => {
+                                if idx > 0 {
+                                    home_apps.swap(idx, idx - 1);
+                                    home_edit.row_focus -= 1;
+                                    if home_edit.row_focus < home_edit.scroll {
+                                        home_edit.scroll = home_edit.row_focus;
+                                    }
+                                    home_edit.msg = format!("Moved up: {}", home_apps[home_edit.row_focus].name);
+                                    save_home_apps(home_apps);
+                                }
+                            }
+                            2 => {
+                                if idx + 1 < home_apps.len() {
+                                    home_apps.swap(idx, idx + 1);
+                                    home_edit.row_focus += 1;
+                                    if home_edit.row_focus >= home_edit.scroll + 6 {
+                                        home_edit.scroll = home_edit.row_focus.saturating_sub(5);
+                                    }
+                                    home_edit.msg = format!("Moved down: {}", home_apps[home_edit.row_focus].name);
+                                    save_home_apps(home_apps);
+                                }
+                            }
+                            3 => {
+                                if !home_apps[idx].builtin {
+                                    let rm = home_apps.remove(idx);
+                                    home_edit.row_focus = home_edit.row_focus.min(home_apps.len().saturating_sub(1));
+                                    home_edit.msg = format!("Removed: {}", rm.name);
+                                    save_home_apps(home_apps);
+                                } else {
+                                    home_apps[idx].hidden = !home_apps[idx].hidden;
+                                    home_edit.msg = format!(
+                                        "{}: {}",
+                                        if home_apps[idx].hidden { "Hidden" } else { "Visible" },
+                                        home_apps[idx].name
+                                    );
+                                    save_home_apps(home_apps);
+                                }
+                            }
+                            _ => {
+                                home_apps[idx].hidden = !home_apps[idx].hidden;
+                                home_edit.msg = format!(
+                                    "{}: {}",
+                                    if home_apps[idx].hidden { "Hidden" } else { "Visible" },
+                                    home_apps[idx].name
+                                );
+                                save_home_apps(home_apps);
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -2792,6 +3545,7 @@ fn handle_themes_tap(
     qsub: &mut QuickSub,
     sub_focus: &mut usize,
     theme_scroll: &mut usize,
+    home_edit: &mut HomeEditUi,
     anim: &mut UiAnim,
 ) {
     let n = ThemeId::ALL.len();
@@ -2833,8 +3587,8 @@ fn handle_themes_tap(
             return;
         }
     }
-    // Scroll controls bar (y: 226..256)
-    if y >= 226.0 && y <= 256.0 {
+    // Scroll controls bar (y: 224..252)
+    if y >= 224.0 && y <= 252.0 {
         haptic_if(prefs.haptics, 16);
         ui_sound_if(prefs.ui_sounds, 0);
         if x < w * 0.5 {
@@ -2845,34 +3599,45 @@ fn handle_themes_tap(
         *sub_focus = (*theme_scroll).min(n.saturating_sub(1));
         return;
     }
-    // 2x6 preference toggles below themes (y: 260..500)
+    // 2x8 preference toggles below themes (y: 256..524)
     let tw = (w - 42.0) / 2.0;
-    for i in 0..12 {
+    for i in 0..16 {
         let col = i % 2;
         let row = i / 2;
         let r = RectF {
             x: 16.0 + (col as f32) * (tw + 10.0),
-            y: 260.0 + (row as f32) * 40.0,
+            y: 256.0 + (row as f32) * 34.0,
             w: tw,
-            h: 34.0,
+            h: 30.0,
         };
         if r.contains(x, y) {
             *sub_focus = n + i;
             match i {
-                0 => prefs.font_style = prefs.font_style.next(),
+                0 => prefs.home_grid = (prefs.home_grid + 1) % 5,
                 1 => {
+                    home_edit.open(false);
+                    *qsub = QuickSub::HomeEdit;
+                    anim.trigger_slide(1.0, prefs.animations);
+                    haptic_if(prefs.haptics, 20);
+                    ui_sound_if(prefs.ui_sounds, 1);
+                    return;
+                }
+                2 => prefs.icon_shape = (prefs.icon_shape + 1) % 5,
+                3 => prefs.icon_style = (prefs.icon_style + 1) % 5,
+                4 => prefs.font_style = prefs.font_style.next(),
+                5 => prefs.accent_override = (prefs.accent_override + 1) % 7,
+                6 => {
                     prefs.text_scale = (prefs.text_scale + 1) % 5;
                     prefs.large_text = prefs.text_scale >= 2;
                 }
-                2 => prefs.ui_scale = (prefs.ui_scale + 1) % 5,
-                3 => prefs.sharp_corners = !prefs.sharp_corners,
-                4 => prefs.accent_override = (prefs.accent_override + 1) % 7,
-                5 => prefs.bg_pattern = (prefs.bg_pattern + 1) % 4,
-                6 => prefs.ui_sounds = !prefs.ui_sounds,
-                7 => prefs.haptics = !prefs.haptics,
-                8 => prefs.animations = !prefs.animations,
-                9 => prefs.clock_24h = !prefs.clock_24h,
+                7 => prefs.ui_scale = (prefs.ui_scale + 1) % 5,
+                8 => prefs.sharp_corners = !prefs.sharp_corners,
+                9 => prefs.bg_pattern = (prefs.bg_pattern + 1) % 4,
                 10 => prefs.bold_borders = !prefs.bold_borders,
+                11 => prefs.clock_24h = !prefs.clock_24h,
+                12 => prefs.haptics = !prefs.haptics,
+                13 => prefs.ui_sounds = !prefs.ui_sounds,
+                14 => prefs.animations = !prefs.animations,
                 _ => {
                     *sub_focus = 0;
                     *qsub = QuickSub::CoverPrefs;
@@ -2888,6 +3653,141 @@ fn handle_themes_tap(
             anim.trigger_flash(r, prefs.animations);
             return;
         }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_home_edit_tap(
+    x: f32,
+    y: f32,
+    w: f32,
+    body_h: f32,
+    prefs: &Prefs,
+    tab: &mut Tab,
+    qsub: &mut QuickSub,
+    home_apps: &mut Vec<HomeApp>,
+    he: &mut HomeEditUi,
+    anim: &mut UiAnim,
+) {
+    if y <= 52.0 {
+        if x < 106.0 {
+            haptic_if(prefs.haptics, 20);
+            ui_sound_if(prefs.ui_sounds, 2);
+            if he.return_to_home {
+                *tab = Tab::Home;
+                *qsub = QuickSub::Main;
+            } else {
+                *qsub = QuickSub::Themes;
+            }
+            anim.trigger_slide(-1.0, prefs.animations);
+            return;
+        } else if x > w - 104.0 {
+            // Reset to default Home apps
+            *home_apps = default_home_apps();
+            save_home_apps(home_apps);
+            he.scroll = 0;
+            he.row_focus = 0;
+            he.msg = "Reset Home apps to defaults".into();
+            haptic_if(prefs.haptics, 28);
+            ui_sound_if(prefs.ui_sounds, 1);
+            return;
+        }
+    }
+    // Mode tabs (y: 56..92)
+    if y >= 56.0 && y <= 94.0 {
+        let want_add = x >= w * 0.5;
+        if he.add_mode != want_add {
+            he.add_mode = want_add;
+            he.scroll = 0;
+            he.row_focus = 0;
+            he.col_focus = 0;
+            if he.add_mode {
+                he.sys_apps = scan_system_apps_for_home();
+            }
+            haptic_if(prefs.haptics, 18);
+            ui_sound_if(prefs.ui_sounds, 0);
+        }
+        return;
+    }
+    // Pager strip near bottom (y: body_h - 38 .. body_h)
+    let total = if he.add_mode { he.sys_apps.len() } else { home_apps.len() };
+    if y >= body_h - 42.0 {
+        if x < w * 0.5 {
+            he.scroll = he.scroll.saturating_sub(6);
+        } else if he.scroll + 6 < total {
+            he.scroll = (he.scroll + 6).min(total.saturating_sub(6));
+        }
+        he.row_focus = he.scroll.min(total.saturating_sub(1));
+        haptic_if(prefs.haptics, 14);
+        ui_sound_if(prefs.ui_sounds, 0);
+        return;
+    }
+    // 6 visible list rows (y: 104..464)
+    for vis in 0..6 {
+        let ry = 104.0 + (vis as f32) * 60.0;
+        let row_r = RectF { x: 16.0, y: ry, w: w - 32.0, h: 54.0 };
+        if !row_r.contains(x, y) {
+            continue;
+        }
+        let idx = he.scroll + vis;
+        if idx >= total {
+            return;
+        }
+        he.row_focus = idx;
+        haptic_if(prefs.haptics, 22);
+        ui_sound_if(prefs.ui_sounds, 1);
+        anim.trigger_flash(row_r, prefs.animations);
+        if he.add_mode {
+            let sys_app = he.sys_apps[idx].clone();
+            if let Some(existing) = home_apps
+                .iter_mut()
+                .find(|a| a.id == sys_app.id || a.exec == sys_app.exec)
+            {
+                existing.hidden = false;
+                he.msg = format!("Shown on Home: {}", existing.name);
+            } else {
+                he.msg = format!("Added to Home: {}", sys_app.name);
+                home_apps.push(sys_app);
+            }
+            save_home_apps(home_apps);
+        } else {
+            let up_r = RectF { x: w - 154.0, y: ry + 11.0, w: 38.0, h: 32.0 };
+            let dn_r = RectF { x: w - 110.0, y: ry + 11.0, w: 38.0, h: 32.0 };
+            let tog_r = RectF { x: w - 66.0, y: ry + 11.0, w: 42.0, h: 32.0 };
+            if up_r.contains(x, y) {
+                he.col_focus = 1;
+                if idx > 0 {
+                    home_apps.swap(idx, idx - 1);
+                    he.row_focus = idx - 1;
+                    he.msg = format!("Moved up: {}", home_apps[idx - 1].name);
+                    save_home_apps(home_apps);
+                }
+            } else if dn_r.contains(x, y) {
+                he.col_focus = 2;
+                if idx + 1 < home_apps.len() {
+                    home_apps.swap(idx, idx + 1);
+                    he.row_focus = idx + 1;
+                    he.msg = format!("Moved down: {}", home_apps[idx + 1].name);
+                    save_home_apps(home_apps);
+                }
+            } else if tog_r.contains(x, y) && !home_apps[idx].builtin {
+                he.col_focus = 3;
+                let rm = home_apps.remove(idx);
+                he.row_focus = he.row_focus.min(home_apps.len().saturating_sub(1));
+                he.msg = format!("Removed: {}", rm.name);
+                save_home_apps(home_apps);
+            } else {
+                he.col_focus = 0;
+                home_apps[idx].hidden = !home_apps[idx].hidden;
+                he.msg = format!(
+                    "{}: {}",
+                    if home_apps[idx].hidden { "Hidden" } else { "Visible" },
+                    home_apps[idx].name
+                );
+                save_home_apps(home_apps);
+            }
+        }
+        return;
     }
 }
 
@@ -3680,12 +4580,15 @@ fn tile_colors(tone: u8, th: &Theme) -> (Rgba, Rgba) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_home(
     c: &mut Canvas,
     fonts: &mut FontCache,
     st: &SysState,
     th: &Theme,
     prefs: &Prefs,
+    home_apps: &[HomeApp],
+    home_page: usize,
     focus: usize,
     w: f32,
     body_h: f32,
@@ -3693,9 +4596,9 @@ fn draw_home(
 ) {
     let ts = prefs.text_mult();
 
-    // Compact Hero clock & status card (y: 8..104, h: 96)
-    c.fill_rrect(12.0 + ox, 8.0, w - 24.0, 96.0, th.radius + 2.0, th.surface);
-    c.stroke_rrect(12.0 + ox, 8.0, w - 24.0, 96.0, th.radius + 2.0, th.border_w, th.border);
+    // Compact Hero clock & status card (y: 8..102, h: 94)
+    c.fill_rrect(12.0 + ox, 8.0, w - 24.0, 94.0, th.radius + 2.0, th.surface);
+    c.stroke_rrect(12.0 + ox, 8.0, w - 24.0, 94.0, th.radius + 2.0, th.border_w, th.border);
 
     let clock_sz = if prefs.clock_24h { 38.0 } else { 31.0 };
     c.draw_text(fonts, &st.time_str, 24.0 + ox, 50.0, clock_sz, true, th.text);
@@ -3703,17 +4606,19 @@ fn draw_home(
 
     let net_lbl = if !st.wifi_ssid.is_empty() {
         format!("Wi-Fi: {}", st.wifi_ssid)
+    } else if st.cell_reg == "registered" {
+        format!("{} {}", st.cell_oper, st.cell_tech)
     } else if st.wifi_enabled {
         "Wi-Fi: Not connected".to_string()
     } else {
         "Wi-Fi: Off".to_string()
     };
-    c.draw_text(fonts, &net_lbl, 26.0 + ox, 92.0, 12.0 * ts.min(1.10), false, th.muted);
+    c.draw_text(fonts, &truncate(&net_lbl, 26), 26.0 + ox, 91.0, 11.8 * ts.min(1.10), false, th.muted);
 
-    // Quick Flashlight pill in hero card (focus == 12)
+    // Quick Flashlight pill in hero card (HOME_FOC_FLASH)
     let fx = w - 118.0 + ox;
     let fy = 16.0;
-    let f_foc = focus == 12;
+    let f_foc = focus == HOME_FOC_FLASH;
     let fbg = if st.torch_on {
         th.accent
     } else if f_foc {
@@ -3742,9 +4647,9 @@ fn draw_home(
         ffg,
     );
 
-    // Notifications (Alerts) pill right under flash (focus == 13)
+    // Notifications (Alerts) pill right under flash (HOME_FOC_ALERTS)
     let ay = 58.0;
-    let a_foc = focus == 13;
+    let a_foc = focus == HOME_FOC_ALERTS;
     c.fill_rrect(
         fx,
         ay,
@@ -3764,44 +4669,124 @@ fn draw_home(
     );
     c.draw_text_centered(fonts, "ALERTS", fx + 47.0, ay + 22.0, 12.0, true, th.info);
 
-    // 3x4 App Grid (12 essential apps right on Home!)
+    // Customizable App Grid (1x1, 2x2, 3x3, 3x4, 4x4) across paginated pages
+    let (cols, rows) = prefs.home_grid_dims();
+    let per_page = (cols * rows).max(1);
+    let visible: Vec<&HomeApp> = home_apps.iter().filter(|a| !a.hidden).collect();
+    let total_pages = visible.len().max(1).div_ceil(per_page);
+    let page = home_page.min(total_pages - 1);
+    let start = page * per_page;
     let key_hints = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
-    for (idx, app) in APPS.iter().enumerate() {
-        let r = home_tile_rect(idx, w, body_h);
+
+    if visible.is_empty() {
+        c.draw_text_centered(
+            fonts,
+            "All apps hidden — tap Edit below",
+            w * 0.5 + ox,
+            body_h * 0.52,
+            15.0,
+            true,
+            th.muted,
+        );
+    }
+
+    for (slot, app) in visible.iter().skip(start).take(per_page).enumerate() {
+        let r = home_tile_rect(slot, cols, rows, w, body_h);
         let rx = r.x + ox;
-        let is_foc = idx == focus;
+        let is_foc = slot == focus;
         let (fg, badge_bg) = tile_colors(app.tone, th);
 
         let bg = if is_foc { th.surface_hi } else { th.surface };
-        let border = th.border;
-
         c.fill_rrect(rx, r.y, r.w, r.h, th.radius, bg);
-        c.stroke_rrect(rx, r.y, r.w, r.h, th.radius, th.border_w, border);
+        c.stroke_rrect(rx, r.y, r.w, r.h, th.radius, th.border_w, th.border);
 
-        // Keypad shortcut hint
-        c.draw_text(fonts, key_hints[idx], rx + 8.0, r.y + 17.0, 11.0, true, th.muted);
-
-        // Icon badge circle
-        let icx = rx + r.w * 0.5;
-        let icy = r.y + r.h * 0.40;
-        let rad = (r.h * 0.24).clamp(18.0, 23.0);
-        c.fill_circle(icx, icy, rad, badge_bg);
-        if th.is_light {
-            c.stroke_circle(icx, icy, rad, 1.5, th.border);
+        // Keypad shortcut hint (only when slot has a shortcut key and fits cleanly)
+        if slot < key_hints.len() && cols <= 3 {
+            let hint = key_hints[slot];
+            if !(total_pages > 1 && per_page <= 9 && (hint == "*" || hint == "#")) {
+                c.draw_text(fonts, hint, rx + 8.0, r.y + 17.0, 10.5, true, th.muted);
+            }
         }
-        c.draw_icon_themed(app.icon, icx, icy, rad * 1.15, fg, badge_bg, th.accent);
 
-        // Label
+        let icx = rx + r.w * 0.5;
+        let (icy, rad, lbl_px, lbl_y, max_chars) = if cols == 1 && rows == 1 {
+            (r.y + r.h * 0.42, (r.h * 0.22).clamp(42.0, 68.0), 22.0, r.y + r.h - 46.0, 22)
+        } else if cols == 2 && rows == 2 {
+            (r.y + r.h * 0.41, (r.h * 0.24).clamp(28.0, 40.0), 15.5, r.y + r.h - 18.0, 14)
+        } else if cols == 3 && rows == 3 {
+            (r.y + r.h * 0.41, (r.h * 0.24).clamp(21.0, 29.0), 13.5, r.y + r.h - 14.0, 11)
+        } else if cols >= 4 {
+            (r.y + r.h * 0.39, (r.h * 0.24).clamp(15.0, 20.0), 10.5, r.y + r.h - 8.0, 9)
+        } else {
+            // 3x4 default
+            (r.y + r.h * 0.40, (r.h * 0.24).clamp(17.0, 22.0), 12.2, r.y + r.h - 10.0, 10)
+        };
+
+        c.draw_icon_badge(
+            &app.icon,
+            icx,
+            icy,
+            rad,
+            fg,
+            badge_bg,
+            bg,
+            th.border,
+            th.accent,
+            th.text,
+            th.is_light,
+            prefs.icon_shape,
+            prefs.icon_style,
+        );
+
+        let name_show = truncate(&app.name, max_chars);
         c.draw_text_centered(
             fonts,
-            app.name,
+            &name_show,
             icx,
-            r.y + r.h - 11.0,
-            13.0 * ts.min(1.12),
+            lbl_y,
+            lbl_px * ts.min(1.10),
             true,
             th.text,
         );
+        if cols == 1 && rows == 1 {
+            c.draw_text_centered(
+                fonts,
+                "Press OK to open  •  < / > next app",
+                icx,
+                r.y + r.h - 20.0,
+                12.5,
+                false,
+                th.muted,
+            );
+        }
     }
+
+    // Compact footer bar: [< Prev]   ● ○ (1/2)   [Next >]   [Edit]
+    let py = body_h - 28.0;
+    if total_pages > 1 {
+        c.fill_rrect(12.0 + ox, py, 66.0, 24.0, th.radius_sm, th.surface_hi);
+        c.stroke_rrect(12.0 + ox, py, 66.0, 24.0, th.radius_sm, 1.0, th.border);
+        c.draw_text_centered(fonts, "< Prev", 45.0 + ox, py + 16.0, 11.0, true, th.accent);
+
+        c.fill_rrect(w - 148.0 + ox, py, 66.0, 24.0, th.radius_sm, th.surface_hi);
+        c.stroke_rrect(w - 148.0 + ox, py, 66.0, 24.0, th.radius_sm, 1.0, th.border);
+        c.draw_text_centered(fonts, "Next >", w - 115.0 + ox, py + 16.0, 11.0, true, th.accent);
+    }
+    let page_lbl = if total_pages > 1 {
+        format!("Page {}/{}  ({})", page + 1, total_pages, prefs.home_grid_label())
+    } else {
+        format!("Grid {}  •  {} apps", prefs.home_grid_label(), visible.len())
+    };
+    let center_x = if total_pages > 1 {
+        (78.0 + (w - 148.0)) * 0.5 + ox
+    } else {
+        (w - 76.0) * 0.5 + ox
+    };
+    c.draw_text_centered(fonts, &page_lbl, center_x, py + 16.0, 11.0, true, th.muted);
+
+    c.fill_rrect(w - 76.0 + ox, py, 64.0, 24.0, th.radius_sm, th.accent_dim);
+    c.stroke_rrect(w - 76.0 + ox, py, 64.0, 24.0, th.radius_sm, 1.0, th.accent);
+    c.draw_text_centered(fonts, "Edit", w - 44.0 + ox, py + 16.0, 11.0, true, th.accent);
 }
 
 fn draw_quick_main(
@@ -4246,57 +5231,270 @@ fn draw_themes_view(
         }
     }
 
-    // Compact scroll bar for touch browsing across all 9 themes
+    // Compact scroll bar for touch browsing across all 21 themes
     let pw = (w - 42.0) * 0.5;
-    c.fill_rrect(16.0 + ox, 228.0, pw, 26.0, th.radius_sm, th.surface);
-    c.stroke_rrect(16.0 + ox, 228.0, pw, 26.0, th.radius_sm, 1.0, th.border);
+    c.fill_rrect(16.0 + ox, 224.0, pw, 25.0, th.radius_sm, th.surface);
+    c.stroke_rrect(16.0 + ox, 224.0, pw, 25.0, th.radius_sm, 1.0, th.border);
     c.draw_text_centered(
         fonts,
         "< Prev Themes",
         16.0 + ox + pw * 0.5,
-        245.0,
-        11.5,
+        241.0,
+        11.2,
         true,
         if theme_scroll > 0 { th.accent } else { th.muted },
     );
-    c.fill_rrect(26.0 + ox + pw, 228.0, pw, 26.0, th.radius_sm, th.surface);
-    c.stroke_rrect(26.0 + ox + pw, 228.0, pw, 26.0, th.radius_sm, 1.0, th.border);
+    c.fill_rrect(26.0 + ox + pw, 224.0, pw, 25.0, th.radius_sm, th.surface);
+    c.stroke_rrect(26.0 + ox + pw, 224.0, pw, 25.0, th.radius_sm, 1.0, th.border);
     c.draw_text_centered(
         fonts,
         "More Themes >",
         26.0 + ox + pw * 1.5,
-        245.0,
-        11.5,
+        241.0,
+        11.2,
         true,
         if theme_scroll + 3 < n { th.accent } else { th.muted },
     );
 
-    // 2x6 Personalization Toggles (Font, Text, UI Size, Corners, Accent, Pattern, Sounds, Haptics, Anim, Clock, Borders, Outer)
+    // 2x8 Personalization Toggles (Grid, Home Apps, Icon Shape, Icon Style + all appearance options)
     let tw = (w - 42.0) / 2.0;
     let items = [
+        ("Grid", prefs.home_grid_label(), true),
+        ("Home Apps", "Edit >", true),
+        ("Icons", prefs.icon_shape_label(), true),
+        ("Style", prefs.icon_style_label(), true),
         ("Font", prefs.font_style.label(), true),
+        ("Accent", prefs.accent_override_label(), prefs.accent_override != 0),
         ("Text", prefs.text_scale_label(), prefs.text_scale != 1),
         ("UI Size", prefs.ui_scale_label(), prefs.ui_scale != 1),
         ("Corners", if prefs.sharp_corners { "Sharp" } else { "Round" }, prefs.sharp_corners),
-        ("Accent", prefs.accent_override_label(), prefs.accent_override != 0),
         ("Pattern", prefs.bg_pattern_label(), prefs.bg_pattern != 0),
-        ("Sounds", if prefs.ui_sounds { "ON" } else { "OFF" }, prefs.ui_sounds),
-        ("Haptics", if prefs.haptics { "ON" } else { "OFF" }, prefs.haptics),
-        ("Anim", if prefs.animations { "ON" } else { "OFF" }, prefs.animations),
-        ("Clock", if prefs.clock_24h { "24h" } else { "12h" }, prefs.clock_24h),
         ("Borders", if prefs.bold_borders { "Bold" } else { "Normal" }, prefs.bold_borders),
+        ("Clock", if prefs.clock_24h { "24h" } else { "12h" }, prefs.clock_24h),
+        ("Haptics", if prefs.haptics { "ON" } else { "OFF" }, prefs.haptics),
+        ("Sounds", if prefs.ui_sounds { "ON" } else { "OFF" }, prefs.ui_sounds),
+        ("Anim", if prefs.animations { "ON" } else { "OFF" }, prefs.animations),
         ("Cover", "Outer >", true),
     ];
     for (i, (k, v, on)) in items.iter().enumerate() {
         let col = i % 2;
         let row = i / 2;
         let rx = 16.0 + ox + (col as f32) * (tw + 10.0);
-        let ry = 260.0 + (row as f32) * 40.0;
-        c.fill_rrect(rx, ry, tw, 34.0, th.radius.min(8.0), if *on { th.surface_hi } else { th.surface });
-        c.stroke_rrect(rx, ry, tw, 34.0, th.radius.min(8.0), th.border_w, if *on { th.accent } else { th.border });
-        c.draw_text(fonts, k, rx + 9.0, ry + 22.0, 11.8, true, th.text);
-        c.draw_text_right(fonts, v, rx + tw - 9.0, ry + 22.0, 11.2, true, th.accent);
+        let ry = 256.0 + (row as f32) * 34.0;
+        c.fill_rrect(rx, ry, tw, 30.0, th.radius.min(8.0), if *on { th.surface_hi } else { th.surface });
+        c.stroke_rrect(rx, ry, tw, 30.0, th.radius.min(8.0), th.border_w, if *on { th.accent } else { th.border });
+        c.draw_text(fonts, k, rx + 8.0, ry + 20.0, 11.4, true, th.text);
+        c.draw_text_right(fonts, v, rx + tw - 8.0, ry + 20.0, 10.8, true, th.accent);
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_home_edit_view(
+    c: &mut Canvas,
+    fonts: &mut FontCache,
+    th: &Theme,
+    prefs: &Prefs,
+    home_apps: &[HomeApp],
+    he: &HomeEditUi,
+    w: f32,
+    body_h: f32,
+    ox: f32,
+) {
+    // Header: < Back | Home Apps | Reset
+    c.fill_rrect(16.0 + ox, 10.0, 84.0, 36.0, th.radius.min(10.0), th.surface_hi);
+    c.draw_text_centered(fonts, "< Back", 58.0 + ox, 33.0, 13.5, true, th.text);
+    c.draw_text_centered(fonts, "Home Apps", w * 0.5 + ox, 34.0, 17.0, true, th.accent);
+    c.fill_rrect(w - 98.0 + ox, 10.0, 82.0, 36.0, th.radius.min(10.0), th.danger_dim);
+    c.stroke_rrect(w - 98.0 + ox, 10.0, 82.0, 36.0, th.radius.min(10.0), 1.2, th.danger);
+    c.draw_text_centered(fonts, "Reset", w - 57.0 + ox, 33.0, 12.5, true, th.danger);
+
+    // 2 Mode tabs: [ My Home Apps ] | [ + Add System App ]
+    let bw = (w - 42.0) * 0.5;
+    c.fill_rrect(
+        16.0 + ox,
+        56.0,
+        bw,
+        34.0,
+        th.radius_sm,
+        if !he.add_mode { th.accent } else { th.surface },
+    );
+    c.stroke_rrect(16.0 + ox, 56.0, bw, 34.0, th.radius_sm, 1.2, th.accent);
+    c.draw_text_centered(
+        fonts,
+        &format!("My Home ({})", home_apps.len()),
+        16.0 + ox + bw * 0.5,
+        78.0,
+        12.5,
+        true,
+        if !he.add_mode { th.accent_fg } else { th.text },
+    );
+
+    c.fill_rrect(
+        26.0 + ox + bw,
+        56.0,
+        bw,
+        34.0,
+        th.radius_sm,
+        if he.add_mode { th.ok } else { th.surface },
+    );
+    c.stroke_rrect(26.0 + ox + bw, 56.0, bw, 34.0, th.radius_sm, 1.2, th.ok);
+    c.draw_text_centered(
+        fonts,
+        &format!("+ Add App ({})", he.sys_apps.len()),
+        26.0 + ox + bw * 1.5,
+        78.0,
+        12.5,
+        true,
+        if he.add_mode { th.accent_fg } else { th.ok },
+    );
+
+    let sub_hint = if !he.msg.is_empty() {
+        he.msg.as_str()
+    } else if he.add_mode {
+        "Tap or press OK to add any system app to Home"
+    } else {
+        "D-Pad L/R: Hide/Up/Dn • SoftKey: +Add App"
+    };
+    c.draw_text(fonts, &truncate(sub_hint, 44), 18.0 + ox, 100.0, 11.2, false, th.info);
+
+    if he.add_mode {
+        if he.sys_apps.is_empty() {
+            c.draw_text_centered(fonts, "No .desktop apps found", w * 0.5 + ox, 220.0, 14.0, false, th.muted);
+        }
+        for (vis, app) in he.sys_apps.iter().skip(he.scroll).take(6).enumerate() {
+            let ry = 104.0 + (vis as f32) * 60.0;
+            let on_home = home_apps
+                .iter()
+                .any(|h| (h.id == app.id || h.exec == app.exec) && !h.hidden);
+            let (fg, badge_bg) = tile_colors(app.tone, th);
+            let bg = if on_home { th.ok_dim } else { th.surface };
+            let bd = if on_home { th.ok } else { th.border };
+            c.fill_rrect(16.0 + ox, ry, w - 32.0, 54.0, th.radius.min(12.0), bg);
+            c.stroke_rrect(16.0 + ox, ry, w - 32.0, 54.0, th.radius.min(12.0), th.border_w, bd);
+            c.draw_icon_badge(
+                &app.icon,
+                44.0 + ox,
+                ry + 27.0,
+                16.0,
+                fg,
+                badge_bg,
+                bg,
+                th.border,
+                th.accent,
+                th.text,
+                th.is_light,
+                prefs.icon_shape,
+                prefs.icon_style,
+            );
+            c.draw_text(fonts, &truncate(&app.name, 20), 70.0 + ox, ry + 25.0, 14.0, true, th.text);
+            c.draw_text(
+                fonts,
+                &truncate(app.exec.strip_prefix("cmd:").unwrap_or(&app.exec), 26),
+                70.0 + ox,
+                ry + 43.0,
+                10.8,
+                false,
+                th.muted,
+            );
+            c.draw_text_right(
+                fonts,
+                if on_home { "ON HOME" } else { "+ ADD" },
+                w - 26.0 + ox,
+                ry + 32.0,
+                12.0,
+                true,
+                if on_home { th.ok } else { th.accent },
+            );
+        }
+    } else {
+        for (vis, app) in home_apps.iter().skip(he.scroll).take(6).enumerate() {
+            let ry = 104.0 + (vis as f32) * 60.0;
+            let (fg, badge_bg) = tile_colors(app.tone, th);
+            let bg = if app.hidden { th.surface } else { th.surface_hi };
+            let bd = if app.hidden { th.border } else { th.accent_dim };
+            c.fill_rrect(16.0 + ox, ry, w - 32.0, 54.0, th.radius.min(12.0), bg);
+            c.stroke_rrect(16.0 + ox, ry, w - 32.0, 54.0, th.radius.min(12.0), th.border_w, bd);
+            c.draw_icon_badge(
+                &app.icon,
+                42.0 + ox,
+                ry + 27.0,
+                16.0,
+                if app.hidden { th.muted } else { fg },
+                if app.hidden { th.surface } else { badge_bg },
+                bg,
+                th.border,
+                th.accent,
+                if app.hidden { th.muted } else { th.text },
+                th.is_light,
+                prefs.icon_shape,
+                prefs.icon_style,
+            );
+            c.draw_text(
+                fonts,
+                &truncate(&app.name, 14),
+                66.0 + ox,
+                ry + 25.0,
+                13.8,
+                true,
+                if app.hidden { th.muted } else { th.text },
+            );
+            c.draw_text(
+                fonts,
+                if app.hidden { "Hidden (tap to show)" } else { "Visible on Home" },
+                66.0 + ox,
+                ry + 43.0,
+                10.5,
+                false,
+                if app.hidden { th.danger } else { th.ok },
+            );
+
+            // [Up] [Dn] [Hide/Del] compact right-side action buttons
+            c.fill_rrect(w - 154.0 + ox, ry + 11.0, 38.0, 32.0, 7.0, th.surface);
+            c.stroke_rrect(w - 154.0 + ox, ry + 11.0, 38.0, 32.0, 7.0, 1.0, th.border);
+            c.draw_text_centered(fonts, "Up", w - 135.0 + ox, ry + 32.0, 11.5, true, th.accent);
+
+            c.fill_rrect(w - 110.0 + ox, ry + 11.0, 38.0, 32.0, 7.0, th.surface);
+            c.stroke_rrect(w - 110.0 + ox, ry + 11.0, 38.0, 32.0, 7.0, 1.0, th.border);
+            c.draw_text_centered(fonts, "Dn", w - 91.0 + ox, ry + 32.0, 11.5, true, th.accent);
+
+            let (lbl, col, fbg) = if !app.builtin {
+                ("Del", th.danger, th.danger_dim)
+            } else if app.hidden {
+                ("Show", th.ok, th.ok_dim)
+            } else {
+                ("Hide", th.muted, th.surface)
+            };
+            c.fill_rrect(w - 66.0 + ox, ry + 11.0, 42.0, 32.0, 7.0, fbg);
+            c.stroke_rrect(w - 66.0 + ox, ry + 11.0, 42.0, 32.0, 7.0, 1.0, col);
+            c.draw_text_centered(fonts, lbl, w - 45.0 + ox, ry + 32.0, 11.0, true, col);
+        }
+    }
+
+    // Bottom scroll bar for touch
+    let total = if he.add_mode { he.sys_apps.len() } else { home_apps.len() };
+    let py = body_h - 36.0;
+    c.fill_rrect(16.0 + ox, py, bw, 28.0, th.radius_sm, th.surface);
+    c.stroke_rrect(16.0 + ox, py, bw, 28.0, th.radius_sm, 1.0, th.border);
+    c.draw_text_centered(
+        fonts,
+        "< Prev",
+        16.0 + ox + bw * 0.5,
+        py + 19.0,
+        12.0,
+        true,
+        if he.scroll > 0 { th.accent } else { th.muted },
+    );
+    c.fill_rrect(26.0 + ox + bw, py, bw, 28.0, th.radius_sm, th.surface);
+    c.stroke_rrect(26.0 + ox + bw, py, bw, 28.0, th.radius_sm, 1.0, th.border);
+    c.draw_text_centered(
+        fonts,
+        "Next >",
+        26.0 + ox + bw * 1.5,
+        py + 19.0,
+        12.0,
+        true,
+        if he.scroll + 6 < total { th.accent } else { th.muted },
+    );
 }
 
 fn draw_wifi_list(
@@ -4568,6 +5766,324 @@ fn draw_dialer(
 
     c.fill_rrect(r_end.x + ox, r_end.y, r_end.w, r_end.h, th.radius, th.danger);
     c.draw_text_centered(fonts, "END", r_end.x + ox + r_end.w * 0.5, r_end.y + 34.0, 16.0, true, th.accent_fg);
+}
+
+fn call_action_toggle(
+    idx: usize,
+    state: &Arc<Mutex<SysState>>,
+    call: &ActiveCall,
+    cu: &mut CallUiState,
+    prefs: &Prefs,
+) {
+    haptic_if(prefs.haptics, 22);
+    ui_sound_if(prefs.ui_sounds, 1);
+    if call.state == "ringing-in" {
+        if idx == 0 {
+            call_answer(Arc::clone(state), call.id.clone());
+        } else {
+            modem_hangup(Arc::clone(state));
+        }
+        return;
+    }
+    match idx {
+        0 => {
+            cu.speaker = !cu.speaker;
+            set_audio_port(Arc::clone(state), if cu.speaker { "speaker" } else { "earpiece" });
+        }
+        1 => {
+            cu.mic_muted = call_toggle_mic_mute();
+        }
+        2 => {
+            if let Some(pid) = cu.rec_pid.take() {
+                call_stop_record(pid);
+            } else {
+                cu.rec_pid = call_start_record(&call.number);
+            }
+        }
+        3 => {
+            cu.dtmf_open = !cu.dtmf_open;
+        }
+        _ => {
+            if let Some(pid) = cu.rec_pid.take() {
+                call_stop_record(pid);
+            }
+            modem_hangup(Arc::clone(state));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_active_call_tap(
+    x: f32,
+    y: f32,
+    w: f32,
+    body_h: f32,
+    state: &Arc<Mutex<SysState>>,
+    call: &ActiveCall,
+    cu: &mut CallUiState,
+    prefs: &Prefs,
+) {
+    if call.state == "ringing-in" {
+        let by = body_h - 110.0;
+        if y >= by && y <= by + 76.0 {
+            if x < w * 0.5 {
+                cu.focus = 0;
+                call_action_toggle(0, state, call, cu, prefs);
+            } else {
+                cu.focus = 1;
+                call_action_toggle(1, state, call, cu, prefs);
+            }
+        }
+        return;
+    }
+
+    if cu.dtmf_open {
+        // 3x4 DTMF pad (y: 160..396)
+        let kw = (w - 52.0) / 3.0;
+        let kh = 52.0;
+        if y >= 160.0 && y < 396.0 {
+            let col = (((x - 16.0) / (kw + 10.0)) as usize).min(2);
+            let row = (((y - 160.0) / (kh + 6.0)) as usize).min(3);
+            let idx = row * 3 + col;
+            if let Some(ch) = DIAL_KEYS.get(idx).and_then(|s| s.chars().next()) {
+                cu.dtmf_buf.push(ch);
+                call_send_dtmf(call.id.clone(), ch);
+                haptic_if(prefs.haptics, 14);
+                ui_sound_if(prefs.ui_sounds, 0);
+            }
+            return;
+        }
+        // Bottom row: Hide Keypad | Hang Up
+        if y >= body_h - 82.0 {
+            if x < w * 0.45 {
+                cu.dtmf_open = false;
+            } else {
+                call_action_toggle(4, state, call, cu, prefs);
+            }
+        }
+        return;
+    }
+
+    // 2x2 controls (y: 226..376)
+    let cw = (w - 42.0) * 0.5;
+    for i in 0..4 {
+        let col = i % 2;
+        let row = i / 2;
+        let r = RectF {
+            x: 16.0 + (col as f32) * (cw + 10.0),
+            y: 226.0 + (row as f32) * 76.0,
+            w: cw,
+            h: 66.0,
+        };
+        if r.contains(x, y) {
+            cu.focus = i;
+            call_action_toggle(i, state, call, cu, prefs);
+            return;
+        }
+    }
+
+    // Hang Up button (y: 396..464)
+    if y >= 390.0 && y <= body_h - 10.0 {
+        cu.focus = 4;
+        call_action_toggle(4, state, call, cu, prefs);
+    }
+}
+
+fn handle_active_call_key(
+    act: KeyAction,
+    state: &Arc<Mutex<SysState>>,
+    call: &ActiveCall,
+    cu: &mut CallUiState,
+    prefs: &Prefs,
+) {
+    if call.state == "ringing-in" {
+        match act {
+            KeyAction::Left | KeyAction::Right | KeyAction::Up | KeyAction::Down => {
+                cu.focus = 1 - (cu.focus % 2);
+                haptic_if(prefs.haptics, 12);
+            }
+            KeyAction::Enter => call_action_toggle(cu.focus % 2, state, call, cu, prefs),
+            KeyAction::Back => call_action_toggle(1, state, call, cu, prefs),
+            _ => {}
+        }
+        return;
+    }
+
+    match act {
+        KeyAction::Char(c) if c.is_ascii_digit() || c == '*' || c == '#' => {
+            cu.dtmf_buf.push(c);
+            call_send_dtmf(call.id.clone(), c);
+            haptic_if(prefs.haptics, 14);
+        }
+        KeyAction::Back => {
+            if cu.dtmf_open {
+                cu.dtmf_open = false;
+            }
+        }
+        KeyAction::Up => {
+            cu.focus = match cu.focus {
+                0 | 1 => 4,
+                2 => 0,
+                3 => 1,
+                _ => 2,
+            };
+            haptic_if(prefs.haptics, 12);
+        }
+        KeyAction::Down => {
+            cu.focus = match cu.focus {
+                0 => 2,
+                1 => 3,
+                2 | 3 => 4,
+                _ => 0,
+            };
+            haptic_if(prefs.haptics, 12);
+        }
+        KeyAction::Left | KeyAction::Right => {
+            if cu.focus < 4 {
+                cu.focus ^= 1;
+                haptic_if(prefs.haptics, 12);
+            }
+        }
+        KeyAction::Enter => {
+            call_action_toggle(cu.focus, state, call, cu, prefs);
+        }
+        _ => {}
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_active_call(
+    c: &mut Canvas,
+    fonts: &mut FontCache,
+    st: &SysState,
+    th: &Theme,
+    call: &ActiveCall,
+    cu: &CallUiState,
+    w: f32,
+    body_h: f32,
+    ox: f32,
+) {
+    let is_in = call.state == "ringing-in";
+    let status_lbl = match call.state.as_str() {
+        "ringing-in" => "INCOMING CALL".to_string(),
+        "dialing" => "DIALING...".to_string(),
+        "ringing-out" => "RINGING...".to_string(),
+        "held" => "ON HOLD".to_string(),
+        "active" => {
+            let secs = cu.started_at.map(|t| t.elapsed().as_secs()).unwrap_or(0);
+            format!("ACTIVE  {:02}:{:02}", secs / 60, secs % 60)
+        }
+        other => other.to_ascii_uppercase(),
+    };
+
+    // Status pill
+    let pill_bg = if is_in { th.ok_dim } else if cu.rec_pid.is_some() { th.danger_dim } else { th.surface_hi };
+    let pill_fg = if is_in { th.ok } else if cu.rec_pid.is_some() { th.danger } else { th.accent };
+    c.fill_rrect(24.0 + ox, 16.0, w - 48.0, 34.0, th.radius_sm, pill_bg);
+    c.stroke_rrect(24.0 + ox, 16.0, w - 48.0, 34.0, th.radius_sm, 1.5, pill_fg);
+    let badge_txt = if cu.rec_pid.is_some() {
+        format!("REC  |  {}", status_lbl)
+    } else {
+        status_lbl
+    };
+    c.draw_text_centered(fonts, &badge_txt, w * 0.5 + ox, 39.0, 14.0, true, pill_fg);
+
+    // Caller identity
+    let primary = if !call.contact_name.is_empty() {
+        call.contact_name.as_str()
+    } else {
+        call.number.as_str()
+    };
+    c.draw_text_centered(fonts, primary, w * 0.5 + ox, 98.0, 26.0, true, th.text);
+    if !call.contact_name.is_empty() {
+        c.draw_text_centered(fonts, &call.number, w * 0.5 + ox, 128.0, 16.0, false, th.accent);
+    }
+    let carrier = if !st.cell_oper.is_empty() {
+        format!("{}  {}", st.cell_oper, st.cell_tech)
+    } else {
+        st.modem_summary.clone()
+    };
+    c.draw_text_centered(fonts, &carrier, w * 0.5 + ox, 152.0, 12.5, false, th.muted);
+
+    if is_in {
+        let bw = (w - 44.0) * 0.5;
+        let by = body_h - 110.0;
+        c.fill_rrect(16.0 + ox, by, bw, 76.0, th.radius, th.ok);
+        if cu.focus % 2 == 0 {
+            c.stroke_rrect(16.0 + ox, by, bw, 76.0, th.radius, 3.0, th.text);
+        }
+        c.draw_text_centered(fonts, "ANSWER", 16.0 + ox + bw * 0.5, by + 45.0, 18.0, true, Rgba(10, 14, 20, 255));
+
+        c.fill_rrect(28.0 + ox + bw, by, bw, 76.0, th.radius, th.danger);
+        if cu.focus % 2 == 1 {
+            c.stroke_rrect(28.0 + ox + bw, by, bw, 76.0, th.radius, 3.0, th.text);
+        }
+        c.draw_text_centered(fonts, "DECLINE", 28.0 + ox + bw * 1.5, by + 45.0, 18.0, true, Rgba(255, 255, 255, 255));
+        c.draw_text_centered(fonts, "Green Call: Answer  |  Red Hang-Up: Decline", w * 0.5 + ox, body_h - 14.0, 11.5, false, th.muted);
+        return;
+    }
+
+    if cu.dtmf_open {
+        if !cu.dtmf_buf.is_empty() {
+            let tail: String = cu.dtmf_buf.chars().rev().take(18).collect::<String>().chars().rev().collect();
+            c.draw_text_centered(fonts, &format!("DTMF: {}", tail), w * 0.5 + ox, 146.0, 14.0, true, th.info);
+        }
+        let kw = (w - 52.0) / 3.0;
+        let kh = 52.0;
+        for idx in 0..12 {
+            let col = idx % 3;
+            let row = idx / 3;
+            let kx = 16.0 + ox + (col as f32) * (kw + 10.0);
+            let ky = 160.0 + (row as f32) * (kh + 6.0);
+            c.fill_rrect(kx, ky, kw, kh, th.radius_sm, th.surface_hi);
+            c.stroke_rrect(kx, ky, kw, kh, th.radius_sm, 1.2, th.border);
+            c.draw_text_centered(fonts, DIAL_KEYS[idx], kx + kw * 0.5, ky + 34.0, 22.0, true, th.text);
+        }
+        let by = body_h - 76.0;
+        c.fill_rrect(16.0 + ox, by, w * 0.42, 56.0, th.radius, th.surface_hi);
+        c.stroke_rrect(16.0 + ox, by, w * 0.42, 56.0, th.radius, 1.5, th.accent);
+        c.draw_text_centered(fonts, "Controls", 16.0 + ox + w * 0.21, by + 35.0, 15.0, true, th.text);
+        c.fill_rrect(w * 0.48 + ox, by, w * 0.48, 56.0, th.radius, th.danger);
+        c.draw_text_centered(fonts, "HANG UP", w * 0.72 + ox, by + 35.0, 17.0, true, Rgba(255, 255, 255, 255));
+        return;
+    }
+
+    // 2x2 Live Call Controls: Speaker | Mute | Record | Keypad
+    let cw = (w - 42.0) * 0.5;
+    let controls = [
+        ("Speaker", if cu.speaker { "LOUDSPEAKER" } else { "Earpiece" }, cu.speaker, th.info),
+        ("Microphone", if cu.mic_muted { "MUTED" } else { "Live" }, cu.mic_muted, th.danger),
+        ("Record Call", if cu.rec_pid.is_some() { "RECORDING" } else { "Off" }, cu.rec_pid.is_some(), th.danger),
+        ("Keypad", "Send DTMF >", false, th.accent),
+    ];
+    for (i, (title, sub, active, col)) in controls.iter().enumerate() {
+        let col_i = i % 2;
+        let row_i = i / 2;
+        let x = 16.0 + ox + (col_i as f32) * (cw + 10.0);
+        let y = 226.0 + (row_i as f32) * 76.0;
+        let foc = cu.focus == i;
+        c.fill_rrect(x, y, cw, 66.0, th.radius, if *active { th.surface_hi } else { th.surface });
+        c.stroke_rrect(
+            x,
+            y,
+            cw,
+            66.0,
+            th.radius,
+            if foc { 2.5 } else { 1.4 },
+            if foc { th.accent } else if *active { *col } else { th.border },
+        );
+        c.draw_text_centered(fonts, title, x + cw * 0.5, y + 28.0, 15.0, true, th.text);
+        c.draw_text_centered(fonts, sub, x + cw * 0.5, y + 50.0, 12.5, true, if *active { *col } else { th.muted });
+    }
+
+    // Giant Red Hang Up Button
+    let hy = 396.0;
+    c.fill_rrect(24.0 + ox, hy, w - 48.0, 62.0, th.radius, th.danger);
+    if cu.focus == 4 {
+        c.stroke_rrect(24.0 + ox, hy, w - 48.0, 62.0, th.radius, 3.0, th.text);
+    }
+    c.draw_text_centered(fonts, "HANG UP", w * 0.5 + ox, hy + 38.0, 19.0, true, Rgba(255, 255, 255, 255));
+    c.draw_text_centered(fonts, "D-Pad + OK: Controls  |  0-9: DTMF  |  Red: Hang Up", w * 0.5 + ox, body_h - 14.0, 10.8, false, th.muted);
 }
 
 #[allow(clippy::too_many_arguments)]

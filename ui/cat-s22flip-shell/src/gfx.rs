@@ -277,6 +277,69 @@ impl Canvas {
         }
     }
 
+    pub fn fill_triangle(
+        &mut self,
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+        x3: f32,
+        y3: f32,
+        c: Rgba,
+    ) {
+        let mut pb = PathBuilder::new();
+        pb.move_to(x1, y1);
+        pb.line_to(x2, y2);
+        pb.line_to(x3, y3);
+        pb.close();
+        if let Some(path) = pb.finish() {
+            let mut p = Paint::default();
+            p.set_color(c.to_color());
+            p.anti_alias = true;
+            self.pixmap
+                .fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
+        }
+    }
+
+    fn hex_path(cx: f32, cy: f32, r: f32) -> Option<tiny_skia::Path> {
+        let mut pb = PathBuilder::new();
+        for i in 0..6 {
+            let a = (i as f32) * std::f32::consts::FRAC_PI_3 - std::f32::consts::FRAC_PI_6;
+            let px = cx + a.cos() * r;
+            let py = cy + a.sin() * r;
+            if i == 0 {
+                pb.move_to(px, py);
+            } else {
+                pb.line_to(px, py);
+            }
+        }
+        pb.close();
+        pb.finish()
+    }
+
+    pub fn fill_hexagon(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
+        if let Some(path) = Self::hex_path(cx, cy, r) {
+            let mut p = Paint::default();
+            p.set_color(c.to_color());
+            p.anti_alias = true;
+            self.pixmap
+                .fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
+        }
+    }
+
+    pub fn stroke_hexagon(&mut self, cx: f32, cy: f32, r: f32, width: f32, c: Rgba) {
+        if let Some(path) = Self::hex_path(cx, cy, r) {
+            let mut p = Paint::default();
+            p.set_color(c.to_color());
+            p.anti_alias = true;
+            let mut st = Stroke::default();
+            st.width = width;
+            st.line_join = LineJoin::Round;
+            self.pixmap
+                .stroke_path(&path, &p, &st, Transform::identity(), None);
+        }
+    }
+
     pub fn draw_text(
         &mut self,
         fonts: &mut FontCache,
@@ -415,6 +478,145 @@ impl Canvas {
         }
     }
 
+    /// Draw an icon inside a customizable badge shape & style (Circle/Squircle/Square/Hexagon/Minimal,
+    /// Glow/Solid/Outline/Mono/Glass).
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_icon_badge(
+        &mut self,
+        kind: &str,
+        cx: f32,
+        cy: f32,
+        rad: f32,
+        fg: Rgba,
+        badge_bg: Rgba,
+        surface: Rgba,
+        border: Rgba,
+        accent: Rgba,
+        text: Rgba,
+        is_light: bool,
+        shape: u8,
+        style: u8,
+    ) {
+        let shape = shape % 5;
+        let style = style % 5;
+
+        let (fill_c, stroke_c, stroke_w, glyph_fg, glyph_cut, glyph_acc, glass) = match style {
+            1 => {
+                // Solid vibrant badge with high-contrast cutout glyph
+                let inv = if is_light {
+                    surface
+                } else {
+                    Rgba(12, 16, 24, 255)
+                };
+                (fg, None, 0.0, inv, fg, inv, false)
+            }
+            2 => {
+                // Neon outline ring
+                (surface, Some(fg), 2.1, fg, surface, accent, false)
+            }
+            3 => {
+                // Monochrome crisp
+                (surface, Some(border), 1.4, text, surface, text, false)
+            }
+            4 => {
+                // Translucent Glass
+                (
+                    Rgba(fg.0, fg.1, fg.2, 54),
+                    Some(Rgba(255, 255, 255, 96)),
+                    1.4,
+                    text,
+                    surface,
+                    fg,
+                    true,
+                )
+            }
+            _ => {
+                // Soft Glow (default)
+                let ring = if is_light {
+                    Some(border)
+                } else {
+                    Some(Rgba(fg.0, fg.1, fg.2, 84))
+                };
+                (badge_bg, ring, 1.3, fg, badge_bg, accent, false)
+            }
+        };
+
+        let glyph_sz = if shape == 4 {
+            // Minimal: no badge container, larger crisp vector glyph
+            rad * 1.48
+        } else {
+            match shape {
+                0 => {
+                    self.fill_circle(cx, cy, rad, fill_c);
+                    if glass {
+                        self.fill_rrect(
+                            cx - rad * 0.68,
+                            cy - rad * 0.84,
+                            rad * 1.36,
+                            rad * 0.56,
+                            rad * 0.28,
+                            Rgba(255, 255, 255, 34),
+                        );
+                    }
+                    if let Some(sc) = stroke_c {
+                        self.stroke_circle(cx, cy, rad, stroke_w, sc);
+                    }
+                }
+                1 => {
+                    // Squircle
+                    let d = rad * 1.96;
+                    let r = rad * 0.58;
+                    self.fill_rrect(cx - d * 0.5, cy - d * 0.5, d, d, r, fill_c);
+                    if glass {
+                        self.fill_rrect(
+                            cx - d * 0.42,
+                            cy - d * 0.44,
+                            d * 0.84,
+                            d * 0.34,
+                            r * 0.5,
+                            Rgba(255, 255, 255, 34),
+                        );
+                    }
+                    if let Some(sc) = stroke_c {
+                        self.stroke_rrect(cx - d * 0.5, cy - d * 0.5, d, d, r, stroke_w, sc);
+                    }
+                }
+                2 => {
+                    // Rounded Square
+                    let d = rad * 1.90;
+                    let r = rad * 0.22;
+                    self.fill_rrect(cx - d * 0.5, cy - d * 0.5, d, d, r, fill_c);
+                    if glass {
+                        self.fill_rrect(
+                            cx - d * 0.44,
+                            cy - d * 0.44,
+                            d * 0.88,
+                            d * 0.32,
+                            r * 0.5,
+                            Rgba(255, 255, 255, 34),
+                        );
+                    }
+                    if let Some(sc) = stroke_c {
+                        self.stroke_rrect(cx - d * 0.5, cy - d * 0.5, d, d, r, stroke_w, sc);
+                    }
+                }
+                _ => {
+                    // Hexagon
+                    self.fill_hexagon(cx, cy, rad * 1.08, fill_c);
+                    if let Some(sc) = stroke_c {
+                        self.stroke_hexagon(cx, cy, rad * 1.08, stroke_w, sc);
+                    }
+                }
+            }
+            rad * 1.18
+        };
+
+        let g_fg = if shape == 4 && style == 1 { fg } else { glyph_fg };
+        let g_cut = if shape == 4 { surface } else { glyph_cut };
+        let g_acc = if shape == 4 && style == 1 { accent } else { glyph_acc };
+        self.draw_icon_themed(kind, cx, cy, glyph_sz, g_fg, g_cut, g_acc);
+    }
+
     /// Draw crisp vector icons for the Cat S22 Flip app grid and nav bar.
     pub fn draw_icon_themed(
         &mut self,
@@ -426,18 +628,130 @@ impl Canvas {
         cutout: Rgba,
         accent: Rgba,
     ) {
-        let s = (s * global_icon_mult()).min(44.0);
+        let s = (s * global_icon_mult()).min(96.0);
         match kind {
             "camera" => {
-                self.fill_rrect(cx - s * 0.45, cy - s * 0.25, s * 0.9, s * 0.62, s * 0.12, color);
-                self.fill_rrect(cx - s * 0.2, cy - s * 0.40, s * 0.4, s * 0.2, s * 0.06, color);
+                self.fill_rrect(cx - s * 0.45, cy - s * 0.24, s * 0.90, s * 0.60, s * 0.12, color);
+                self.fill_rrect(cx - s * 0.20, cy - s * 0.38, s * 0.40, s * 0.18, s * 0.06, color);
                 self.fill_circle(cx, cy + s * 0.06, s * 0.21, cutout);
-                self.fill_circle(cx, cy + s * 0.06, s * 0.12, accent);
+                self.fill_circle(cx, cy + s * 0.06, s * 0.11, accent);
+                self.fill_circle(cx + s * 0.30, cy - s * 0.10, s * 0.055, cutout);
             }
             "phone" => {
-                self.fill_rrect(cx - s * 0.24, cy - s * 0.42, s * 0.48, s * 0.84, s * 0.12, color);
-                self.fill_rrect(cx - s * 0.17, cy - s * 0.28, s * 0.34, s * 0.48, s * 0.04, cutout);
-                self.fill_circle(cx, cy + s * 0.30, s * 0.06, cutout);
+                // Classic curved phone receiver + keypad hint
+                self.fill_rrect(cx - s * 0.26, cy - s * 0.42, s * 0.52, s * 0.84, s * 0.13, color);
+                self.fill_rrect(cx - s * 0.18, cy - s * 0.29, s * 0.36, s * 0.44, s * 0.05, cutout);
+                self.fill_circle(cx, cy + s * 0.29, s * 0.075, accent);
+                self.draw_line(cx - s * 0.08, cy - s * 0.35, cx + s * 0.08, cy - s * 0.35, s * 0.045, cutout);
+            }
+            "messages" | "sms" => {
+                // Speech bubble with tail and 3 dots
+                self.fill_rrect(cx - s * 0.44, cy - s * 0.34, s * 0.88, s * 0.58, s * 0.18, color);
+                self.fill_triangle(
+                    cx - s * 0.24,
+                    cy + s * 0.20,
+                    cx - s * 0.02,
+                    cy + s * 0.20,
+                    cx - s * 0.32,
+                    cy + s * 0.42,
+                    color,
+                );
+                self.fill_circle(cx - s * 0.19, cy - s * 0.05, s * 0.065, cutout);
+                self.fill_circle(cx, cy - s * 0.05, s * 0.065, cutout);
+                self.fill_circle(cx + s * 0.19, cy - s * 0.05, s * 0.065, cutout);
+            }
+            "maps" | "gps" => {
+                // GPS teardrop pin + base horizon line
+                self.fill_circle(cx, cy - s * 0.14, s * 0.27, color);
+                self.fill_triangle(
+                    cx - s * 0.24,
+                    cy - s * 0.03,
+                    cx + s * 0.24,
+                    cy - s * 0.03,
+                    cx,
+                    cy + s * 0.36,
+                    color,
+                );
+                self.fill_circle(cx, cy - s * 0.14, s * 0.11, cutout);
+                self.draw_line(cx - s * 0.36, cy + s * 0.40, cx + s * 0.36, cy + s * 0.40, s * 0.07, accent);
+            }
+            "youtube" | "video" => {
+                // Rounded video screen + centered play triangle
+                self.fill_rrect(cx - s * 0.46, cy - s * 0.31, s * 0.92, s * 0.62, s * 0.17, color);
+                self.fill_triangle(
+                    cx - s * 0.12,
+                    cy - s * 0.16,
+                    cx - s * 0.12,
+                    cy + s * 0.16,
+                    cx + s * 0.20,
+                    cy,
+                    cutout,
+                );
+            }
+            "clock" | "alarm" => {
+                // Analog clock face + hour/minute hands + top alarm bells
+                self.stroke_circle(cx, cy + s * 0.03, s * 0.36, s * 0.085, color);
+                self.draw_line(cx - s * 0.34, cy - s * 0.32, cx - s * 0.20, cy - s * 0.42, s * 0.08, accent);
+                self.draw_line(cx + s * 0.34, cy - s * 0.32, cx + s * 0.20, cy - s * 0.42, s * 0.08, accent);
+                self.draw_line(cx, cy + s * 0.03, cx, cy - s * 0.18, s * 0.075, color);
+                self.draw_line(cx, cy + s * 0.03, cx + s * 0.17, cy + s * 0.10, s * 0.075, accent);
+                self.fill_circle(cx, cy + s * 0.03, s * 0.055, color);
+            }
+            "contacts" => {
+                // Person head + shoulders silhouette
+                self.fill_circle(cx, cy - s * 0.18, s * 0.18, color);
+                self.fill_rrect(cx - s * 0.34, cy + s * 0.08, s * 0.68, s * 0.32, s * 0.18, color);
+                self.fill_circle(cx + s * 0.24, cy - s * 0.24, s * 0.07, accent);
+            }
+            "notes" => {
+                // Lined notepad + pencil accent
+                self.stroke_rrect(cx - s * 0.34, cy - s * 0.40, s * 0.68, s * 0.80, s * 0.10, s * 0.08, color);
+                self.draw_line(cx - s * 0.20, cy - s * 0.18, cx + s * 0.18, cy - s * 0.18, s * 0.07, color);
+                self.draw_line(cx - s * 0.20, cy + s * 0.00, cx + s * 0.18, cy + s * 0.00, s * 0.07, color);
+                self.draw_line(cx - s * 0.20, cy + s * 0.18, cx + s * 0.04, cy + s * 0.18, s * 0.07, color);
+                self.draw_line(cx + s * 0.10, cy + s * 0.26, cx + s * 0.34, cy - s * 0.02, s * 0.09, accent);
+            }
+            "recorder" | "mic" => {
+                // Studio microphone capsule + cradle + stand
+                self.fill_rrect(cx - s * 0.15, cy - s * 0.42, s * 0.30, s * 0.46, s * 0.15, color);
+                self.draw_line(cx - s * 0.27, cy - s * 0.10, cx - s * 0.27, cy + s * 0.06, s * 0.075, color);
+                self.draw_line(cx + s * 0.27, cy - s * 0.10, cx + s * 0.27, cy + s * 0.06, s * 0.075, color);
+                self.draw_line(cx - s * 0.27, cy + s * 0.06, cx, cy + s * 0.20, s * 0.075, color);
+                self.draw_line(cx + s * 0.27, cy + s * 0.06, cx, cy + s * 0.20, s * 0.075, color);
+                self.draw_line(cx, cy + s * 0.20, cx, cy + s * 0.38, s * 0.075, color);
+                self.draw_line(cx - s * 0.18, cy + s * 0.38, cx + s * 0.18, cy + s * 0.38, s * 0.075, accent);
+            }
+            "sensors" | "level" => {
+                // Bullseye spirit level / compass gauge
+                self.stroke_circle(cx, cy, s * 0.38, s * 0.08, color);
+                self.draw_line(cx - s * 0.36, cy, cx + s * 0.36, cy, s * 0.055, color);
+                self.draw_line(cx, cy - s * 0.36, cx, cy + s * 0.36, s * 0.055, color);
+                self.stroke_circle(cx, cy, s * 0.18, s * 0.055, color);
+                self.fill_circle(cx + s * 0.08, cy - s * 0.08, s * 0.09, accent);
+            }
+            "retroarch" | "games" => {
+                // Classic retro gamepad with D-pad & A/B buttons
+                self.fill_rrect(cx - s * 0.46, cy - s * 0.24, s * 0.92, s * 0.48, s * 0.22, color);
+                self.draw_line(cx - s * 0.28, cy, cx - s * 0.12, cy, s * 0.075, cutout);
+                self.draw_line(cx - s * 0.20, cy - s * 0.08, cx - s * 0.20, cy + s * 0.08, s * 0.075, cutout);
+                self.fill_circle(cx + s * 0.16, cy + s * 0.05, s * 0.065, accent);
+                self.fill_circle(cx + s * 0.28, cy - s * 0.05, s * 0.065, cutout);
+            }
+            "j2me" | "java" => {
+                // Retro Java coffee cup + steam wisps
+                self.fill_rrect(cx - s * 0.32, cy - s * 0.06, s * 0.54, s * 0.42, s * 0.12, color);
+                self.stroke_circle(cx + s * 0.24, cy + s * 0.12, s * 0.13, s * 0.07, color);
+                self.draw_line(cx - s * 0.14, cy - s * 0.18, cx - s * 0.10, cy - s * 0.36, s * 0.065, accent);
+                self.draw_line(cx + s * 0.04, cy - s * 0.18, cx + s * 0.08, cy - s * 0.36, s * 0.065, accent);
+                self.draw_line(cx - s * 0.34, cy + s * 0.40, cx + s * 0.24, cy + s * 0.40, s * 0.07, color);
+            }
+            "music" => {
+                // Beamed eighth notes
+                self.draw_line(cx - s * 0.12, cy + s * 0.24, cx - s * 0.12, cy - s * 0.30, s * 0.08, color);
+                self.draw_line(cx + s * 0.24, cy + s * 0.16, cx + s * 0.24, cy - s * 0.36, s * 0.08, color);
+                self.draw_line(cx - s * 0.12, cy - s * 0.30, cx + s * 0.24, cy - s * 0.36, s * 0.10, color);
+                self.fill_circle(cx - s * 0.20, cy + s * 0.24, s * 0.11, color);
+                self.fill_circle(cx + s * 0.16, cy + s * 0.16, s * 0.11, accent);
             }
             "settings" => {
                 self.stroke_circle(cx, cy, s * 0.30, s * 0.14, color);
@@ -461,7 +775,7 @@ impl Canvas {
                 self.fill_rrect(cx - s * 0.42, cy - s * 0.20, s * 0.84, s * 0.56, s * 0.10, color);
                 self.fill_rrect(cx - s * 0.36, cy - s * 0.04, s * 0.72, s * 0.34, s * 0.06, cutout);
             }
-            "photos" => {
+            "photos" | "gallery" => {
                 self.stroke_rrect(cx - s * 0.42, cy - s * 0.32, s * 0.84, s * 0.64, s * 0.10, s * 0.08, color);
                 self.fill_circle(cx - s * 0.16, cy - s * 0.10, s * 0.09, accent);
                 self.draw_line(cx - s * 0.32, cy + s * 0.22, cx - s * 0.06, cy - s * 0.02, s * 0.08, color);
@@ -541,7 +855,9 @@ impl Canvas {
                 self.fill_circle(cx, cy + s * 0.30, s * 0.09, accent);
             }
             _ => {
-                self.fill_circle(cx, cy, s * 0.30, color);
+                // Clean diamond app badge for generic external Linux apps
+                self.stroke_rrect(cx - s * 0.34, cy - s * 0.34, s * 0.68, s * 0.68, s * 0.16, s * 0.08, color);
+                self.fill_circle(cx, cy, s * 0.14, accent);
             }
         }
     }

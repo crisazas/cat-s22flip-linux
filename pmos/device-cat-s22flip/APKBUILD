@@ -3,21 +3,27 @@ maintainer="crisazas <114834266+crisazas@users.noreply.github.com>"
 pkgname=device-cat-s22flip
 pkgdesc="Cat S22 Flip"
 pkgver=1
-pkgrel=13
+pkgrel=14
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
 options="!check !archcheck !fhs !strip !tracedeps"
 install="$pkgname.post-install"
 depends="
+	adwaita-fonts
+	alsa-plugins-pulse
 	alsa-utils
 	bluez
 	bluez-obexd
 	bluez-openrc
+	callaudiod
 	chrony
 	chrony-openrc
 	curl
+	dbus-x11
 	dunst
+	elogind
+	elogind-openrc
 	exfatprogs
 	falkon
 	firmware-qcom-adreno-a300
@@ -46,13 +52,19 @@ depends="
 	mpv
 	mpv-libs
 	msm-firmware-loader
+	msm-modem-uim-selection
+	msm-modem-uim-selection-openrc
 	networkmanager
 	networkmanager-cli
+	networkmanager-openrc
+	networkmanager-wifi
 	ntfs-3g
 	openjdk17-jre
 	pipewire
 	pipewire-pulse
+	pipewire-tools
 	polkit
+	polkit-elogind
 	postmarketos-base
 	pulseaudio-utils
 	python3
@@ -61,18 +73,27 @@ depends="
 	retroarch
 	rmtfs
 	rmtfs-openrc
+	rmtfs-udev
 	sdl2
+	seatd
+	seatd-openrc
+	sudo
 	sway
 	swaybg
 	swayidle
+	tinydm
+	tinydm-openrc
 	tqftpserv
 	tqftpserv-openrc
 	tremor
 	tzdata
 	v4l-utils
 	wireplumber
+	wpa_supplicant
+	wpa_supplicant-openrc
 	wvkbd
 	xdg-user-dirs
+	yt-dlp
 "
 makedepends="devicepkg-dev"
 source="

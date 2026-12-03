@@ -37,13 +37,25 @@ fn read_bat_extra() -> (i32, i32) {
         .and_then(|s| s.trim().parse::<i64>().ok())
         .map(|u| (u / 1000) as i32)
         .unwrap_or(0);
-    let temp = fs::read_to_string("/sys/class/power_supply/pm8916-bms-vm/temp")
-        .or_else(|_| fs::read_to_string("/sys/class/power_supply/battery/temp"))
-        .ok()
-        .and_then(|s| s.trim().parse::<i32>().ok())
-        .map(|t| t / 10)
-        .unwrap_or(0);
-    (mv, temp)
+    // Read PMIC die/board thermal zone as fallback when battery NTC is absent
+    let mut tz_c = 0i32;
+    if let Ok(rd) = fs::read_dir("/sys/class/thermal") {
+        for e in rd.flatten() {
+            let p = e.path();
+            let ty = fs::read_to_string(p.join("type")).unwrap_or_default();
+            if ty.contains("pm8916") || ty.contains("xo") || ty.contains("gpu") {
+                if let Ok(t) = fs::read_to_string(p.join("temp")) {
+                    if let Ok(mc) = t.trim().parse::<i32>() {
+                        if mc > 0 {
+                            tz_c = mc / 1000;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (mv, tz_c)
 }
 
 fn read_cpu_mhz() -> u32 {
@@ -96,7 +108,8 @@ pub fn run_sensors() {
 
     let mut st = SysState::default();
     poll_fast(&mut st);
-    let mut accel = read_iio_accel().unwrap_or((0.0, 0.0, 1.0));
+    let mut accel_opt = read_iio_accel();
+    let mut accel = accel_opt.unwrap_or((0.0, 0.0, 1.0));
     let mut smooth = accel;
     let mut zero_off = (0.0f32, 0.0f32);
     let mut bat_mv = 0i32;
@@ -118,7 +131,8 @@ pub fn run_sensors() {
             }
         }
 
-        if let Some(a) = read_iio_accel() {
+        accel_opt = read_iio_accel();
+        if let Some(a) = accel_opt {
             accel = a;
             smooth.0 = smooth.0 * 0.65 + a.0 * 0.35;
             smooth.1 = smooth.1 * 0.65 + a.1 * 0.35;
@@ -227,25 +241,39 @@ pub fn run_sensors() {
             canvas.fill_circle(cx + bx, cy + by, 15.0, if is_level { th.ok } else { th.accent });
             canvas.fill_circle(cx + bx - 4.0, cy + by - 4.0, 4.0, Rgba(255, 255, 255, 160));
 
-            let deg_txt = format!("Roll {:+.1}°   Pitch {:+.1}°   {:.2} g", roll_deg, pitch_deg, g_mag);
+            let deg_txt = if accel_opt.is_some() {
+                format!("Roll {:+.1}°   Pitch {:+.1}°   {:.2} g", roll_deg, pitch_deg, g_mag)
+            } else {
+                "Accelerometer (STK8BA58) not loaded".to_string()
+            };
             canvas.draw_text_centered(
                 &mut fonts,
                 &deg_txt,
                 w * 0.5,
                 298.0,
-                14.0,
+                13.5,
                 true,
-                if is_level { th.ok } else { th.text },
+                if accel_opt.is_none() { th.danger } else if is_level { th.ok } else { th.text },
             );
 
             // Live Hardware Telemetry Grid (2x3)
             let cw = (w - 38.0) * 0.5;
+            let therm_txt = if bat_c > 0 {
+                format!("CPU {}°C  PMIC {}°C", st.cpu_temp_c, bat_c)
+            } else {
+                format!("CPU {}°C", st.cpu_temp_c)
+            };
+            let accel_txt = if accel_opt.is_some() {
+                format!("{:+.2} {:+.2} {:+.2}", accel.0, accel.1, accel.2)
+            } else {
+                "No IIO sensor".into()
+            };
             let cards = [
                 ("Battery", format!("{}%  {}mV", st.bat_pct, bat_mv), if st.bat_charging { th.ok } else { th.accent }),
-                ("Thermal", format!("CPU {}°C  Bat {}°C", st.cpu_temp_c, bat_c), th.info),
+                ("Thermal", therm_txt, th.info),
                 ("CPU Clock", format!("{} MHz (4x A53)", cpu_mhz), th.text),
                 ("Memory", format!("{} / {} MB", st.ram_used_mb, st.ram_total_mb), th.purple),
-                ("Accel XYZ", format!("{:+.2} {:+.2} {:+.2}", accel.0, accel.1, accel.2), th.ok),
+                ("Accel XYZ", accel_txt, if accel_opt.is_some() { th.ok } else { th.danger }),
                 ("GNSS / GPS", gps_line.clone(), th.accent),
             ];
             for (i, (k, v, col)) in cards.iter().enumerate() {
@@ -255,8 +283,8 @@ pub fn run_sensors() {
                 let y = 318.0 + (row_i as f32) * 68.0;
                 canvas.fill_rrect(x, y, cw, 60.0, th.radius_sm, th.surface);
                 canvas.stroke_rrect(x, y, cw, 60.0, th.radius_sm, 1.2, th.border);
-                canvas.draw_text(&mut fonts, k, x + 10.0, y + 22.0, 11.5, true, th.muted);
-                canvas.draw_text(&mut fonts, v, x + 10.0, y + 46.0, 13.5, true, *col);
+                canvas.draw_text(&mut fonts, k, x + 10.0, y + 22.0, 11.2, true, th.muted);
+                canvas.draw_text(&mut fonts, v, x + 10.0, y + 46.0, 12.2, true, *col);
             }
 
             canvas.draw_text_centered(

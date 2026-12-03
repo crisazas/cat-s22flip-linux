@@ -28,10 +28,7 @@ fn run_dunstctl(args: &[&str]) -> String {
 }
 
 pub fn notif_history_count() -> usize {
-    run_dunstctl(&["count", "history"])
-        .trim()
-        .parse::<usize>()
-        .unwrap_or(0)
+    load_notifications().len()
 }
 
 pub fn notif_is_paused() -> bool {
@@ -91,6 +88,13 @@ pub fn load_notifications() -> Vec<NotifItem> {
         let app = jdata_str(item, "appname");
         let summary = jdata_str(item, "summary");
         let body = jdata_str(item, "body").replace('\n', " ");
+        // Never clutter Notification Center with transient Volume/Flashlight OSD banners
+        if app.eq_ignore_ascii_case("OSD")
+            || summary.starts_with("Volume ")
+            || summary.starts_with("Flashlight:")
+        {
+            continue;
+        }
         let urgency = jdata_str(item, "urgency");
         let ts = jdata_i64(item, "timestamp");
         let age = if ts > 0 && now_us > ts {
@@ -207,20 +211,27 @@ pub fn run_notifs() {
                             }
                         }
                         KeyAction::Enter => {
-                            if items.is_empty() {
-                                let _ = Command::new("notify-send")
-                                    .args(["-a", "Cat S22 Flip", "Notification Test", "Native notification center is live."])
-                                    .status();
-                                std::thread::sleep(Duration::from_millis(250));
-                                let _ = run_dunstctl(&["close-all"]);
-                                items = load_notifications();
-                                dirty = true;
-                            } else if let Some(it) = items.get(selected) {
+                            if let Some(it) = items.get(selected) {
+                                let open_sms = it.app.eq_ignore_ascii_case("Messages")
+                                    || it.summary.starts_with("SMS:");
+                                let open_phone = it.app.eq_ignore_ascii_case("Phone");
                                 let id_s = it.id.to_string();
                                 let _ = run_dunstctl(&["history-rm", &id_s]);
                                 items = load_notifications();
                                 if selected >= items.len() && !items.is_empty() {
                                     selected = items.len() - 1;
+                                }
+                                if open_sms {
+                                    crate::sway::sway_launch_or_focus(
+                                        "cat-s22flip-messages",
+                                        "/usr/local/bin/cat-s22flip-shell",
+                                        &["--messages"],
+                                    );
+                                    win.state.closed = true;
+                                } else if open_phone {
+                                    crate::sys::send_shell_ipc("phone");
+                                    sway_cmd("workspace number 1");
+                                    win.state.closed = true;
                                 }
                                 dirty = true;
                             }
@@ -253,24 +264,12 @@ pub fn run_notifs() {
                             status_msg = "Cleared all notifications".into();
                             dirty = true;
                         }
-                    } else if items.is_empty() {
-                        // Send test notification button
-                        if y >= 290.0 && y <= 350.0 {
-                            let _ = Command::new("notify-send")
-                                .args(["-a", "Cat S22 Flip", "Test Notification", "Tap X or Clear to dismiss notifications."])
-                                .status();
-                            std::thread::sleep(Duration::from_millis(250));
-                            let _ = run_dunstctl(&["close-all"]);
-                            items = load_notifications();
-                            status_msg = "Sent test notification".into();
-                            dirty = true;
-                        }
-                    } else if y >= 68.0 && y < h - 48.0 {
+                    } else if !items.is_empty() && y >= 68.0 && y < h - 48.0 {
                         let row = ((y - 68.0) / 86.0) as usize;
                         let idx = scroll + row;
                         if idx < items.len() {
                             selected = idx;
-                            // Tap right-side X dismiss button
+                            // Tap right-side X dismiss button, or tap card to open Messages/Phone
                             if x >= w - 64.0 {
                                 let id_s = items[idx].id.to_string();
                                 let _ = run_dunstctl(&["history-rm", &id_s]);
@@ -278,6 +277,23 @@ pub fn run_notifs() {
                                 if selected >= items.len() && !items.is_empty() {
                                     selected = items.len() - 1;
                                 }
+                            } else if items[idx].app.eq_ignore_ascii_case("Messages")
+                                || items[idx].summary.starts_with("SMS:")
+                            {
+                                let id_s = items[idx].id.to_string();
+                                let _ = run_dunstctl(&["history-rm", &id_s]);
+                                crate::sway::sway_launch_or_focus(
+                                    "cat-s22flip-messages",
+                                    "/usr/local/bin/cat-s22flip-shell",
+                                    &["--messages"],
+                                );
+                                win.state.closed = true;
+                            } else if items[idx].app.eq_ignore_ascii_case("Phone") {
+                                let id_s = items[idx].id.to_string();
+                                let _ = run_dunstctl(&["history-rm", &id_s]);
+                                crate::sys::send_shell_ipc("phone");
+                                sway_cmd("workspace number 1");
+                                win.state.closed = true;
                             }
                             dirty = true;
                         }
@@ -359,12 +375,12 @@ fn draw_notifs(
     c.fill_rect(0.0, 59.0, w, th.border_w, th.border);
 
     // Back button
-    c.fill_rrect(10.0, 12.0, 74.0, 36.0, th.radius_sm, th.surface_hi);
-    c.stroke_rrect(10.0, 12.0, 74.0, 36.0, th.radius_sm, th.border_w, th.border);
-    c.draw_text_centered(fonts, "< Home", 47.0, 35.0, 14.0, true, th.text);
+    c.fill_rrect(10.0, 12.0, 82.0, 36.0, th.radius_sm, th.surface_hi);
+    c.stroke_rrect(10.0, 12.0, 82.0, 36.0, th.radius_sm, th.border_w, th.border);
+    c.draw_text_centered(fonts, "< Home", 51.0, 35.0, 12.5, true, th.text);
 
     let title = format!("Alerts ({})", items.len());
-    c.draw_text(fonts, &title, 94.0, 36.0, 18.0, true, th.text);
+    c.draw_text(fonts, &title, 102.0, 36.0, 16.5, true, th.text);
 
     // DND button
     let (dnd_bg, dnd_fg) = if paused {
@@ -390,17 +406,14 @@ fn draw_notifs(
     c.draw_text_centered(fonts, "Clear All", w - 54.0, 35.0, 13.0, true, th.accent);
 
     if items.is_empty() {
-        c.draw_icon_themed("bell", w * 0.5, 200.0, 56.0, th.muted, th.bg, th.accent);
-        c.draw_text_centered(fonts, "No notifications", w * 0.5, 258.0, 18.0, true, th.text);
+        c.draw_icon_themed("bell", w * 0.5, 220.0, 56.0, th.muted, th.bg, th.accent);
+        c.draw_text_centered(fonts, "No notifications", w * 0.5, 286.0, 18.0, true, th.text);
         let sub = if paused {
             "Do Not Disturb is enabled"
         } else {
-            "All caught up — new alerts appear here"
+            "Incoming SMS, calls & alarms appear here"
         };
-        c.draw_text_centered(fonts, sub, w * 0.5, 282.0, 13.5, false, th.muted);
-
-        c.fill_rrect(w * 0.5 - 105.0, 304.0, 210.0, 44.0, th.radius, th.accent);
-        c.draw_text_centered(fonts, "Send Test Alert", w * 0.5, 331.0, 15.0, true, th.accent_fg);
+        c.draw_text_centered(fonts, sub, w * 0.5, 312.0, 13.5, false, th.muted);
     } else {
         for r in 0..visible_rows {
             let idx = scroll + r;

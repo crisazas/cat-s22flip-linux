@@ -42,3 +42,7 @@
     foreground = "#ffffff"
     frame_color = "#ef4444"
     timeout = 5
+
+[osd_transient]
+    appname = "OSD"
+    history_ignore = yes

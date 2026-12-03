@@ -14,19 +14,23 @@ if command -v rc-update >/dev/null 2>&1; then
 		cat-s22flip-multitap \
 		bluetooth \
 		chronyd \
+		dbus \
+		elogind \
 		local \
 		modemmanager \
+		msm-modem-uim-selection \
 		networkmanager \
 		rmtfs \
 		seatd \
 		tinydm \
-		tqftpserv
+		tqftpserv \
+		wpa_supplicant
 	do
 		if [ -x "/etc/init.d/$svc" ]; then
 			rc-update add "$svc" default >/dev/null 2>&1 || true
 		fi
 	done
-	# Disable iio-sensor-proxy (no upstream I2C accel node yet; avoids idle CPU/log spam)
+	# Disable iio-sensor-proxy (cat-s22flip-shell reads STK8BA58 IIO sysfs directly)
 	rc-update del iio-sensor-proxy default >/dev/null 2>&1 || true
 fi
 
