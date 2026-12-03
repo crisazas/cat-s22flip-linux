@@ -73,6 +73,7 @@ enum QuickSub {
     WifiPass(String),
     BtList,
     Themes,
+    Customize,
     HomeEdit,
     CoverPrefs,
     TimeRegion,
@@ -243,6 +244,7 @@ fn default_home_apps() -> Vec<HomeApp> {
         ("sensors", "Sensors", "shell:--sensors", "sensors", 2),
         ("calc", "Calc", "shell:--calc", "calc", 4),
         ("retroarch", "RetroArch", "bin:retroarch|/usr/local/bin/cat-s22flip-retroarch", "retroarch", 1),
+        ("games", "Games", "shell:--games", "games", 3),
         ("j2me", "FreeJ2ME", "shell:--j2me", "j2me", 3),
         ("terminal", "Terminal", "shell:--terminal", "terminal", 4),
         ("apps", "Apps", "shell:--apps", "apps", 1),
@@ -309,10 +311,60 @@ fn infer_app_icon_and_tone(name: &str, exec: &str, desktop_icon: &str) -> (&'sta
     }
 }
 
+fn home_removed_path() -> String {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
+    format!("{}/.config/cat-s22flip/home_removed.txt", home)
+}
+
+fn load_removed_ids() -> Vec<String> {
+    std::fs::read_to_string(home_removed_path())
+        .map(|s| s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect())
+        .unwrap_or_default()
+}
+
+fn mark_app_removed(id: &str) {
+    let mut ids = load_removed_ids();
+    if !ids.iter().any(|x| x == id) {
+        ids.push(id.to_string());
+        let p = home_removed_path();
+        if let Some(dir) = std::path::Path::new(&p).parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(p, ids.join("\n") + "\n");
+    }
+}
+
+fn merge_installed_apps_into_home(apps: &mut Vec<HomeApp>, removed: &[String]) {
+    let defaults = default_home_apps();
+    for d in defaults {
+        if !apps.iter().any(|a| a.id == d.id) && !removed.iter().any(|r| r == &d.id) {
+            apps.push(d);
+        }
+    }
+    // Automatically surface all newly installed desktop apps on Home by default unless user removed/hid them
+    for sa in scan_system_apps_for_home() {
+        if removed.iter().any(|r| r == &sa.id) {
+            continue;
+        }
+        let dup = apps.iter().any(|a| {
+            a.id == sa.id
+                || a.exec == sa.exec
+                || a.name.eq_ignore_ascii_case(&sa.name)
+                || sa.id.starts_with("cat-s22flip-")
+        });
+        if !dup {
+            apps.push(sa);
+        }
+    }
+}
+
 fn load_home_apps() -> Vec<HomeApp> {
     let defaults = default_home_apps();
+    let removed = load_removed_ids();
     let Ok(raw) = std::fs::read_to_string(home_apps_path()) else {
-        return defaults;
+        let mut out = defaults;
+        merge_installed_apps_into_home(&mut out, &removed);
+        return out;
     };
     let mut out = Vec::new();
     for line in raw.lines() {
@@ -346,14 +398,9 @@ fn load_home_apps() -> Vec<HomeApp> {
         }
     }
     if out.is_empty() {
-        return defaults;
+        out = defaults;
     }
-    // Ensure newly added native built-ins are appended if missing from an older saved file
-    for d in defaults {
-        if !out.iter().any(|a| a.id == d.id) {
-            out.push(d);
-        }
-    }
+    merge_installed_apps_into_home(&mut out, &removed);
     out
 }
 
@@ -913,7 +960,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                     shade_touch_start = None;
                     shade_scrolled = false;
                     if quick_shade {
-                        let view_h = (h - 32.0).max(200.0);
+                        let view_h = (h - 18.0).max(200.0);
                         if y < view_h {
                             let cy = y + shade_scroll;
                             let bl_r = shade_item_rect(0, w, quick_notifs.len());
@@ -962,7 +1009,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                 shade_scrolled = true;
                             }
                             if shade_scrolled {
-                                let view_h = (h - 32.0).max(200.0);
+                                let view_h = (h - 18.0).max(200.0);
                                 let max_sc = (shade_content_height(quick_notifs.len()) - view_h).max(0.0);
                                 shade_scroll = (start_sc - dy).clamp(0.0, max_sc);
                                 dirty = true;
@@ -1022,7 +1069,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         continue;
                     }
                     if quick_shade {
-                        let view_h = (h - 32.0).max(200.0);
+                        let view_h = (h - 18.0).max(200.0);
                         let was_scrolled = shade_scrolled;
                         let start_info = shade_touch_start.take();
                         shade_scrolled = false;
@@ -1239,7 +1286,17 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                         &mut qsub,
                                         &mut sub_focus,
                                         &mut theme_scroll,
-                                        &mut home_edit,
+                                        &mut anim,
+                                    );
+                                }
+                                QuickSub::Customize => {
+                                    handle_customize_tap(
+                                        x,
+                                        y,
+                                        w,
+                                        &mut prefs,
+                                        &mut qsub,
+                                        &mut sub_focus,
                                         &mut anim,
                                     );
                                 }
@@ -1373,7 +1430,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                 }
                 InputEvent::Key(act) => {
                     if quick_shade {
-                        let view_h = (h - 32.0).max(200.0);
+                        let view_h = (h - 18.0).max(200.0);
                         match act {
                             KeyAction::Home => {
                                 quick_shade = false;
@@ -1782,6 +1839,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         QuickSub::WifiList
                         | QuickSub::BtList
                         | QuickSub::Themes
+                        | QuickSub::Customize
                         | QuickSub::CoverPrefs
                         | QuickSub::TimeRegion
                         | QuickSub::Cellular => {
@@ -1902,7 +1960,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
             if quick_shade {
                 quick_notifs = load_notifications();
                 quick_dnd = notif_is_paused();
-                let view_h = (h - 32.0).max(200.0);
+                let view_h = (h - 18.0).max(200.0);
                 let max_sc = (shade_content_height(quick_notifs.len()) - view_h).max(0.0);
                 shade_scroll = shade_scroll.clamp(0.0, max_sc);
             }
@@ -2010,7 +2068,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
             let ox = anim.slide_x;
             let oy = anim.slide_y;
             if quick_shade {
-                let view_h = (h - 32.0).max(200.0);
+                let view_h = (h - 18.0).max(200.0);
                 draw_quick_shade(
                     &mut canvas,
                     &mut fonts,
@@ -2132,6 +2190,15 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         &prefs,
                         sub_focus,
                         theme_scroll,
+                        w,
+                        ox,
+                    ),
+                    QuickSub::Customize => draw_customize_view(
+                        &mut canvas,
+                        &mut fonts,
+                        &th,
+                        &prefs,
+                        sub_focus,
                         w,
                         ox,
                     ),
@@ -2476,35 +2543,34 @@ fn current_focus_rect(
         Tab::Quick => match qsub {
             QuickSub::Main => Some(quick_item_rect(quick_focus, w)),
             QuickSub::SettingsHub => {
-                let row = sub_focus.min(7);
+                let row = sub_focus.min(8);
                 Some(RectF {
                     x: 16.0,
-                    y: 58.0 + (row as f32) * 58.0,
+                    y: 56.0 + (row as f32) * 52.0,
+                    w: w - 32.0,
+                    h: 46.0,
+                })
+            }
+            QuickSub::Themes => {
+                let row = sub_focus.saturating_sub(theme_scroll).min(6);
+                Some(RectF {
+                    x: 16.0,
+                    y: 66.0 + (row as f32) * 58.0,
                     w: w - 32.0,
                     h: 52.0,
                 })
             }
-            QuickSub::Themes => {
-                if sub_focus < ThemeId::ALL.len() {
-                    let row = sub_focus.saturating_sub(theme_scroll).min(2);
-                    Some(RectF {
-                        x: 16.0,
-                        y: 66.0 + (row as f32) * 54.0,
-                        w: w - 32.0,
-                        h: 48.0,
-                    })
-                } else {
-                    let ti = (sub_focus - ThemeId::ALL.len()).min(15);
-                    let tw = (w - 42.0) / 2.0;
-                    let col = ti % 2;
-                    let row = ti / 2;
-                    Some(RectF {
-                        x: 16.0 + (col as f32) * (tw + 10.0),
-                        y: 256.0 + (row as f32) * 34.0,
-                        w: tw,
-                        h: 30.0,
-                    })
-                }
+            QuickSub::Customize => {
+                let ti = sub_focus.min(15);
+                let tw = (w - 42.0) / 2.0;
+                let col = ti % 2;
+                let row = ti / 2;
+                Some(RectF {
+                    x: 16.0 + (col as f32) * (tw + 10.0),
+                    y: 62.0 + (row as f32) * 56.0,
+                    w: tw,
+                    h: 48.0,
+                })
             }
             QuickSub::HomeEdit => {
                 let total = if home_edit.add_mode {
@@ -3211,40 +3277,45 @@ fn activate_settings_hub_row(
                 .iter()
                 .position(|&t| t == prefs.theme)
                 .unwrap_or(0);
-            *theme_scroll = sub_focus.saturating_sub(2).min(ThemeId::ALL.len().saturating_sub(3));
+            *theme_scroll = (*sub_focus / 7) * 7;
             *qsub = QuickSub::Themes;
             anim.trigger_slide(1.0, prefs.animations);
         }
         1 => {
+            *sub_focus = 0;
+            *qsub = QuickSub::Customize;
+            anim.trigger_slide(1.0, prefs.animations);
+        }
+        2 => {
             home_edit.open(true);
             *qsub = QuickSub::HomeEdit;
             anim.trigger_slide(1.0, prefs.animations);
         }
-        2 => {
+        3 => {
             *wifi_scroll = 0;
             *sub_focus = 1;
             *qsub = QuickSub::WifiList;
             anim.trigger_slide(1.0, prefs.animations);
             wifi_scan(Arc::clone(state));
         }
-        3 => {
+        4 => {
             *sub_focus = 1;
             *qsub = QuickSub::BtList;
             anim.trigger_slide(1.0, prefs.animations);
             bt_scan_start(Arc::clone(state));
         }
-        4 => {
+        5 => {
             *cell_ui = CellUiState::refresh();
             *sub_focus = 0;
             *qsub = QuickSub::Cellular;
             anim.trigger_slide(1.0, prefs.animations);
         }
-        5 => {
+        6 => {
             *sub_focus = 0;
             *qsub = QuickSub::CoverPrefs;
             anim.trigger_slide(1.0, prefs.animations);
         }
-        6 => {
+        7 => {
             *time_ui = TimeUiState::refresh();
             *sub_focus = 0;
             *qsub = QuickSub::TimeRegion;
@@ -3283,12 +3354,12 @@ fn handle_settings_hub_tap(
         anim.trigger_slide(-1.0, prefs.animations);
         return;
     }
-    for row in 0..8 {
+    for row in 0..9 {
         let r = RectF {
             x: 16.0,
-            y: 58.0 + (row as f32) * 58.0,
+            y: 56.0 + (row as f32) * 52.0,
             w: w - 32.0,
-            h: 52.0,
+            h: 46.0,
         };
         if r.contains(x, y) {
             *sub_focus = row;
@@ -3517,12 +3588,12 @@ fn handle_quick_key(
                 ui_sound_if(prefs.ui_sounds, 2);
             }
             KeyAction::Up => {
-                *sub_focus = (*sub_focus + 7) % 8;
+                *sub_focus = (*sub_focus + 8) % 9;
                 haptic_if(prefs.haptics, 12);
                 ui_sound_if(prefs.ui_sounds, 0);
             }
             KeyAction::Down => {
-                *sub_focus = (*sub_focus + 1) % 8;
+                *sub_focus = (*sub_focus + 1) % 9;
                 haptic_if(prefs.haptics, 12);
                 ui_sound_if(prefs.ui_sounds, 0);
             }
@@ -3693,7 +3764,7 @@ fn handle_quick_key(
             }
         }
         QuickSub::Themes => {
-            let n = ThemeId::ALL.len(); // 21 themes (0..n-1), then 2x8 toggles (n..n+15)
+            let n = ThemeId::ALL.len();
             match act {
                 KeyAction::Back => {
                     *sub_focus = 0;
@@ -3703,106 +3774,95 @@ fn handle_quick_key(
                     ui_sound_if(prefs.ui_sounds, 2);
                 }
                 KeyAction::Up => {
-                    *sub_focus = match *sub_focus {
-                        0 => n + 14,
-                        i if i < n => i - 1,
-                        i if i == n || i == n + 1 => n - 1,
-                        i => i - 2,
-                    };
-                    if *sub_focus < n {
-                        if *sub_focus < *theme_scroll {
-                            *theme_scroll = *sub_focus;
-                        } else if *sub_focus >= *theme_scroll + 3 {
-                            *theme_scroll = *sub_focus - 2;
-                        }
-                    }
+                    *sub_focus = if *sub_focus == 0 { n - 1 } else { *sub_focus - 1 };
+                    *theme_scroll = (*sub_focus / 7) * 7;
                     haptic_if(prefs.haptics, 12);
                     ui_sound_if(prefs.ui_sounds, 0);
                 }
                 KeyAction::Down => {
-                    *sub_focus = match *sub_focus {
-                        i if i + 1 < n => i + 1,
-                        i if i == n - 1 => n,
-                        i if i < n + 14 => i + 2,
-                        _ => 0,
-                    };
-                    if *sub_focus < n {
-                        if *sub_focus < *theme_scroll {
-                            *theme_scroll = *sub_focus;
-                        } else if *sub_focus >= *theme_scroll + 3 {
-                            *theme_scroll = *sub_focus - 2;
-                        }
-                    }
+                    *sub_focus = (*sub_focus + 1) % n;
+                    *theme_scroll = (*sub_focus / 7) * 7;
                     haptic_if(prefs.haptics, 12);
                     ui_sound_if(prefs.ui_sounds, 0);
                 }
                 KeyAction::Left => {
-                    if *sub_focus >= n {
-                        let ti = *sub_focus - n;
-                        *sub_focus = n + (ti ^ 1);
-                        haptic_if(prefs.haptics, 12);
-                        ui_sound_if(prefs.ui_sounds, 0);
-                    }
+                    *theme_scroll = theme_scroll.saturating_sub(7);
+                    *sub_focus = *theme_scroll;
+                    haptic_if(prefs.haptics, 14);
+                    ui_sound_if(prefs.ui_sounds, 0);
                 }
                 KeyAction::Right => {
-                    if *sub_focus >= n {
-                        let ti = *sub_focus - n;
-                        *sub_focus = n + (ti ^ 1);
-                        haptic_if(prefs.haptics, 12);
+                    if *theme_scroll + 7 < n {
+                        *theme_scroll += 7;
+                        *sub_focus = *theme_scroll;
+                        haptic_if(prefs.haptics, 14);
                         ui_sound_if(prefs.ui_sounds, 0);
                     } else {
                         *sub_focus = 0;
-                        *qsub = QuickSub::CoverPrefs;
+                        *qsub = QuickSub::Customize;
                         anim.trigger_slide(1.0, prefs.animations);
                         haptic_if(prefs.haptics, 18);
                         ui_sound_if(prefs.ui_sounds, 1);
                     }
                 }
+                KeyAction::SoftRight | KeyAction::Tab => {
+                    *sub_focus = 0;
+                    *qsub = QuickSub::Customize;
+                    anim.trigger_slide(1.0, prefs.animations);
+                    haptic_if(prefs.haptics, 18);
+                    ui_sound_if(prefs.ui_sounds, 1);
+                }
                 KeyAction::Enter => {
-                    haptic_if(prefs.haptics, 25);
-                    if *sub_focus < ThemeId::ALL.len() {
+                    if *sub_focus < n {
                         prefs.theme = ThemeId::ALL[*sub_focus];
                         prefs.save();
-                        ui_sound_if(prefs.ui_sounds, 1);
-                    } else {
-                        match *sub_focus - ThemeId::ALL.len() {
-                            0 => prefs.home_grid = (prefs.home_grid + 1) % 5,
-                            1 => {
-                                home_edit.open(false);
-                                *qsub = QuickSub::HomeEdit;
-                                anim.trigger_slide(1.0, prefs.animations);
-                                ui_sound_if(prefs.ui_sounds, 1);
-                                return;
-                            }
-                            2 => prefs.icon_shape = (prefs.icon_shape + 1) % 5,
-                            3 => prefs.icon_style = (prefs.icon_style + 1) % 5,
-                            4 => prefs.font_style = prefs.font_style.next(),
-                            5 => prefs.accent_override = (prefs.accent_override + 1) % 7,
-                            6 => {
-                                prefs.text_scale = (prefs.text_scale + 1) % 5;
-                                prefs.large_text = prefs.text_scale >= 2;
-                            }
-                            7 => prefs.ui_scale = (prefs.ui_scale + 1) % 5,
-                            8 => prefs.sharp_corners = !prefs.sharp_corners,
-                            9 => prefs.bg_pattern = (prefs.bg_pattern + 1) % 4,
-                            10 => prefs.bold_borders = !prefs.bold_borders,
-                            11 => prefs.clock_24h = !prefs.clock_24h,
-                            12 => prefs.haptics = !prefs.haptics,
-                            13 => prefs.ui_sounds = !prefs.ui_sounds,
-                            14 => {
-                                prefs.cycle_anim_style();
-                                anim.style = prefs.anim_style;
-                                anim.trigger_slide(1.0, prefs.animations);
-                            }
-                            _ => prefs.home_scroll_horiz = !prefs.home_scroll_horiz,
-                        }
-                        prefs.save();
+                        haptic_if(prefs.haptics, 25);
                         ui_sound_if(prefs.ui_sounds, 1);
                     }
                 }
                 _ => {}
             }
         }
+        QuickSub::Customize => match act {
+            KeyAction::Back => {
+                *sub_focus = 1;
+                *qsub = QuickSub::SettingsHub;
+                anim.trigger_slide(-1.0, prefs.animations);
+                haptic_if(prefs.haptics, 18);
+                ui_sound_if(prefs.ui_sounds, 2);
+            }
+            KeyAction::Up => {
+                let i = (*sub_focus).min(15);
+                *sub_focus = if i < 2 { i + 14 } else { i - 2 };
+                haptic_if(prefs.haptics, 12);
+                ui_sound_if(prefs.ui_sounds, 0);
+            }
+            KeyAction::Down => {
+                let i = (*sub_focus).min(15);
+                *sub_focus = (i + 2) % 16;
+                haptic_if(prefs.haptics, 12);
+                ui_sound_if(prefs.ui_sounds, 0);
+            }
+            KeyAction::Left | KeyAction::Right => {
+                let i = (*sub_focus).min(15);
+                *sub_focus = i ^ 1;
+                haptic_if(prefs.haptics, 12);
+                ui_sound_if(prefs.ui_sounds, 0);
+            }
+            KeyAction::SoftRight | KeyAction::Tab => {
+                prefs.reset_customization();
+                prefs.save();
+                haptic_if(prefs.haptics, 26);
+                ui_sound_if(prefs.ui_sounds, 1);
+            }
+            KeyAction::Enter => {
+                let i = (*sub_focus).min(15);
+                apply_customize_toggle(i, prefs, anim);
+                haptic_if(prefs.haptics, 22);
+                ui_sound_if(prefs.ui_sounds, 1);
+            }
+            _ => {}
+        },
         QuickSub::HomeEdit => {
             let total = if home_edit.add_mode {
                 home_edit.sys_apps.len()
@@ -3929,6 +3989,7 @@ fn handle_quick_key(
                             3 => {
                                 if !home_apps[idx].builtin {
                                     let rm = home_apps.remove(idx);
+                mark_app_removed(&rm.id);
                                     home_edit.row_focus = home_edit.row_focus.min(home_apps.len().saturating_sub(1));
                                     home_edit.msg = format!("Removed: {}", rm.name);
                                     save_home_apps(home_apps);
@@ -4452,6 +4513,35 @@ fn handle_bt_list_tap(
     }
 }
 
+fn apply_customize_toggle(i: usize, prefs: &mut Prefs, anim: &mut UiAnim) {
+    match i {
+        0 => prefs.icon_pack = (prefs.icon_pack + 1) % 8,
+        1 => prefs.icon_shape = (prefs.icon_shape + 1) % 5,
+        2 => prefs.icon_style = (prefs.icon_style + 1) % 5,
+        3 => prefs.accent_override = (prefs.accent_override + 1) % 7,
+        4 => prefs.font_style = prefs.font_style.next(),
+        5 => prefs.bg_pattern = (prefs.bg_pattern + 1) % 4,
+        6 => prefs.sharp_corners = !prefs.sharp_corners,
+        7 => prefs.bold_borders = !prefs.bold_borders,
+        8 => {
+            prefs.text_scale = (prefs.text_scale + 1) % 5;
+            prefs.large_text = prefs.text_scale >= 2;
+        }
+        9 => prefs.ui_scale = (prefs.ui_scale + 1) % 5,
+        10 => prefs.home_grid = (prefs.home_grid + 1) % 5,
+        11 => prefs.home_scroll_horiz = !prefs.home_scroll_horiz,
+        12 => {
+            prefs.cycle_anim_style();
+            anim.style = prefs.anim_style;
+            anim.trigger_slide(1.0, prefs.animations);
+        }
+        13 => prefs.clock_24h = !prefs.clock_24h,
+        14 => prefs.haptics = !prefs.haptics,
+        _ => prefs.ui_sounds = !prefs.ui_sounds,
+    }
+    prefs.save();
+}
+
 #[allow(clippy::too_many_arguments)]
 fn handle_themes_tap(
     x: f32,
@@ -4461,7 +4551,6 @@ fn handle_themes_tap(
     qsub: &mut QuickSub,
     sub_focus: &mut usize,
     theme_scroll: &mut usize,
-    home_edit: &mut HomeEditUi,
     anim: &mut UiAnim,
 ) {
     let n = ThemeId::ALL.len();
@@ -4473,26 +4562,26 @@ fn handle_themes_tap(
             *qsub = QuickSub::SettingsHub;
             anim.trigger_slide(-1.0, prefs.animations);
             return;
-        } else if x > w - 114.0 {
+        } else if x > w - 122.0 {
             haptic_if(prefs.haptics, 20);
             ui_sound_if(prefs.ui_sounds, 1);
             *sub_focus = 0;
-            *qsub = QuickSub::CoverPrefs;
+            *qsub = QuickSub::Customize;
             anim.trigger_slide(1.0, prefs.animations);
             return;
         }
     }
-    // 3 visible scrollable theme rows (y: 66..222)
-    for row in 0..3 {
+    // 7 spacious theme cards per page (y: 66..472)
+    for row in 0..7 {
         let idx = *theme_scroll + row;
         if idx >= n {
             break;
         }
         let r = RectF {
             x: 16.0,
-            y: 66.0 + (row as f32) * 54.0,
+            y: 66.0 + (row as f32) * 58.0,
             w: w - 32.0,
-            h: 48.0,
+            h: 52.0,
         };
         if r.contains(x, y) {
             *sub_focus = idx;
@@ -4504,64 +4593,59 @@ fn handle_themes_tap(
             return;
         }
     }
-    // Scroll controls bar (y: 224..252)
-    if y >= 224.0 && y <= 252.0 {
+    // Page controls at bottom (y: 478..524)
+    if y >= 476.0 && y <= 530.0 {
         haptic_if(prefs.haptics, 16);
         ui_sound_if(prefs.ui_sounds, 0);
-        if x < w * 0.5 {
-            *theme_scroll = theme_scroll.saturating_sub(3);
-        } else if *theme_scroll + 3 < n {
-            *theme_scroll = (*theme_scroll + 3).min(n.saturating_sub(3));
+        if x < w * 0.42 {
+            *theme_scroll = theme_scroll.saturating_sub(7);
+        } else if x > w * 0.58 && *theme_scroll + 7 < n {
+            *theme_scroll += 7;
         }
         *sub_focus = (*theme_scroll).min(n.saturating_sub(1));
-        return;
     }
-    // 2x8 preference toggles below themes (y: 256..524)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_customize_tap(
+    x: f32,
+    y: f32,
+    w: f32,
+    prefs: &mut Prefs,
+    qsub: &mut QuickSub,
+    sub_focus: &mut usize,
+    anim: &mut UiAnim,
+) {
+    if y <= 56.0 {
+        if x < 110.0 {
+            haptic_if(prefs.haptics, 20);
+            ui_sound_if(prefs.ui_sounds, 2);
+            *sub_focus = 1;
+            *qsub = QuickSub::SettingsHub;
+            anim.trigger_slide(-1.0, prefs.animations);
+            return;
+        } else if x > w - 116.0 {
+            prefs.reset_customization();
+            prefs.save();
+            haptic_if(prefs.haptics, 28);
+            ui_sound_if(prefs.ui_sounds, 1);
+            anim.trigger_flash(RectF { x: w - 112.0, y: 10.0, w: 96.0, h: 38.0 }, prefs.animations);
+            return;
+        }
+    }
     let tw = (w - 42.0) / 2.0;
     for i in 0..16 {
         let col = i % 2;
         let row = i / 2;
         let r = RectF {
             x: 16.0 + (col as f32) * (tw + 10.0),
-            y: 256.0 + (row as f32) * 34.0,
+            y: 62.0 + (row as f32) * 56.0,
             w: tw,
-            h: 30.0,
+            h: 48.0,
         };
         if r.contains(x, y) {
-            *sub_focus = n + i;
-            match i {
-                0 => prefs.home_grid = (prefs.home_grid + 1) % 5,
-                1 => {
-                    home_edit.open(false);
-                    *qsub = QuickSub::HomeEdit;
-                    anim.trigger_slide(1.0, prefs.animations);
-                    haptic_if(prefs.haptics, 20);
-                    ui_sound_if(prefs.ui_sounds, 1);
-                    return;
-                }
-                2 => prefs.icon_shape = (prefs.icon_shape + 1) % 5,
-                3 => prefs.icon_style = (prefs.icon_style + 1) % 5,
-                4 => prefs.font_style = prefs.font_style.next(),
-                5 => prefs.accent_override = (prefs.accent_override + 1) % 7,
-                6 => {
-                    prefs.text_scale = (prefs.text_scale + 1) % 5;
-                    prefs.large_text = prefs.text_scale >= 2;
-                }
-                7 => prefs.ui_scale = (prefs.ui_scale + 1) % 5,
-                8 => prefs.sharp_corners = !prefs.sharp_corners,
-                9 => prefs.bg_pattern = (prefs.bg_pattern + 1) % 4,
-                10 => prefs.bold_borders = !prefs.bold_borders,
-                11 => prefs.clock_24h = !prefs.clock_24h,
-                12 => prefs.haptics = !prefs.haptics,
-                13 => prefs.ui_sounds = !prefs.ui_sounds,
-                14 => {
-                    prefs.cycle_anim_style();
-                    anim.style = prefs.anim_style;
-                    anim.trigger_slide(1.0, prefs.animations);
-                }
-                _ => prefs.home_scroll_horiz = !prefs.home_scroll_horiz,
-            }
-            prefs.save();
+            *sub_focus = i;
+            apply_customize_toggle(i, prefs, anim);
             haptic_if(prefs.haptics, 20);
             ui_sound_if(prefs.ui_sounds, 1);
             anim.trigger_flash(r, prefs.animations);
@@ -4596,7 +4680,9 @@ fn handle_home_edit_tap(
             return;
         } else if x > w - 104.0 {
             // Reset to default Home apps
+            let _ = std::fs::remove_file(home_removed_path());
             *home_apps = default_home_apps();
+            merge_installed_apps_into_home(home_apps, &[]);
             save_home_apps(home_apps);
             he.scroll = 0;
             he.row_focus = 0;
@@ -4686,6 +4772,7 @@ fn handle_home_edit_tap(
             } else if tog_r.contains(x, y) && !home_apps[idx].builtin {
                 he.col_focus = 3;
                 let rm = home_apps.remove(idx);
+                mark_app_removed(&rm.id);
                 he.row_focus = he.row_focus.min(home_apps.len().saturating_sub(1));
                 he.msg = format!("Removed: {}", rm.name);
                 save_home_apps(home_apps);
@@ -5659,6 +5746,7 @@ fn draw_home(
             th.is_light,
             prefs.icon_shape,
             prefs.icon_style,
+            prefs.effective_icon_pack(),
         );
 
         let name_show = truncate(&app.name, max_chars);
@@ -6394,19 +6482,16 @@ fn draw_quick_shade(
     }
 }
 
-fn draw_shade_handle(c: &mut Canvas, fonts: &mut FontCache, th: &Theme, w: f32, h: f32, slide_y: f32) {
-    let hy = h - 32.0 + slide_y;
-    c.fill_rect(0.0, hy, w, 32.0, th.bar_bg);
-    c.fill_rect(0.0, hy, w, 1.0, th.border);
-    c.fill_rrect(w * 0.5 - 32.0, hy + 6.0, 64.0, 4.0, 2.0, th.accent);
-    c.draw_text_centered(
-        fonts,
-        "Drag to scroll  •  Tap here or Back to close",
-        w * 0.5,
-        hy + 25.0,
-        10.5,
-        true,
-        th.muted,
+fn draw_shade_handle(c: &mut Canvas, _fonts: &mut FontCache, th: &Theme, w: f32, h: f32, slide_y: f32) {
+    // Clean transparent bottom pull handle — just a subtle centered pill line, zero text/bar clutter
+    let hy = h - 10.0 + slide_y;
+    c.fill_rrect(
+        w * 0.5 - 34.0,
+        hy,
+        68.0,
+        4.0,
+        2.0,
+        Rgba(th.text.0, th.text.1, th.text.2, 165),
     );
 }
 
@@ -6445,22 +6530,28 @@ fn draw_settings_hub(
         format!("SIM & Mobile Data ({})", if st.cell_data_on { "ON" } else { "OFF" })
     };
 
-    let rows: [(&str, &str, String, Rgba); 8] = [
+    let rows: [(&str, &str, String, Rgba); 9] = [
         (
             "palette",
-            "Themes, Icons & Grid",
-            format!(
-                "{}  •  Grid {}  •  Scroll {}",
-                prefs.theme.label(),
-                prefs.home_grid_label(),
-                scroll_lbl
-            ),
+            "Themes",
+            format!("{} ({} themes)", prefs.theme.label(), ThemeId::ALL.len()),
             th.accent,
+        ),
+        (
+            "settings",
+            "Personalization & Icons",
+            format!(
+                "Pack: {}  •  Grid {}  •  Anim: {}",
+                prefs.icon_pack_label(),
+                prefs.home_grid_label(),
+                prefs.anim_style_label()
+            ),
+            th.purple,
         ),
         (
             "apps",
             "Home Apps Organizer",
-            "Reorder, hide, or add system apps".into(),
+            "Reorder, hide, or add apps".into(),
             th.info,
         ),
         ("wifi", "Wi-Fi Networks", wifi_sub, th.ok),
@@ -6478,16 +6569,17 @@ fn draw_settings_hub(
         (
             "phone",
             "Outer Cover Screen",
-            "Cover clock, brightness & alerts".into(),
+            format!("Theme: {}  •  {}", prefs.cover_theme.label(), prefs.cover_style.label()),
             th.accent,
         ),
         (
             "clock",
             "Date, Time & Region",
             format!(
-                "{}  •  {}",
+                "{}  •  {}  •  Scroll {}",
                 st.time_str,
-                if prefs.clock_24h { "24-hour" } else { "12-hour" }
+                if prefs.clock_24h { "24h" } else { "12h" },
+                scroll_lbl
             ),
             th.info,
         ),
@@ -6500,23 +6592,23 @@ fn draw_settings_hub(
     ];
 
     for (idx, (icon, title, sub, col)) in rows.iter().enumerate() {
-        let y = 58.0 + (idx as f32) * 58.0;
+        let y = 56.0 + (idx as f32) * 52.0;
         let foc = idx == focus;
         let bg = if foc { th.surface_hi } else { th.surface };
-        c.fill_rrect(16.0 + ox, y, w - 32.0, 52.0, th.radius, bg);
+        c.fill_rrect(16.0 + ox, y, w - 32.0, 46.0, th.radius, bg);
         c.stroke_rrect(
             16.0 + ox,
             y,
             w - 32.0,
-            52.0,
+            46.0,
             th.radius,
             if foc { 2.0 } else { th.border_w },
             if foc { th.accent } else { th.border },
         );
-        c.draw_icon_themed(icon, 40.0 + ox, y + 26.0, 22.0, *col, bg, th.accent);
-        c.draw_text(fonts, title, 64.0 + ox, y + 24.0, 14.2 * ts, true, th.text);
-        c.draw_text(fonts, &truncate(sub, 38), 64.0 + ox, y + 42.0, 11.2 * ts, false, th.muted);
-        c.draw_text_right(fonts, ">", w - 28.0 + ox, y + 32.0, 16.0, true, th.muted);
+        c.draw_icon_themed(icon, 38.0 + ox, y + 23.0, 20.0, *col, bg, th.accent);
+        c.draw_text(fonts, title, 60.0 + ox, y + 21.0, 13.8 * ts, true, th.text);
+        c.draw_text(fonts, &truncate(sub, 40), 60.0 + ox, y + 38.0, 10.6 * ts, false, th.muted);
+        c.draw_text_right(fonts, ">", w - 28.0 + ox, y + 29.0, 15.0, true, th.muted);
     }
 }
 
@@ -6543,25 +6635,27 @@ fn draw_themes_view(
 ) {
     let n = ThemeId::ALL.len();
     c.fill_rrect(16.0 + ox, 10.0, 84.0, 38.0, th.radius.min(10.0), th.surface_hi);
-    c.draw_text_centered(fonts, "< Back", 58.0 + ox, 34.0, 14.0, true, th.text);
-    c.draw_text_centered(fonts, "Themes & Style", w * 0.5 + ox, 35.0, 17.5, true, th.accent);
-    c.fill_rrect(w - 106.0 + ox, 10.0, 90.0, 38.0, th.radius.min(10.0), th.info_dim);
-    c.stroke_rrect(w - 106.0 + ox, 10.0, 90.0, 38.0, th.radius.min(10.0), th.border_w, th.info);
-    c.draw_text_centered(fonts, "Outer >", w - 61.0 + ox, 34.0, 13.5, true, th.info);
+    c.draw_text_centered(fonts, "< Back", 58.0 + ox, 34.0, 13.5, true, th.text);
+    c.draw_text_centered(fonts, "Themes", w * 0.5 + ox, 35.0, 18.0, true, th.accent);
+    c.fill_rrect(w - 118.0 + ox, 10.0, 102.0, 38.0, th.radius.min(10.0), th.accent_dim);
+    c.stroke_rrect(w - 118.0 + ox, 10.0, 102.0, 38.0, th.radius.min(10.0), th.border_w, th.accent);
+    c.draw_text_centered(fonts, "Style >", w - 67.0 + ox, 34.0, 13.0, true, th.accent);
 
+    let total_pages = n.div_ceil(7);
+    let cur_page = (theme_scroll / 7) + 1;
     let active_idx = ThemeId::ALL.iter().position(|&t| t == prefs.theme).unwrap_or(0) + 1;
     let shown_idx = if focus < n { focus + 1 } else { active_idx };
     c.draw_text(
         fonts,
-        &format!("Themes ({}/{} — D-Pad or tap Prev/Next)", shown_idx, n),
+        &format!("General Theme ({}/{})  •  Page {}/{}", shown_idx, n, cur_page, total_pages),
         18.0 + ox,
         60.0,
-        11.5,
+        11.2,
         true,
         th.muted,
     );
 
-    for row in 0..3 {
+    for row in 0..7 {
         let idx = theme_scroll + row;
         if idx >= n {
             break;
@@ -6569,88 +6663,134 @@ fn draw_themes_view(
         let tid = ThemeId::ALL[idx];
         let preview = Theme::from_id(tid);
         let selected = prefs.theme == tid;
-        let ry = 66.0 + (row as f32) * 54.0;
+        let ry = 66.0 + (row as f32) * 58.0;
         let rx = 16.0 + ox;
         let rw = w - 32.0;
 
-        c.fill_rrect(rx, ry, rw, 48.0, th.radius, if selected { th.surface_hi } else { th.surface });
+        c.fill_rrect(rx, ry, rw, 52.0, th.radius, if selected { th.surface_hi } else { th.surface });
         c.stroke_rrect(
             rx,
             ry,
             rw,
-            48.0,
+            52.0,
             th.radius,
             if selected { 2.5 } else { th.border_w },
             if selected { th.accent } else { th.border },
         );
 
-        // Mini theme swatch (background + accent dot)
-        c.fill_rrect(rx + 10.0, ry + 8.0, 32.0, 32.0, 6.0, preview.bg);
-        c.stroke_rrect(rx + 10.0, ry + 8.0, 32.0, 32.0, 6.0, 1.5, preview.accent);
-        c.fill_circle(rx + 26.0, ry + 24.0, 7.0, preview.accent);
+        // Live color swatch (background + surface + accent dot)
+        c.fill_rrect(rx + 10.0, ry + 8.0, 36.0, 36.0, 7.0, preview.bg);
+        c.fill_rrect(rx + 14.0, ry + 26.0, 28.0, 14.0, 4.0, preview.surface);
+        c.stroke_rrect(rx + 10.0, ry + 8.0, 36.0, 36.0, 7.0, 1.5, preview.accent);
+        c.fill_circle(rx + 28.0, ry + 20.0, 6.5, preview.accent);
 
-        c.draw_text(fonts, tid.label(), rx + 52.0, ry + 22.0, 14.0, true, th.text);
-        c.draw_text(fonts, tid.subtitle(), rx + 52.0, ry + 39.0, 11.0, false, th.muted);
+        c.draw_text(fonts, tid.label(), rx + 56.0, ry + 23.0, 14.5, true, th.text);
+        c.draw_text(fonts, &truncate(tid.subtitle(), 36), rx + 56.0, ry + 41.0, 11.0, false, th.muted);
 
         if selected {
-            c.draw_text_right(fonts, "ACTIVE", rx + rw - 14.0, ry + 29.0, 11.5, true, th.accent);
+            c.draw_text_right(fonts, "ACTIVE", rx + rw - 14.0, ry + 31.0, 11.5, true, th.accent);
         }
     }
 
-    // Compact scroll bar for touch browsing across all 21 themes
-    let pw = (w - 42.0) * 0.5;
-    c.fill_rrect(16.0 + ox, 224.0, pw, 25.0, th.radius_sm, th.surface);
-    c.stroke_rrect(16.0 + ox, 224.0, pw, 25.0, th.radius_sm, 1.0, th.border);
+    // Spacious bottom page controls (y: 478..522)
+    let py = 478.0;
+    c.fill_rrect(16.0 + ox, py, 124.0, 42.0, th.radius.min(10.0), th.surface_hi);
+    c.stroke_rrect(16.0 + ox, py, 124.0, 42.0, th.radius.min(10.0), 1.0, th.border);
     c.draw_text_centered(
         fonts,
-        "< Prev Themes",
-        16.0 + ox + pw * 0.5,
-        241.0,
-        11.2,
+        "< Prev",
+        78.0 + ox,
+        py + 26.0,
+        13.5,
         true,
         if theme_scroll > 0 { th.accent } else { th.muted },
     );
-    c.fill_rrect(26.0 + ox + pw, 224.0, pw, 25.0, th.radius_sm, th.surface);
-    c.stroke_rrect(26.0 + ox + pw, 224.0, pw, 25.0, th.radius_sm, 1.0, th.border);
+
     c.draw_text_centered(
         fonts,
-        "More Themes >",
-        26.0 + ox + pw * 1.5,
-        241.0,
-        11.2,
+        &format!("{} / {}", cur_page, total_pages),
+        w * 0.5 + ox,
+        py + 26.0,
+        13.5,
         true,
-        if theme_scroll + 3 < n { th.accent } else { th.muted },
+        th.text,
     );
 
-    // 2x8 Personalization Toggles (Grid, Home Apps, Icon Shape, Icon Style + all appearance options)
+    c.fill_rrect(w - 140.0 + ox, py, 124.0, 42.0, th.radius.min(10.0), th.surface_hi);
+    c.stroke_rrect(w - 140.0 + ox, py, 124.0, 42.0, th.radius.min(10.0), 1.0, th.border);
+    c.draw_text_centered(
+        fonts,
+        "Next >",
+        w - 78.0 + ox,
+        py + 26.0,
+        13.5,
+        true,
+        if theme_scroll + 7 < n { th.accent } else { th.muted },
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_customize_view(
+    c: &mut Canvas,
+    fonts: &mut FontCache,
+    th: &Theme,
+    prefs: &Prefs,
+    focus: usize,
+    w: f32,
+    ox: f32,
+) {
+    c.fill_rrect(16.0 + ox, 10.0, 84.0, 38.0, th.radius.min(10.0), th.surface_hi);
+    c.draw_text_centered(fonts, "< Back", 58.0 + ox, 34.0, 13.5, true, th.text);
+    c.draw_text_centered(fonts, "Personalization", w * 0.5 + ox, 35.0, 16.5, true, th.accent);
+    c.fill_rrect(w - 110.0 + ox, 10.0, 94.0, 38.0, th.radius.min(10.0), th.danger_dim);
+    c.stroke_rrect(w - 110.0 + ox, 10.0, 94.0, 38.0, th.radius.min(10.0), 1.2, th.danger);
+    c.draw_text_centered(fonts, "Defaults", w - 63.0 + ox, 34.0, 12.5, true, th.danger);
+
     let tw = (w - 42.0) / 2.0;
-    let items = [
-        ("Grid", prefs.home_grid_label(), true),
-        ("Home Apps", "Edit >", true),
-        ("Icons", prefs.icon_shape_label(), true),
-        ("Style", prefs.icon_style_label(), true),
-        ("Font", prefs.font_style.label(), true),
+    let items: [(&str, &str, bool); 16] = [
+        ("Icon Pack", prefs.icon_pack_label(), prefs.icon_pack != 0),
+        ("Icon Shape", if prefs.icon_shape == 0 { "Auto" } else { prefs.icon_shape_label() }, prefs.icon_shape != 0),
+        ("Icon Style", if prefs.icon_style == 0 { "Auto" } else { prefs.icon_style_label() }, prefs.icon_style != 0),
         ("Accent", prefs.accent_override_label(), prefs.accent_override != 0),
-        ("Text", prefs.text_scale_label(), prefs.text_scale != 1),
-        ("UI Size", prefs.ui_scale_label(), prefs.ui_scale != 1),
-        ("Corners", if prefs.sharp_corners { "Sharp" } else { "Round" }, prefs.sharp_corners),
+        ("Font", prefs.font_style.label(), prefs.font_style != crate::theme::FontStyle::Default),
         ("Pattern", prefs.bg_pattern_label(), prefs.bg_pattern != 0),
-        ("Borders", if prefs.bold_borders { "Bold" } else { "Normal" }, prefs.bold_borders),
-        ("Clock", if prefs.clock_24h { "24h" } else { "12h" }, prefs.clock_24h),
+        ("Corners", if prefs.sharp_corners { "Sharp" } else { "Theme" }, prefs.sharp_corners),
+        ("Borders", if prefs.bold_borders { "Bold" } else { "Theme" }, prefs.bold_borders),
+        ("Text Size", prefs.text_scale_label(), prefs.text_scale != 1),
+        ("UI Size", prefs.ui_scale_label(), prefs.ui_scale != 1),
+        ("Home Grid", prefs.home_grid_label(), prefs.home_grid != 0),
+        ("Home Scroll", if prefs.home_scroll_horiz { "Horiz" } else { "Vert" }, prefs.home_scroll_horiz),
+        ("Animations", prefs.anim_style_label(), prefs.animations),
+        ("Clock", if prefs.clock_24h { "24-hour" } else { "12-hour" }, prefs.clock_24h),
         ("Haptics", if prefs.haptics { "ON" } else { "OFF" }, prefs.haptics),
-        ("Sounds", if prefs.ui_sounds { "ON" } else { "OFF" }, prefs.ui_sounds),
-        ("Anim", prefs.anim_style_label(), prefs.animations),
-        ("Scroll", if prefs.home_scroll_horiz { "Horiz" } else { "Vert" }, true),
+        ("UI Sounds", if prefs.ui_sounds { "ON" } else { "OFF" }, prefs.ui_sounds),
     ];
-    for (i, (k, v, on)) in items.iter().enumerate() {
+
+    for (i, (k, v, custom)) in items.iter().enumerate() {
         let col = i % 2;
         let row = i / 2;
         let rx = 16.0 + ox + (col as f32) * (tw + 10.0);
-        let ry = 256.0 + (row as f32) * 34.0;
-        c.fill_rrect(rx, ry, tw, 30.0, th.radius.min(8.0), if *on { th.surface_hi } else { th.surface });
-        c.stroke_rrect(rx, ry, tw, 30.0, th.radius.min(8.0), th.border_w, if *on { th.accent } else { th.border });
-        c.draw_text(fonts, k, rx + 8.0, ry + 20.0, 11.4, true, th.text);
-        c.draw_text_right(fonts, v, rx + tw - 8.0, ry + 20.0, 10.8, true, th.accent);
+        let ry = 62.0 + (row as f32) * 56.0;
+        let is_foc = i == focus;
+        c.fill_rrect(
+            rx,
+            ry,
+            tw,
+            48.0,
+            th.radius.min(10.0),
+            if is_foc || *custom { th.surface_hi } else { th.surface },
+        );
+        c.stroke_rrect(
+            rx,
+            ry,
+            tw,
+            48.0,
+            th.radius.min(10.0),
+            if is_foc { 2.0 } else { th.border_w },
+            if is_foc || *custom { th.accent } else { th.border },
+        );
+        c.draw_text(fonts, k, rx + 10.0, ry + 19.0, 11.2, true, th.muted);
+        c.draw_text(fonts, &truncate(v, 18), rx + 10.0, ry + 39.0, 13.5, true, if *custom { th.accent } else { th.text });
     }
 }
 
@@ -6751,6 +6891,7 @@ fn draw_home_edit_view(
                 th.is_light,
                 prefs.icon_shape,
                 prefs.icon_style,
+                prefs.effective_icon_pack(),
             );
             c.draw_text(fonts, &truncate(&app.name, 20), 70.0 + ox, ry + 25.0, 14.0, true, th.text);
             c.draw_text(
@@ -6794,6 +6935,7 @@ fn draw_home_edit_view(
                 th.is_light,
                 prefs.icon_shape,
                 prefs.icon_style,
+                prefs.effective_icon_pack(),
             );
             c.draw_text(
                 fonts,

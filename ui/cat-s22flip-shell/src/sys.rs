@@ -361,11 +361,10 @@ pub fn spawn_background_poller(state: Arc<Mutex<SysState>>) {
             format!("4G Modem: {}", modem_state)
         };
 
-        // IPs + Mobile Data state
+        // IPs + Mobile Data state (supports both IPv4 and IPv6-only carriers like AT&T/UNEFON MX)
         let ip_out = run_out("ip", &["-4", "-o", "addr", "show"]);
         let mut ip_wlan = "-".to_string();
         let mut ip_usb = "-".to_string();
-        let mut cell_data_on = false;
         for line in ip_out.lines() {
             let parts: Vec<&str> = line.split_whitespace().collect();
             if parts.len() >= 4 {
@@ -375,11 +374,10 @@ pub fn spawn_background_poller(state: Arc<Mutex<SysState>>) {
                     ip_wlan = addr.to_string();
                 } else if iface.starts_with("usb") {
                     ip_usb = addr.to_string();
-                } else if iface.starts_with("wwan") && !addr.is_empty() && addr != "-" {
-                    cell_data_on = true;
                 }
             }
         }
+        let cell_data_on = is_mobile_data_live();
 
         if let Ok(mut st) = state.lock() {
             if let Some(vp) = vol_pct {
@@ -664,6 +662,19 @@ pub fn voice_audio_sync(active: bool, speaker: bool) {
     }
 }
 
+fn is_mobile_data_live() -> bool {
+    let wwan_radio = run_out("nmcli", &["radio", "wwan"]);
+    if wwan_radio.trim().eq_ignore_ascii_case("disabled") {
+        return false;
+    }
+    let nm_dev = run_out("nmcli", &["-t", "-f", "TYPE,STATE", "dev"]);
+    if nm_dev.lines().any(|l| l.starts_with("gsm:connected") || l.starts_with("gsm:connecting")) {
+        return true;
+    }
+    let ip_all = run_out("ip", &["-o", "addr", "show", "dev", "wwan0"]);
+    ip_all.contains("inet ") || ip_all.contains("scope global")
+}
+
 pub fn toggle_mobile_data(state: Arc<Mutex<SysState>>) {
     let want_on = {
         let mut st = state.lock().unwrap();
@@ -679,8 +690,11 @@ pub fn toggle_mobile_data(state: Arc<Mutex<SysState>>) {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
-        let ip_out = run_out("ip", &["-4", "-o", "addr", "show", "wwan0"]);
-        let live = ip_out.contains("inet ");
+        let live = if want_on {
+            is_mobile_data_live() || !run_out("nmcli", &["radio", "wwan"]).trim().eq_ignore_ascii_case("disabled")
+        } else {
+            false
+        };
         if let Ok(mut st) = state.lock() {
             st.cell_data_on = live;
         }

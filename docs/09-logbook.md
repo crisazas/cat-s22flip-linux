@@ -951,3 +951,26 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
   - Root-caused sticky `Volume 0%` OSD overlay: `spawn_vol_repeater` in `cat-s22flip-osd.sh` had an uncapped `while` loop if a volume key-release was missed. Capped repeater to 22 steps, added 0%/100% bounds exit, and cleared stale `/tmp/cat-s22flip-vol-*` on session start (`dunstify_count=0`).
 - **Build, Verification & Clean-Install Sync (`APKBUILD` `pkgrel=15`, `linux-postmarketos-cat-s22flip` `pkgrel=4`):**
   - Built release `cat-s22flip-shell` (`2.6 MB`, 0 warnings), deployed via `scripts/deploy-shell.sh`, visually verified Home, Pull-Down Shade, Classic Quick Tab, Settings Hub, Themes & Style, Maps, Notes, and in-call top-bar banner via live `grim` screenshots (`0` GPU hangs), and synced `pmaports` via `scripts/pmos-sync.sh`.
+
+## 2026-12-03 — Session 32: Keyless IPv4-First Maps, IPv6-Aware Mobile Data Toggle, CS-Voice Live Earpiece/Speaker Rebind, Fast Offline-Charger Wake, 33 Trademark-Safe Themes + 8 Icon Packs & Split Personalization Studio
+
+- **Maps `"API KEY REQUIRED"` Fix (`ui/cat-s22flip-shell/src/ui_maps.rs`):**
+  - Root-caused `"API KEY REQUIRED"` tiles: `tile.openstreetmap.org` timed out over carrier IPv6 captive route and fell back to `a.basemaps.cartocdn.com`, which now serves a 2,049-byte `"API KEY REQUIRED"` placeholder PNG.
+  - Replaced CartoDB with keyless OpenStreetMap PNG mirrors (`tile.openstreetmap.org`, `a.tile.openstreetmap.fr/hot`, `tile.openstreetmap.de`), enforced `-4` (IPv4-first) on `curl` tile/BeaconDB/IP-geo fetches, and auto-purged legacy 2,049-byte placeholder tiles from `~/.cache/cat-s22flip/maptiles/`.
+  - **Measured live:** `curl -4` returned `HTTP 200` (`11,415` bytes) on OSM; live `grim` capture (`v2-maps.png`, `207 KB`) verified full-color street tiles + BeaconDB `Cell/Wi-Fi ~50m` pin + `123` (`dial`) mode for `#` zoom.
+- **Mobile Data Toggle & IPv6-Only Carrier Detection (`cat-s22flip-cellular.sh`, `ui/cat-s22flip-shell/src/sys.rs`):**
+  - Root-caused non-responsive `Data` toggle: `sys.rs` checked only IPv4 (`ip -4 addr show wwan0`), always evaluating `false` on IPv6-only carriers (AT&T/UNEFON MX), while `cat-s22flip-cellular.sh` defaulted APN to `internet.itelcel.com` and left `nmcli radio wwan` / `autoconnect` enabled on `data off`.
+  - Added MCC/MNC carrier APN auto-detection, wired `nmcli radio wwan on/off` + `connection.autoconnect yes/no`, and updated `is_mobile_data_live()` to check `nmcli radio wwan`, `gsm:connected`, and IPv4/global IPv6 addresses.
+  - **Measured live:** `cat-s22flip-cellular data off` -> `nmcli radio wwan = disabled`; `data on` -> `enabled` + `gsm:connected` + `Data ON UNEFON 4G LTE` rendered live in Quick Shade (`v2-shade.png`).
+- **QDSP6 `CS-Voice` Live Earpiece ↔ Speaker Switching (`cat-s22flip-voice-audio.py`):**
+  - Root-caused silent speaker switching: `q6cvp_session_create()` binds `rx_port` only at `snd_pcm_open()`, so updating mixers via `SIGUSR1`/`SIGUSR2` without reopening `hw:0,3` never started `QUINARY_MI2S_RX` or the `AW88194A` speaker amp, and competing `MultiMedia1/2/3` media mixers stayed connected.
+  - Updated `cat-s22flip-voice-audio.py` to disconnect `MultiMedia1/2/3` mixers during active calls (restoring them on exit), set high voice gains (`RX1 Digital Volume = 96`, `Speaker Playback Volume = 96`), and close/reopen `hw:0,3` on `SIGUSR1`/`SIGUSR2`.
+  - **Measured live:** `ear_pcm3p/c = state: RUNNING` -> `kill -USR2` -> `spk_pcm3p/c = state: RUNNING` with kernel `aw88194 2-0034: speaker amp started (SYSST=0x43d5 WDT=0x0074)` -> `SIGTERM` -> `closed`.
+- **Offline Charging Wake Feedback (`cat-s22flip-charger.py`):**
+  - Lowered Power-hold boot threshold from `1.5s` to `0.8s` with immediate keypad LED illumination on press and haptic + main backlight restore on boot continuation so powering on while plugged in never looks unresponsive.
+- **33 Trademark-Safe Themes, 8 Icon Packs, Split Themes vs Personalization Studio, Auto-Populated Home Apps & Transparent Shade Handle (`theme.rs`, `gfx.rs`, `ui_shell.rs`):**
+  - Renamed trademarked theme names (`Brick 2000 LCD`, `Pocket DMG-89`, `Neon 2077`, `Rugged Yellow`) and added 12 new inspired themes for both Main and Outer Cover screens (`Liquid Glass`, `Frutiger Aero`, `Skeuo 2010`, `Flat Obsidian`, `Classic 95`, `Bliss Meadow`, `Aero Glass 7`, `Series 60 Blue`, `Xeno Mothership`, `Vapor Miami`, `Swiss E-Ink`, `Holo Dark 2012` — **33 themes total**).
+  - Added **8 mixable Icon Packs** (`Auto (Theme)`, `Classic Gloss`, `Liquid Crystal`, `Frutiger Bubble`, `Retro 95`, `Series Metal`, `Xeno Neon`, `Minimal Ink`) in `gfx.rs::draw_icon_badge()`.
+  - Split `Settings` into a spacious 7-card **Themes** gallery (`QuickSub::Themes`) and a dedicated 2×8 **Personalization** mix-and-match studio (`QuickSub::Customize`) with a one-tap `Defaults` reset.
+  - Removed the text/bar from the Pull-Down Quick Shade bottom handle (leaving only a sleek centered pill line over transparent space) and auto-merged all newly installed `.desktop` apps onto Home by default (tracking user removals in `home_removed.txt`).
+  - Built release `cat-s22flip-shell` (`2.6 MB`, 0 warnings), deployed via `scripts/deploy-shell.sh`, visually verified via `grim` (`GPU_HANGS=0`), bumped `device-cat-s22flip` to `pkgrel=16`, and synced `pmaports` via `scripts/pmos-sync.sh`.

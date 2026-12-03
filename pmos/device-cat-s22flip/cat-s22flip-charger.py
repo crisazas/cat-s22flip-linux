@@ -124,6 +124,16 @@ def open_key_fds():
     return fds
 
 
+def pulse_haptic(ms=70):
+    try:
+        subprocess.Popen(
+            ["/usr/local/bin/cat-s22flip-shell", "--haptic", str(ms)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        pass
+
+
 def enter_charger_mode():
     # Minimal power footprint while charging
     for g in glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor"):
@@ -151,19 +161,20 @@ def enter_charger_mode():
             else:
                 offline_ticks = 0
 
-            # If Power key is held >= 1.5s, wake up and boot normal OS!
-            if pwr_down_ts is not None and (time.monotonic() - pwr_down_ts) >= 1.5:
+            # If Power key is held >= 0.8s, vibrate + light keypad/main screen & boot normal OS immediately!
+            if pwr_down_ts is not None and (time.monotonic() - pwr_down_ts) >= 0.8:
                 hide_cover()
+                pulse_haptic(85)
                 for g in glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor"):
                     write_str(g, "schedutil\n")
                 saved_bl = read_str("/home/cat/.config/cat-s22flip/brightness", "140")
-                if not saved_bl.isdigit() or int(saved_bl) < 8:
+                if not saved_bl.isdigit() or int(saved_bl) < 20:
                     saved_bl = "140"
                 write_str(MAIN_BL, f"{saved_bl}\n")
                 write_str(KBD_BL, "1\n")
                 return 0
 
-            timeout = 0.25 if pwr_down_ts is not None else 1.0
+            timeout = 0.15 if pwr_down_ts is not None else 1.0
             if fds:
                 rlist, _, _ = select.select(fds, [], [], timeout)
                 for fd in rlist:
@@ -176,8 +187,11 @@ def enter_charger_mode():
                         if etype == EV_KEY and code == KEY_POWER:
                             if val == 1:
                                 pwr_down_ts = time.monotonic()
+                                # Immediate tactile/LED acknowledgement so user knows Power was detected
+                                write_str(KBD_BL, "1\n")
                             elif val == 0:
-                                if pwr_down_ts is not None and (time.monotonic() - pwr_down_ts) < 1.5:
+                                if pwr_down_ts is not None and (time.monotonic() - pwr_down_ts) < 0.8:
+                                    write_str(KBD_BL, "0\n")
                                     show_cover_battery(6)
                                 pwr_down_ts = None
                         elif etype == EV_SW and code == SW_LID:

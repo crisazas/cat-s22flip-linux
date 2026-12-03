@@ -13,7 +13,17 @@ read_apn() {
 		v=$(head -n 1 "$APN_FILE" 2>/dev/null | tr -cd 'A-Za-z0-9._-')
 		[ -n "$v" ] && { printf '%s' "$v"; return; }
 	fi
-	printf 'internet.itelcel.com'
+	# Auto-detect carrier APN from serving PLMN when no custom APN is saved
+	srv=$(qmicli -d qrtr://0 --nas-get-serving-system 2>/dev/null || true)
+	m_cc=$(printf '%s\n' "$srv" | sed -n "s/.*MCC: '\([^']*\)'.*/\1/p" | head -n 1)
+	m_nc=$(printf '%s\n' "$srv" | sed -n "s/.*MNC: '\([^']*\)'.*/\1/p" | head -n 1)
+	case "${m_cc}-${m_nc}" in
+		334-50|334-050|334-90|334-090) printf 'internet.attmex.mx' ;;
+		334-20|334-020) printf 'internet.itelcel.com' ;;
+		334-3|334-03|334-030) printf 'internet.movistar.mx' ;;
+		334-140) printf 'internet.wm.com' ;;
+		*) printf '' ;;
+	esac
 }
 
 read_pref() {
@@ -99,7 +109,11 @@ cmd_status() {
 	fi
 
 	data_state="off"
-	if ip -4 addr show dev wwan0 2>/dev/null | grep -q "inet "; then
+	if [ "$(nmcli radio wwan 2>/dev/null || echo enabled)" = "disabled" ]; then
+		data_state="off"
+	elif nmcli -t -f TYPE,STATE dev 2>/dev/null | grep -qE '^gsm:(connected|connecting)'; then
+		data_state="connected"
+	elif ip -o addr show dev wwan0 2>/dev/null | grep -qE 'inet |scope global'; then
 		data_state="connected"
 	elif qmicli -d qrtr://0 --wds-get-packet-service-status 2>/dev/null | grep -qi "'connected'"; then
 		data_state="connected"
@@ -204,19 +218,27 @@ case "${1:-status}" in
 		case "${2:-on}" in
 			on)
 				qmicli -d qrtr://0 --dms-set-operating-mode=online >/dev/null 2>&1 || true
+				nmcli radio wwan on >/dev/null 2>&1 || true
 				if mmcli -L 2>/dev/null | grep -q "/Modem/"; then
 					if ! nmcli con show cellular >/dev/null 2>&1; then
-						nmcli con add type gsm ifname "*" con-name cellular apn "$apn_val" >/dev/null 2>&1 || true
-					else
+						if [ -n "$apn_val" ]; then
+							nmcli con add type gsm ifname "*" con-name cellular apn "$apn_val" >/dev/null 2>&1 || true
+						else
+							nmcli con add type gsm ifname "*" con-name cellular >/dev/null 2>&1 || true
+						fi
+					elif [ -n "$apn_val" ]; then
 						nmcli con mod cellular gsm.apn "$apn_val" >/dev/null 2>&1 || true
 					fi
+					nmcli con mod cellular connection.autoconnect yes >/dev/null 2>&1 || true
 					nmcli con up cellular >/dev/null 2>&1 && echo "Mobile data connected" || echo "Data connect pending (check SIM)"
 				else
-					qmicli -d qrtr://0 --wds-start-network="apn=${apn_val},ip-type=4" --client-no-release-cid >/dev/null 2>&1 && echo "WDS data started" || echo "SIM required for Mobile Data"
+					qmicli -d qrtr://0 --wds-start-network="apn=${apn_val:-internet}" --client-no-release-cid >/dev/null 2>&1 && echo "WDS data started" || echo "SIM required for Mobile Data"
 				fi
 				;;
 			off)
+				nmcli con mod cellular connection.autoconnect no >/dev/null 2>&1 || true
 				nmcli con down cellular >/dev/null 2>&1 || true
+				nmcli radio wwan off >/dev/null 2>&1 || true
 				qmicli -d qrtr://0 --wds-stop-network=disable-autoconnect >/dev/null 2>&1 || true
 				echo "Mobile data OFF"
 				;;

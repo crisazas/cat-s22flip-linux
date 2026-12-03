@@ -481,6 +481,7 @@ impl Canvas {
     /// Draw an icon inside a customizable badge shape & style (Circle/Squircle/Square/Hexagon/Minimal,
     /// Glow/Solid/Outline/Mono/Glass).
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_icon_badge(
         &mut self,
         kind: &str,
@@ -496,53 +497,108 @@ impl Canvas {
         is_light: bool,
         shape: u8,
         style: u8,
+        pack: u8,
     ) {
-        let shape = shape % 5;
+        let pack = pack % 8;
+        let shape = if shape == 0 {
+            match pack {
+                1 | 2 => 1, // Classic Gloss / Liquid Crystal -> Squircle
+                3 => 0,     // Frutiger Bubble -> Circle orb
+                4 => 2,     // Retro 95 -> Sharp square
+                5 => 1,     // Series Metal -> Squircle
+                6 => 3,     // Xeno Neon -> Hexagon
+                7 => 4,     // Minimal Ink -> Minimal
+                _ => 0,
+            }
+        } else {
+            shape % 5
+        };
         let style = style % 5;
 
-        let (fill_c, stroke_c, stroke_w, glyph_fg, glyph_cut, glyph_acc, glass) = match style {
-            1 => {
-                // Solid vibrant badge with high-contrast cutout glyph
-                let inv = if is_light {
-                    surface
-                } else {
-                    Rgba(12, 16, 24, 255)
-                };
-                (fg, None, 0.0, inv, fg, inv, false)
-            }
-            2 => {
-                // Neon outline ring
-                (surface, Some(fg), 2.1, fg, surface, accent, false)
-            }
-            3 => {
-                // Monochrome crisp
-                (surface, Some(border), 1.4, text, surface, text, false)
-            }
-            4 => {
-                // Translucent Glass
-                (
+        let (fill_c, stroke_c, stroke_w, glyph_fg, glyph_cut, glyph_acc, glass) = if style != 0 {
+            match style {
+                1 => {
+                    let inv = if is_light { surface } else { Rgba(12, 16, 24, 255) };
+                    (fg, None, 0.0, inv, fg, inv, false)
+                }
+                2 => (surface, Some(fg), 2.1, fg, surface, accent, false),
+                3 => (surface, Some(border), 1.4, text, surface, text, false),
+                _ => (
                     Rgba(fg.0, fg.1, fg.2, 54),
-                    Some(Rgba(255, 255, 255, 96)),
-                    1.4,
+                    Some(Rgba(255, 255, 255, 110)),
+                    1.5,
                     text,
                     surface,
                     fg,
                     true,
-                )
+                ),
             }
-            _ => {
-                // Soft Glow (default)
-                let ring = if is_light {
-                    Some(border)
-                } else {
-                    Some(Rgba(fg.0, fg.1, fg.2, 84))
-                };
-                (badge_bg, ring, 1.3, fg, badge_bg, accent, false)
+        } else {
+            match pack {
+                1 => {
+                    // Classic Gloss (2010 glossy rounded badge)
+                    (fg, Some(Rgba(255, 255, 255, 130)), 1.5, Rgba(255, 255, 255, 255), fg, Rgba(255, 255, 255, 255), true)
+                }
+                2 => {
+                    // Liquid Crystal (translucent sapphire frost + luminous ice rim)
+                    (
+                        Rgba(fg.0, fg.1, fg.2, 66),
+                        Some(Rgba(220, 244, 255, 175)),
+                        1.8,
+                        Rgba(248, 253, 255, 255),
+                        surface,
+                        accent,
+                        true,
+                    )
+                }
+                3 => {
+                    // Frutiger Bubble (glossy aqua glass orb)
+                    (
+                        fg,
+                        Some(Rgba(255, 255, 255, 180)),
+                        1.8,
+                        Rgba(255, 255, 255, 255),
+                        fg,
+                        Rgba(235, 252, 255, 255),
+                        true,
+                    )
+                }
+                4 => {
+                    // Retro 95 Bevel (3D beveled silver/color desktop tile)
+                    (badge_bg, Some(border), 1.8, fg, badge_bg, text, false)
+                }
+                5 => {
+                    // Series Metal (brushed cobalt-silver classic smartphone badge)
+                    (
+                        badge_bg,
+                        Some(Rgba(196, 222, 255, 180)),
+                        1.8,
+                        Rgba(244, 250, 255, 255),
+                        badge_bg,
+                        accent,
+                        true,
+                    )
+                }
+                6 => {
+                    // Xeno Neon (cyber-gaming plasma double hex)
+                    (Rgba(8, 14, 16, 255), Some(fg), 2.2, fg, Rgba(8, 14, 16, 255), accent, false)
+                }
+                7 => {
+                    // Minimal Ink (flat crisp monochrome)
+                    (surface, None, 0.0, text, surface, text, false)
+                }
+                _ => {
+                    let ring = if is_light {
+                        Some(border)
+                    } else {
+                        Some(Rgba(fg.0, fg.1, fg.2, 84))
+                    };
+                    (badge_bg, ring, 1.3, fg, badge_bg, accent, false)
+                }
             }
         };
 
         let glyph_sz = if shape == 4 {
-            // Minimal: no badge container, larger crisp vector glyph
             rad * 1.48
         } else {
             match shape {
@@ -555,8 +611,12 @@ impl Canvas {
                             rad * 1.36,
                             rad * 0.56,
                             rad * 0.28,
-                            Rgba(255, 255, 255, 34),
+                            Rgba(255, 255, 255, if pack == 3 { 78 } else { 44 }),
                         );
+                        if pack == 3 {
+                            // Frutiger Aero bubble specular sparkle
+                            self.fill_circle(cx - rad * 0.34, cy - rad * 0.44, rad * 0.16, Rgba(255, 255, 255, 130));
+                        }
                     }
                     if let Some(sc) = stroke_c {
                         self.stroke_circle(cx, cy, rad, stroke_w, sc);
@@ -569,42 +629,67 @@ impl Canvas {
                     self.fill_rrect(cx - d * 0.5, cy - d * 0.5, d, d, r, fill_c);
                     if glass {
                         self.fill_rrect(
-                            cx - d * 0.42,
-                            cy - d * 0.44,
-                            d * 0.84,
-                            d * 0.34,
-                            r * 0.5,
-                            Rgba(255, 255, 255, 34),
+                            cx - d * 0.44,
+                            cy - d * 0.46,
+                            d * 0.88,
+                            d * 0.38,
+                            r * 0.55,
+                            Rgba(255, 255, 255, if pack == 1 { 68 } else if pack == 2 { 52 } else { 38 }),
                         );
                     }
                     if let Some(sc) = stroke_c {
                         self.stroke_rrect(cx - d * 0.5, cy - d * 0.5, d, d, r, stroke_w, sc);
+                    }
+                    if pack == 2 {
+                        // Inner liquid crystal specular edge
+                        self.stroke_rrect(
+                            cx - d * 0.46,
+                            cy - d * 0.46,
+                            d * 0.92,
+                            d * 0.92,
+                            r * 0.9,
+                            1.0,
+                            Rgba(255, 255, 255, 76),
+                        );
                     }
                 }
                 2 => {
-                    // Rounded Square
+                    // Rounded Square (or sharp 3D bevel for Retro 95)
                     let d = rad * 1.90;
-                    let r = rad * 0.22;
-                    self.fill_rrect(cx - d * 0.5, cy - d * 0.5, d, d, r, fill_c);
-                    if glass {
-                        self.fill_rrect(
-                            cx - d * 0.44,
-                            cy - d * 0.44,
-                            d * 0.88,
-                            d * 0.32,
-                            r * 0.5,
-                            Rgba(255, 255, 255, 34),
-                        );
-                    }
-                    if let Some(sc) = stroke_c {
-                        self.stroke_rrect(cx - d * 0.5, cy - d * 0.5, d, d, r, stroke_w, sc);
+                    let r = if pack == 4 { 2.0 } else { rad * 0.22 };
+                    let x0 = cx - d * 0.5;
+                    let y0 = cy - d * 0.5;
+                    self.fill_rrect(x0, y0, d, d, r, fill_c);
+                    if pack == 4 {
+                        // Classic 1995 3D raised bevel (light top/left, dark bottom/right)
+                        self.fill_rect(x0, y0, d, 2.0, Rgba(255, 255, 255, 220));
+                        self.fill_rect(x0, y0, 2.0, d, Rgba(255, 255, 255, 220));
+                        self.fill_rect(x0, y0 + d - 2.0, d, 2.0, Rgba(48, 48, 48, 220));
+                        self.fill_rect(x0 + d - 2.0, y0, 2.0, d, Rgba(48, 48, 48, 220));
+                    } else {
+                        if glass {
+                            self.fill_rrect(
+                                cx - d * 0.44,
+                                cy - d * 0.44,
+                                d * 0.88,
+                                d * 0.32,
+                                r * 0.5,
+                                Rgba(255, 255, 255, 38),
+                            );
+                        }
+                        if let Some(sc) = stroke_c {
+                            self.stroke_rrect(x0, y0, d, d, r, stroke_w, sc);
+                        }
                     }
                 }
                 _ => {
-                    // Hexagon
+                    // Hexagon (double plasma border for Xeno Neon)
                     self.fill_hexagon(cx, cy, rad * 1.08, fill_c);
                     if let Some(sc) = stroke_c {
                         self.stroke_hexagon(cx, cy, rad * 1.08, stroke_w, sc);
+                    }
+                    if pack == 6 {
+                        self.stroke_hexagon(cx, cy, rad * 0.90, 1.0, Rgba(accent.0, accent.1, accent.2, 140));
                     }
                 }
             }

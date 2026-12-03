@@ -100,7 +100,10 @@ impl TileManager {
         let disk_path = self.cache_dir.join(format!("{}/{}/{}.png", z, wx, y));
         if disk_path.exists() {
             if let Ok(bytes) = fs::read(&disk_path) {
-                if let Some(rgb) = decode_png_rgb24(&bytes) {
+                // Purge legacy CartoDB 2049-byte "API KEY REQUIRED" placeholder tiles automatically
+                if bytes.len() == 2049 {
+                    let _ = fs::remove_file(&disk_path);
+                } else if let Some(rgb) = decode_png_rgb24(&bytes) {
                     if self.mem.len() > 64 {
                         self.mem.clear();
                     }
@@ -115,25 +118,45 @@ impl TileManager {
             let dir = self.cache_dir.join(format!("{}/{}", z, wx));
             thread::spawn(move || {
                 let _ = fs::create_dir_all(&dir);
+                // Free keyless OSM PNG tile servers (never CartoDB which requires API key)
                 let urls = [
                     format!("https://tile.openstreetmap.org/{}/{}/{}.png", z, wx, y),
-                    format!("https://a.basemaps.cartocdn.com/rastertiles/voyager/{}/{}/{}.png", z, wx, y),
+                    format!("https://a.tile.openstreetmap.fr/hot/{}/{}/{}.png", z, wx, y),
+                    format!("https://tile.openstreetmap.de/{}/{}/{}.png", z, wx, y),
                 ];
                 let mut decoded = None;
                 for url in urls {
+                    // Prefer IPv4 (-4) first so cellular IPv6 captive portals never hijack Wi-Fi
                     let out = Command::new("curl")
                         .args([
+                            "-4",
                             "-fsSL",
                             "-m",
-                            "8",
+                            "7",
                             "-A",
-                            "Mozilla/5.0 (Linux; CatS22Flip) CatS22Maps/1.0",
+                            "CatS22FlipMaps/1.1 (+https://github.com/crisazas/cat-s22flip-linux)",
                             &url,
                         ])
                         .stdin(Stdio::null())
-                        .output();
-                    if let Ok(o) = out {
-                        if o.status.success() && o.stdout.len() > 100 {
+                        .output()
+                        .ok()
+                        .filter(|o| o.status.success() && o.stdout.len() > 250)
+                        .or_else(|| {
+                            Command::new("curl")
+                                .args([
+                                    "-fsSL",
+                                    "-m",
+                                    "7",
+                                    "-A",
+                                    "CatS22FlipMaps/1.1 (+https://github.com/crisazas/cat-s22flip-linux)",
+                                    &url,
+                                ])
+                                .stdin(Stdio::null())
+                                .output()
+                                .ok()
+                        });
+                    if let Some(o) = out {
+                        if o.status.success() && o.stdout.len() > 250 && o.stdout.len() != 2049 {
                             if let Some(rgb) = decode_png_rgb24(&o.stdout) {
                                 let _ = fs::write(&disk_path, &o.stdout);
                                 decoded = Some(rgb);
@@ -517,13 +540,14 @@ fn geolocate_network() -> Option<(f64, f64, String)> {
             parts.push(format!("\"wifiAccessPoints\":[{}]", wifi_entries.join(",")));
         }
         let body = format!("{{{}}}", parts.join(","));
-        if let Ok(o) = Command::new("curl")
+        let b_out = Command::new("curl")
             .args([
+                "-4",
                 "-fsSL",
                 "-m",
                 "6",
                 "-A",
-                "CatS22FlipMaps/1.0",
+                "CatS22FlipMaps/1.1",
                 "-H",
                 "Content-Type: application/json",
                 "-d",
@@ -532,7 +556,27 @@ fn geolocate_network() -> Option<(f64, f64, String)> {
             ])
             .stdin(Stdio::null())
             .output()
-        {
+            .ok()
+            .filter(|o| o.status.success())
+            .or_else(|| {
+                Command::new("curl")
+                    .args([
+                        "-fsSL",
+                        "-m",
+                        "6",
+                        "-A",
+                        "CatS22FlipMaps/1.1",
+                        "-H",
+                        "Content-Type: application/json",
+                        "-d",
+                        &body,
+                        "https://api.beacondb.net/v1/geolocate",
+                    ])
+                    .stdin(Stdio::null())
+                    .output()
+                    .ok()
+            });
+        if let Some(o) = b_out {
             if o.status.success() {
                 let s = String::from_utf8_lossy(&o.stdout);
                 if let (Some(la), Some(lo)) = (parse_json_f64(&s, "lat"), parse_json_f64(&s, "lng")) {
@@ -543,9 +587,9 @@ fn geolocate_network() -> Option<(f64, f64, String)> {
         }
     }
 
-    // 4. Fallback to IP geolocation
+    // 4. Fallback to IP geolocation (prefer IPv4 over Wi-Fi)
     if let Ok(o) = Command::new("curl")
-        .args(["-fsSL", "-m", "5", "http://ip-api.com/line/?fields=status,lat,lon,city"])
+        .args(["-4", "-fsSL", "-m", "5", "http://ip-api.com/line/?fields=status,lat,lon,city"])
         .stdin(Stdio::null())
         .output()
     {

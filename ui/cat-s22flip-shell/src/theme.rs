@@ -80,26 +80,50 @@ pub enum ThemeId {
     Nord,
     Espresso,
     Sunset,
+    Skeuo2010,
+    Flat2022,
+    LiquidGlass,
+    FrutigerAero,
+    Classic95,
+    BlissMeadow,
+    AeroGlass7,
+    Series60,
+    XenoRig,
+    VaporMiami,
+    SwissEink,
+    HoloDark,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 21] = [
+    pub const ALL: [ThemeId; 33] = [
         ThemeId::Amber,
+        ThemeId::LiquidGlass,
+        ThemeId::FrutigerAero,
+        ThemeId::Skeuo2010,
+        ThemeId::Flat2022,
+        ThemeId::AeroGlass7,
+        ThemeId::BlissMeadow,
+        ThemeId::Classic95,
+        ThemeId::Series60,
+        ThemeId::XenoRig,
+        ThemeId::HoloDark,
+        ThemeId::VaporMiami,
+        ThemeId::SwissEink,
         ThemeId::CatYellow,
         ThemeId::Matrix,
         ThemeId::Retro,
+        ThemeId::Nokia3310,
+        ThemeId::GameBoy,
         ThemeId::Arctic,
         ThemeId::Nord,
         ThemeId::Crimson,
         ThemeId::Synthwave,
+        ThemeId::Cyberpunk,
         ThemeId::Dracula,
         ThemeId::Forest,
         ThemeId::Paper,
         ThemeId::Mono,
-        ThemeId::Nokia3310,
         ThemeId::OledCyan,
-        ThemeId::Cyberpunk,
-        ThemeId::GameBoy,
         ThemeId::Solarized,
         ThemeId::Gruvbox,
         ThemeId::Sakura,
@@ -118,18 +142,30 @@ impl ThemeId {
             ThemeId::Forest => "forest",
             ThemeId::Paper => "paper",
             ThemeId::Mono => "mono",
-            ThemeId::Nokia3310 => "nokia3310",
+            ThemeId::Nokia3310 => "brick2000",
             ThemeId::OledCyan => "oledcyan",
-            ThemeId::Cyberpunk => "cyberpunk",
-            ThemeId::GameBoy => "gameboy",
+            ThemeId::Cyberpunk => "neon2077",
+            ThemeId::GameBoy => "pocketdmg",
             ThemeId::Solarized => "solarized",
             ThemeId::Sakura => "sakura",
-            ThemeId::CatYellow => "catyellow",
+            ThemeId::CatYellow => "ruggedyellow",
             ThemeId::Gruvbox => "gruvbox",
             ThemeId::Dracula => "dracula",
             ThemeId::Nord => "nord",
             ThemeId::Espresso => "espresso",
             ThemeId::Sunset => "sunset",
+            ThemeId::Skeuo2010 => "skeuo2010",
+            ThemeId::Flat2022 => "flat2022",
+            ThemeId::LiquidGlass => "liquidglass",
+            ThemeId::FrutigerAero => "frutigeraero",
+            ThemeId::Classic95 => "classic95",
+            ThemeId::BlissMeadow => "blissmeadow",
+            ThemeId::AeroGlass7 => "aeroglass7",
+            ThemeId::Series60 => "series60",
+            ThemeId::XenoRig => "xenorig",
+            ThemeId::VaporMiami => "vapormiami",
+            ThemeId::SwissEink => "swisseink",
+            ThemeId::HoloDark => "holodark",
         }
     }
 
@@ -144,18 +180,30 @@ impl ThemeId {
             ThemeId::Forest => "Emerald Pine",
             ThemeId::Paper => "Daylight Paper",
             ThemeId::Mono => "OLED Minimal",
-            ThemeId::Nokia3310 => "Nokia 3310",
+            ThemeId::Nokia3310 => "Brick 2000 LCD",
             ThemeId::OledCyan => "OLED Cyan",
-            ThemeId::Cyberpunk => "Cyberpunk 2077",
-            ThemeId::GameBoy => "GameBoy DMG",
+            ThemeId::Cyberpunk => "Neon 2077",
+            ThemeId::GameBoy => "Pocket DMG-89",
             ThemeId::Solarized => "Solarized Dark",
             ThemeId::Sakura => "Sunset Sakura",
-            ThemeId::CatYellow => "CAT Industrial",
+            ThemeId::CatYellow => "Rugged Yellow",
             ThemeId::Gruvbox => "Gruvbox Retro",
-            ThemeId::Dracula => "Dracula Night",
+            ThemeId::Dracula => "Midnight Orchid",
             ThemeId::Nord => "Nordic Frost",
             ThemeId::Espresso => "Warm Espresso",
             ThemeId::Sunset => "Desert Sunset",
+            ThemeId::Skeuo2010 => "Skeuo 2010",
+            ThemeId::Flat2022 => "Flat Obsidian",
+            ThemeId::LiquidGlass => "Liquid Glass",
+            ThemeId::FrutigerAero => "Frutiger Aero",
+            ThemeId::Classic95 => "Classic 95",
+            ThemeId::BlissMeadow => "Bliss Meadow",
+            ThemeId::AeroGlass7 => "Aero Glass 7",
+            ThemeId::Series60 => "Series 60 Blue",
+            ThemeId::XenoRig => "Xeno Mothership",
+            ThemeId::VaporMiami => "Vapor Miami",
+            ThemeId::SwissEink => "Swiss E-Ink",
+            ThemeId::HoloDark => "Holo Dark 2012",
         }
     }
 
@@ -170,18 +218,44 @@ impl ThemeId {
             ThemeId::Forest => "Dark pine slate & fresh mint emerald",
             ThemeId::Paper => "High-contrast light mode for outdoors",
             ThemeId::Mono => "Pure black & crisp monochrome white",
-            ThemeId::Nokia3310 => "Iconic 2000s green-olive brick LCD",
+            ThemeId::Nokia3310 => "Iconic 2000s green-olive brick phone LCD",
             ThemeId::OledCyan => "Pitch black & electric turquoise glow",
-            ThemeId::Cyberpunk => "Night City neon yellow & hot magenta",
-            ThemeId::GameBoy => "Original 4-shade DMG-01 handheld green",
+            ThemeId::Cyberpunk => "Night neon yellow & hot magenta",
+            ThemeId::GameBoy => "Original 4-shade handheld olive LCD",
             ThemeId::Solarized => "Classic developer teal & warm amber",
             ThemeId::Sakura => "Warm plum night & cherry blossom pink",
-            ThemeId::CatYellow => "High-vis CAT safety yellow & gunmetal",
+            ThemeId::CatYellow => "High-vis safety yellow & gunmetal",
             ThemeId::Gruvbox => "Warm vintage brown, burnt orange & gold",
             ThemeId::Dracula => "Midnight violet, neon orchid & mint",
             ThemeId::Nord => "Calm polar blue-grey & arctic frost",
             ThemeId::Espresso => "Deep coffee roast & warm caramel cream",
             ThemeId::Sunset => "Warm dusk violet, terracotta & coral",
+            ThemeId::Skeuo2010 => "Classic glossy slate-blue linen & chrome",
+            ThemeId::Flat2022 => "Modern obsidian dark & electric cobalt",
+            ThemeId::LiquidGlass => "Translucent sapphire frost & ice crystal",
+            ThemeId::FrutigerAero => "Glossy 2000s sky aqua, glass & meadow",
+            ThemeId::Classic95 => "1995 desktop teal, beveled silver & navy",
+            ThemeId::BlissMeadow => "2001 royal blue, sunny green & ivory",
+            ThemeId::AeroGlass7 => "2009 translucent midnight glass & cyan",
+            ThemeId::Series60 => "2000s smart-flip royal cobalt & silver",
+            ThemeId::XenoRig => "Stealth carbon gaming & acid-lime plasma",
+            ThemeId::VaporMiami => "Sunset coral, palm aqua & twilight blue",
+            ThemeId::SwissEink => "Ultra-crisp off-white e-paper & ink",
+            ThemeId::HoloDark => "Classic 2012 dark charcoal & holo blue",
+        }
+    }
+
+    /// Native icon pack paired with each theme when Icon Pack is set to "Auto" (0).
+    pub fn default_icon_pack(self) -> u8 {
+        match self {
+            ThemeId::Skeuo2010 => 1,                        // Classic Gloss
+            ThemeId::LiquidGlass | ThemeId::AeroGlass7 => 2, // Liquid Crystal
+            ThemeId::FrutigerAero | ThemeId::BlissMeadow => 3, // Frutiger Bubble
+            ThemeId::Classic95 | ThemeId::Retro | ThemeId::Nokia3310 | ThemeId::GameBoy => 4, // Retro 95 Bevel
+            ThemeId::Series60 | ThemeId::HoloDark => 5,      // Series Metal
+            ThemeId::XenoRig | ThemeId::Cyberpunk | ThemeId::Matrix | ThemeId::OledCyan => 6, // Xeno Neon
+            ThemeId::SwissEink | ThemeId::Mono | ThemeId::Paper => 7, // Minimal Ink
+            _ => 0,                                          // Standard clean badge
         }
     }
 
@@ -195,18 +269,30 @@ impl ThemeId {
             "forest" | "emerald" | "pine" => ThemeId::Forest,
             "paper" | "light" | "daylight" => ThemeId::Paper,
             "mono" | "oled" | "minimal" => ThemeId::Mono,
-            "nokia3310" | "nokia" => ThemeId::Nokia3310,
+            "nokia3310" | "nokia" | "brick2000" => ThemeId::Nokia3310,
             "oledcyan" | "cyan" => ThemeId::OledCyan,
-            "cyberpunk" | "2077" => ThemeId::Cyberpunk,
-            "gameboy" | "dmg" => ThemeId::GameBoy,
+            "cyberpunk" | "2077" | "neon2077" => ThemeId::Cyberpunk,
+            "gameboy" | "dmg" | "pocketdmg" => ThemeId::GameBoy,
             "solarized" => ThemeId::Solarized,
             "sakura" | "pink" => ThemeId::Sakura,
-            "catyellow" | "cat" | "industrial" => ThemeId::CatYellow,
+            "catyellow" | "cat" | "industrial" | "ruggedyellow" => ThemeId::CatYellow,
             "gruvbox" => ThemeId::Gruvbox,
             "dracula" => ThemeId::Dracula,
             "nord" | "nordic" => ThemeId::Nord,
             "espresso" | "coffee" => ThemeId::Espresso,
             "sunset" | "desert" => ThemeId::Sunset,
+            "skeuo2010" | "skeuo" => ThemeId::Skeuo2010,
+            "flat2022" | "obsidian" => ThemeId::Flat2022,
+            "liquidglass" | "glass" => ThemeId::LiquidGlass,
+            "frutigeraero" | "frutiger" | "aero" => ThemeId::FrutigerAero,
+            "classic95" | "win95" => ThemeId::Classic95,
+            "blissmeadow" | "bliss" => ThemeId::BlissMeadow,
+            "aeroglass7" | "aero7" => ThemeId::AeroGlass7,
+            "series60" | "s60" => ThemeId::Series60,
+            "xenorig" | "xeno" => ThemeId::XenoRig,
+            "vapormiami" | "miami" => ThemeId::VaporMiami,
+            "swisseink" | "eink" => ThemeId::SwissEink,
+            "holodark" | "holo" => ThemeId::HoloDark,
             _ => ThemeId::Amber,
         }
     }
@@ -281,28 +367,15 @@ impl CoverTheme {
 
     pub fn next(self) -> Self {
         match self {
-            CoverTheme::Follow => CoverTheme::Fixed(ThemeId::Amber),
-            CoverTheme::Fixed(ThemeId::Amber) => CoverTheme::Fixed(ThemeId::Matrix),
-            CoverTheme::Fixed(ThemeId::Matrix) => CoverTheme::Fixed(ThemeId::Retro),
-            CoverTheme::Fixed(ThemeId::Retro) => CoverTheme::Fixed(ThemeId::Arctic),
-            CoverTheme::Fixed(ThemeId::Arctic) => CoverTheme::Fixed(ThemeId::Crimson),
-            CoverTheme::Fixed(ThemeId::Crimson) => CoverTheme::Fixed(ThemeId::Synthwave),
-            CoverTheme::Fixed(ThemeId::Synthwave) => CoverTheme::Fixed(ThemeId::Forest),
-            CoverTheme::Fixed(ThemeId::Forest) => CoverTheme::Fixed(ThemeId::Paper),
-            CoverTheme::Fixed(ThemeId::Paper) => CoverTheme::Fixed(ThemeId::Mono),
-            CoverTheme::Fixed(ThemeId::Mono) => CoverTheme::Fixed(ThemeId::Nokia3310),
-            CoverTheme::Fixed(ThemeId::Nokia3310) => CoverTheme::Fixed(ThemeId::OledCyan),
-            CoverTheme::Fixed(ThemeId::OledCyan) => CoverTheme::Fixed(ThemeId::Cyberpunk),
-            CoverTheme::Fixed(ThemeId::Cyberpunk) => CoverTheme::Fixed(ThemeId::GameBoy),
-            CoverTheme::Fixed(ThemeId::GameBoy) => CoverTheme::Fixed(ThemeId::Solarized),
-            CoverTheme::Fixed(ThemeId::Solarized) => CoverTheme::Fixed(ThemeId::Sakura),
-            CoverTheme::Fixed(ThemeId::Sakura) => CoverTheme::Fixed(ThemeId::CatYellow),
-            CoverTheme::Fixed(ThemeId::CatYellow) => CoverTheme::Fixed(ThemeId::Gruvbox),
-            CoverTheme::Fixed(ThemeId::Gruvbox) => CoverTheme::Fixed(ThemeId::Dracula),
-            CoverTheme::Fixed(ThemeId::Dracula) => CoverTheme::Fixed(ThemeId::Nord),
-            CoverTheme::Fixed(ThemeId::Nord) => CoverTheme::Fixed(ThemeId::Espresso),
-            CoverTheme::Fixed(ThemeId::Espresso) => CoverTheme::Fixed(ThemeId::Sunset),
-            CoverTheme::Fixed(ThemeId::Sunset) => CoverTheme::Follow,
+            CoverTheme::Follow => CoverTheme::Fixed(ThemeId::ALL[0]),
+            CoverTheme::Fixed(id) => {
+                let idx = ThemeId::ALL.iter().position(|&t| t == id).unwrap_or(0);
+                if idx + 1 < ThemeId::ALL.len() {
+                    CoverTheme::Fixed(ThemeId::ALL[idx + 1])
+                } else {
+                    CoverTheme::Follow
+                }
+            }
         }
     }
 
@@ -879,6 +952,306 @@ impl Theme {
                 is_light: false,
                 matrix_rain: false,
             },
+            ThemeId::Skeuo2010 => Self {
+                id,
+                bg: Rgba(56, 69, 86, 255),
+                bar_bg: Rgba(34, 44, 58, 255),
+                surface: Rgba(238, 242, 248, 255),
+                surface_hi: Rgba(214, 224, 238, 255),
+                border: Rgba(142, 162, 188, 255),
+                accent: Rgba(32, 122, 232, 255),
+                accent_dim: Rgba(198, 224, 252, 255),
+                accent_fg: Rgba(255, 255, 255, 255),
+                ok: Rgba(52, 178, 68, 255),
+                ok_dim: Rgba(206, 244, 212, 255),
+                info: Rgba(40, 146, 224, 255),
+                info_dim: Rgba(204, 232, 252, 255),
+                purple: Rgba(124, 92, 212, 255),
+                danger: Rgba(216, 48, 48, 255),
+                danger_dim: Rgba(252, 214, 214, 255),
+                text: Rgba(24, 34, 48, 255),
+                muted: Rgba(88, 104, 124, 255),
+                radius: 13.0,
+                radius_sm: 8.0,
+                border_w: 2.0,
+                is_light: true,
+                matrix_rain: false,
+            },
+            ThemeId::Flat2022 => Self {
+                id,
+                bg: Rgba(8, 9, 13, 255),
+                bar_bg: Rgba(14, 16, 22, 255),
+                surface: Rgba(24, 26, 34, 255),
+                surface_hi: Rgba(36, 40, 52, 255),
+                border: Rgba(56, 62, 78, 255),
+                accent: Rgba(10, 132, 255, 255),
+                accent_dim: Rgba(18, 46, 84, 255),
+                accent_fg: Rgba(255, 255, 255, 255),
+                ok: Rgba(48, 209, 88, 255),
+                ok_dim: Rgba(18, 60, 34, 255),
+                info: Rgba(100, 210, 255, 255),
+                info_dim: Rgba(22, 52, 72, 255),
+                purple: Rgba(191, 90, 242, 255),
+                danger: Rgba(255, 69, 58, 255),
+                danger_dim: Rgba(78, 24, 24, 255),
+                text: Rgba(248, 250, 255, 255),
+                muted: Rgba(146, 152, 168, 255),
+                radius: 16.0,
+                radius_sm: 10.0,
+                border_w: 1.2,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::LiquidGlass => Self {
+                id,
+                bg: Rgba(11, 20, 38, 255),
+                bar_bg: Rgba(18, 32, 58, 255),
+                surface: Rgba(26, 46, 78, 255),
+                surface_hi: Rgba(42, 72, 114, 255),
+                border: Rgba(142, 202, 252, 255),
+                accent: Rgba(128, 224, 255, 255),
+                accent_dim: Rgba(32, 82, 118, 255),
+                accent_fg: Rgba(8, 20, 36, 255),
+                ok: Rgba(104, 246, 198, 255),
+                ok_dim: Rgba(24, 78, 74, 255),
+                info: Rgba(178, 232, 255, 255),
+                info_dim: Rgba(36, 76, 108, 255),
+                purple: Rgba(208, 174, 255, 255),
+                danger: Rgba(255, 116, 134, 255),
+                danger_dim: Rgba(92, 34, 52, 255),
+                text: Rgba(246, 252, 255, 255),
+                muted: Rgba(170, 204, 232, 255),
+                radius: 20.0,
+                radius_sm: 12.0,
+                border_w: 1.8,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::FrutigerAero => Self {
+                id,
+                bg: Rgba(206, 236, 252, 255),
+                bar_bg: Rgba(24, 128, 204, 255),
+                surface: Rgba(244, 252, 255, 255),
+                surface_hi: Rgba(214, 244, 252, 255),
+                border: Rgba(88, 184, 232, 255),
+                accent: Rgba(0, 158, 224, 255),
+                accent_dim: Rgba(186, 236, 254, 255),
+                accent_fg: Rgba(255, 255, 255, 255),
+                ok: Rgba(62, 188, 56, 255),
+                ok_dim: Rgba(204, 246, 198, 255),
+                info: Rgba(0, 178, 196, 255),
+                info_dim: Rgba(196, 244, 248, 255),
+                purple: Rgba(110, 134, 236, 255),
+                danger: Rgba(226, 64, 72, 255),
+                danger_dim: Rgba(254, 214, 216, 255),
+                text: Rgba(12, 46, 76, 255),
+                muted: Rgba(64, 118, 152, 255),
+                radius: 18.0,
+                radius_sm: 11.0,
+                border_w: 2.0,
+                is_light: true,
+                matrix_rain: false,
+            },
+            ThemeId::Classic95 => Self {
+                id,
+                bg: Rgba(0, 128, 128, 255),
+                bar_bg: Rgba(0, 0, 128, 255),
+                surface: Rgba(198, 198, 198, 255),
+                surface_hi: Rgba(224, 224, 224, 255),
+                border: Rgba(84, 84, 84, 255),
+                accent: Rgba(0, 0, 148, 255),
+                accent_dim: Rgba(172, 184, 212, 255),
+                accent_fg: Rgba(255, 255, 255, 255),
+                ok: Rgba(0, 118, 36, 255),
+                ok_dim: Rgba(178, 214, 184, 255),
+                info: Rgba(0, 88, 156, 255),
+                info_dim: Rgba(176, 204, 224, 255),
+                purple: Rgba(112, 32, 128, 255),
+                danger: Rgba(168, 0, 0, 255),
+                danger_dim: Rgba(224, 182, 182, 255),
+                text: Rgba(0, 0, 0, 255),
+                muted: Rgba(64, 64, 64, 255),
+                radius: 2.0,
+                radius_sm: 1.0,
+                border_w: 2.2,
+                is_light: true,
+                matrix_rain: false,
+            },
+            ThemeId::BlissMeadow => Self {
+                id,
+                bg: Rgba(236, 233, 216, 255),
+                bar_bg: Rgba(36, 94, 219, 255),
+                surface: Rgba(252, 251, 246, 255),
+                surface_hi: Rgba(224, 236, 252, 255),
+                border: Rgba(116, 152, 216, 255),
+                accent: Rgba(36, 94, 219, 255),
+                accent_dim: Rgba(206, 224, 254, 255),
+                accent_fg: Rgba(255, 255, 255, 255),
+                ok: Rgba(62, 166, 56, 255),
+                ok_dim: Rgba(208, 242, 204, 255),
+                info: Rgba(46, 134, 222, 255),
+                info_dim: Rgba(212, 232, 252, 255),
+                purple: Rgba(128, 92, 198, 255),
+                danger: Rgba(216, 62, 46, 255),
+                danger_dim: Rgba(252, 218, 212, 255),
+                text: Rgba(18, 32, 62, 255),
+                muted: Rgba(88, 102, 128, 255),
+                radius: 10.0,
+                radius_sm: 6.0,
+                border_w: 2.0,
+                is_light: true,
+                matrix_rain: false,
+            },
+            ThemeId::AeroGlass7 => Self {
+                id,
+                bg: Rgba(12, 34, 54, 255),
+                bar_bg: Rgba(16, 48, 76, 255),
+                surface: Rgba(24, 62, 92, 255),
+                surface_hi: Rgba(38, 90, 128, 255),
+                border: Rgba(124, 206, 242, 255),
+                accent: Rgba(74, 206, 255, 255),
+                accent_dim: Rgba(24, 88, 122, 255),
+                accent_fg: Rgba(8, 24, 38, 255),
+                ok: Rgba(92, 232, 148, 255),
+                ok_dim: Rgba(24, 82, 62, 255),
+                info: Rgba(148, 228, 255, 255),
+                info_dim: Rgba(28, 78, 110, 255),
+                purple: Rgba(180, 164, 255, 255),
+                danger: Rgba(255, 102, 108, 255),
+                danger_dim: Rgba(92, 34, 42, 255),
+                text: Rgba(242, 252, 255, 255),
+                muted: Rgba(162, 206, 228, 255),
+                radius: 12.0,
+                radius_sm: 7.0,
+                border_w: 1.8,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::Series60 => Self {
+                id,
+                bg: Rgba(14, 34, 72, 255),
+                bar_bg: Rgba(10, 24, 54, 255),
+                surface: Rgba(24, 52, 104, 255),
+                surface_hi: Rgba(38, 74, 138, 255),
+                border: Rgba(118, 164, 226, 255),
+                accent: Rgba(102, 198, 255, 255),
+                accent_dim: Rgba(26, 76, 134, 255),
+                accent_fg: Rgba(8, 22, 46, 255),
+                ok: Rgba(112, 232, 142, 255),
+                ok_dim: Rgba(24, 78, 56, 255),
+                info: Rgba(188, 214, 246, 255),
+                info_dim: Rgba(34, 68, 114, 255),
+                purple: Rgba(184, 152, 246, 255),
+                danger: Rgba(255, 96, 104, 255),
+                danger_dim: Rgba(86, 32, 46, 255),
+                text: Rgba(244, 248, 255, 255),
+                muted: Rgba(164, 190, 226, 255),
+                radius: 9.0,
+                radius_sm: 5.0,
+                border_w: 1.8,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::XenoRig => Self {
+                id,
+                bg: Rgba(6, 8, 10, 255),
+                bar_bg: Rgba(10, 14, 16, 255),
+                surface: Rgba(16, 22, 24, 255),
+                surface_hi: Rgba(26, 36, 38, 255),
+                border: Rgba(56, 118, 62, 255),
+                accent: Rgba(142, 255, 42, 255),
+                accent_dim: Rgba(32, 68, 16, 255),
+                accent_fg: Rgba(6, 12, 6, 255),
+                ok: Rgba(0, 244, 198, 255),
+                ok_dim: Rgba(10, 62, 54, 255),
+                info: Rgba(0, 216, 255, 255),
+                info_dim: Rgba(10, 52, 68, 255),
+                purple: Rgba(186, 98, 255, 255),
+                danger: Rgba(255, 58, 92, 255),
+                danger_dim: Rgba(78, 18, 30, 255),
+                text: Rgba(236, 255, 240, 255),
+                muted: Rgba(132, 174, 148, 255),
+                radius: 6.0,
+                radius_sm: 3.0,
+                border_w: 1.8,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::VaporMiami => Self {
+                id,
+                bg: Rgba(18, 12, 36, 255),
+                bar_bg: Rgba(24, 16, 48, 255),
+                surface: Rgba(34, 22, 66, 255),
+                surface_hi: Rgba(52, 32, 92, 255),
+                border: Rgba(114, 62, 164, 255),
+                accent: Rgba(255, 112, 146, 255),
+                accent_dim: Rgba(92, 32, 60, 255),
+                accent_fg: Rgba(22, 10, 24, 255),
+                ok: Rgba(42, 244, 214, 255),
+                ok_dim: Rgba(18, 72, 74, 255),
+                info: Rgba(255, 198, 92, 255),
+                info_dim: Rgba(88, 62, 34, 255),
+                purple: Rgba(196, 124, 255, 255),
+                danger: Rgba(255, 68, 102, 255),
+                danger_dim: Rgba(86, 22, 42, 255),
+                text: Rgba(255, 244, 252, 255),
+                muted: Rgba(186, 152, 214, 255),
+                radius: 14.0,
+                radius_sm: 8.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::SwissEink => Self {
+                id,
+                bg: Rgba(244, 242, 236, 255),
+                bar_bg: Rgba(232, 230, 222, 255),
+                surface: Rgba(252, 251, 248, 255),
+                surface_hi: Rgba(226, 224, 218, 255),
+                border: Rgba(42, 42, 42, 255),
+                accent: Rgba(16, 16, 16, 255),
+                accent_dim: Rgba(214, 212, 206, 255),
+                accent_fg: Rgba(252, 251, 248, 255),
+                ok: Rgba(26, 26, 26, 255),
+                ok_dim: Rgba(220, 218, 212, 255),
+                info: Rgba(48, 48, 48, 255),
+                info_dim: Rgba(224, 222, 216, 255),
+                purple: Rgba(36, 36, 36, 255),
+                danger: Rgba(188, 28, 28, 255),
+                danger_dim: Rgba(246, 216, 216, 255),
+                text: Rgba(12, 12, 12, 255),
+                muted: Rgba(86, 86, 82, 255),
+                radius: 4.0,
+                radius_sm: 2.0,
+                border_w: 2.0,
+                is_light: true,
+                matrix_rain: false,
+            },
+            ThemeId::HoloDark => Self {
+                id,
+                bg: Rgba(10, 12, 16, 255),
+                bar_bg: Rgba(4, 6, 8, 255),
+                surface: Rgba(22, 26, 32, 255),
+                surface_hi: Rgba(34, 42, 52, 255),
+                border: Rgba(51, 181, 229, 255),
+                accent: Rgba(51, 181, 229, 255),
+                accent_dim: Rgba(16, 56, 74, 255),
+                accent_fg: Rgba(8, 14, 18, 255),
+                ok: Rgba(153, 204, 0, 255),
+                ok_dim: Rgba(42, 58, 12, 255),
+                info: Rgba(102, 208, 244, 255),
+                info_dim: Rgba(18, 52, 68, 255),
+                purple: Rgba(170, 102, 204, 255),
+                danger: Rgba(255, 68, 68, 255),
+                danger_dim: Rgba(74, 20, 22, 255),
+                text: Rgba(242, 246, 250, 255),
+                muted: Rgba(148, 162, 178, 255),
+                radius: 4.0,
+                radius_sm: 2.0,
+                border_w: 1.6,
+                is_light: false,
+                matrix_rain: false,
+            },
         }
     }
 }
@@ -909,6 +1282,7 @@ pub struct Prefs {
     pub home_grid: u8,          // 0=3x4, 1=3x3, 2=2x2, 3=1x1, 4=4x4
     pub icon_shape: u8,         // 0=Circle, 1=Squircle, 2=Square, 3=Hexagon, 4=Minimal
     pub icon_style: u8,         // 0=Glow, 1=Solid, 2=Outline, 3=Mono, 4=Glass
+    pub icon_pack: u8,          // 0=Auto (Theme), 1=Classic Gloss, 2=Liquid Crystal, 3=Frutiger Bubble, 4=Retro 95, 5=Series Metal, 6=Xeno Neon, 7=Minimal Ink
     pub home_scroll_horiz: bool, // false=Vertical scroll, true=Horizontal swipe
     pub anim_style: u8,         // 0=Smooth, 1=Snappy, 2=Spring, 3=Gentle, 4=Minimal, 5=Off
 }
@@ -940,6 +1314,7 @@ impl Default for Prefs {
             home_grid: 0,
             icon_shape: 0,
             icon_style: 0,
+            icon_pack: 0,
             home_scroll_horiz: false,
             anim_style: 0,
         }
@@ -1082,6 +1457,42 @@ impl Prefs {
         }
     }
 
+    pub fn icon_pack_label(&self) -> &'static str {
+        match self.icon_pack % 8 {
+            1 => "Classic Gloss",
+            2 => "Liquid Crystal",
+            3 => "Frutiger Bubble",
+            4 => "Retro 95",
+            5 => "Series Metal",
+            6 => "Xeno Neon",
+            7 => "Minimal Ink",
+            _ => "Auto (Theme)",
+        }
+    }
+
+    pub fn effective_icon_pack(&self) -> u8 {
+        if self.icon_pack == 0 {
+            self.theme.default_icon_pack()
+        } else {
+            self.icon_pack % 8
+        }
+    }
+
+    /// Reset all per-element visual overrides back to the active theme's defaults.
+    pub fn reset_customization(&mut self) {
+        self.icon_pack = 0;
+        self.icon_shape = 0;
+        self.icon_style = 0;
+        self.accent_override = 0;
+        self.font_style = FontStyle::Default;
+        self.sharp_corners = false;
+        self.bold_borders = false;
+        self.bg_pattern = 0;
+        self.text_scale = 1;
+        self.large_text = false;
+        self.ui_scale = 1;
+    }
+
     pub fn anim_style_label(&self) -> &'static str {
         if !self.animations || self.anim_style == 5 {
             return "Off";
@@ -1176,6 +1587,11 @@ impl Prefs {
                     "icon_style" => {
                         if let Ok(n) = v.trim().parse::<u8>() {
                             p.icon_style = n % 5;
+                        }
+                    }
+                    "icon_pack" => {
+                        if let Ok(n) = v.trim().parse::<u8>() {
+                            p.icon_pack = n % 8;
                         }
                     }
                     "home_scroll_horiz" => {
@@ -1309,7 +1725,7 @@ impl Prefs {
             let _ = fs::create_dir_all(dir);
         }
         let body = format!(
-            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\ntext_scale={}\nui_scale={}\nfont_style={}\nui_sounds={}\nsharp_corners={}\nrotation={}\nauto_rotate={}\nsound_profile={}\ncover_theme={}\ncover_style={}\ncover_secs={}\ncover_cam_preview={}\nperf_mode={}\naccent_override={}\nbg_pattern={}\nbold_borders={}\nhome_grid={}\nicon_shape={}\nicon_style={}\nhome_scroll_horiz={}\nanim_style={}\n",
+            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\ntext_scale={}\nui_scale={}\nfont_style={}\nui_sounds={}\nsharp_corners={}\nrotation={}\nauto_rotate={}\nsound_profile={}\ncover_theme={}\ncover_style={}\ncover_secs={}\ncover_cam_preview={}\nperf_mode={}\naccent_override={}\nbg_pattern={}\nbold_borders={}\nhome_grid={}\nicon_shape={}\nicon_style={}\nicon_pack={}\nhome_scroll_horiz={}\nanim_style={}\n",
             self.theme.as_str(),
             if self.clock_24h { 1 } else { 0 },
             if self.animations { 1 } else { 0 },
@@ -1334,6 +1750,7 @@ impl Prefs {
             self.home_grid % 5,
             self.icon_shape % 5,
             self.icon_style % 5,
+            self.icon_pack % 8,
             if self.home_scroll_horiz { 1 } else { 0 },
             if self.animations { self.anim_style % 6 } else { 5 },
         );
