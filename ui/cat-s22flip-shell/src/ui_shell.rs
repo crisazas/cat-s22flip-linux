@@ -990,6 +990,17 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         qsub = QuickSub::Main;
                         dial_focus = None;
                     }
+                    "phone-call" => {
+                        if tab == Tab::Phone {
+                            modem_dial(Arc::clone(&state), dial_num.clone());
+                            haptic_if(prefs.haptics, 30);
+                            ui_sound_if(prefs.ui_sounds, 1);
+                        } else {
+                            tab = Tab::Phone;
+                            qsub = QuickSub::Main;
+                            dial_focus = None;
+                        }
+                    }
                     "system" => {
                         tab = Tab::System;
                         qsub = QuickSub::Main;
@@ -1075,6 +1086,44 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
             let th = prefs.theme_colors();
             canvas.resize(win.state.width, win.state.height);
             canvas.clear(th.bg);
+
+            // Subtle customizable background texture (Solid / Grid / Dots / Scanlines)
+            match prefs.bg_pattern % 4 {
+                1 => {
+                    let lc = Rgba(th.border.0, th.border.1, th.border.2, 48);
+                    let mut gx = 24.0;
+                    while gx < w {
+                        canvas.fill_rect(gx, 0.0, 1.0, body_h, lc);
+                        gx += 32.0;
+                    }
+                    let mut gy = 24.0;
+                    while gy < body_h {
+                        canvas.fill_rect(0.0, gy, w, 1.0, lc);
+                        gy += 32.0;
+                    }
+                }
+                2 => {
+                    let dc = Rgba(th.accent.0, th.accent.1, th.accent.2, 45);
+                    let mut gy = 18.0;
+                    while gy < body_h {
+                        let mut gx = 18.0;
+                        while gx < w {
+                            canvas.fill_rect(gx, gy, 2.0, 2.0, dc);
+                            gx += 24.0;
+                        }
+                        gy += 24.0;
+                    }
+                }
+                3 => {
+                    let sc = Rgba(th.border.0, th.border.1, th.border.2, 42);
+                    let mut gy = 0.0;
+                    while gy < body_h {
+                        canvas.fill_rect(0.0, gy, w, 1.0, sc);
+                        gy += 4.0;
+                    }
+                }
+                _ => {}
+            }
 
             if th.matrix_rain && prefs.animations {
                 canvas.draw_matrix_rain(&mut fonts, anim.matrix_phase);
@@ -1410,15 +1459,15 @@ fn current_focus_rect(
                         h: 48.0,
                     })
                 } else {
-                    let ti = (sub_focus - ThemeId::ALL.len()).min(7);
+                    let ti = (sub_focus - ThemeId::ALL.len()).min(11);
                     let tw = (w - 42.0) / 2.0;
                     let col = ti % 2;
                     let row = ti / 2;
                     Some(RectF {
                         x: 16.0 + (col as f32) * (tw + 10.0),
-                        y: 262.0 + (row as f32) * 44.0,
+                        y: 260.0 + (row as f32) * 40.0,
                         w: tw,
-                        h: 38.0,
+                        h: 34.0,
                     })
                 }
             }
@@ -2139,7 +2188,7 @@ fn handle_quick_key(
             }
         }
         QuickSub::Themes => {
-            let n = ThemeId::ALL.len(); // 9 themes (0..8), then 2x4 toggles (n..n+7)
+            let n = ThemeId::ALL.len(); // 21 themes (0..n-1), then 2x6 toggles (n..n+11)
             match act {
                 KeyAction::Back => {
                     *qsub = QuickSub::Main;
@@ -2149,7 +2198,7 @@ fn handle_quick_key(
                 }
                 KeyAction::Up => {
                     *sub_focus = match *sub_focus {
-                        0 => n + 6,
+                        0 => n + 10,
                         i if i < n => i - 1,
                         i if i == n || i == n + 1 => n - 1,
                         i => i - 2,
@@ -2168,7 +2217,7 @@ fn handle_quick_key(
                     *sub_focus = match *sub_focus {
                         i if i + 1 < n => i + 1,
                         i if i == n - 1 => n,
-                        i if i < n + 6 => i + 2,
+                        i if i < n + 10 => i + 2,
                         _ => 0,
                     };
                     if *sub_focus < n {
@@ -2218,10 +2267,19 @@ fn handle_quick_key(
                             }
                             2 => prefs.ui_scale = (prefs.ui_scale + 1) % 5,
                             3 => prefs.sharp_corners = !prefs.sharp_corners,
-                            4 => prefs.ui_sounds = !prefs.ui_sounds,
-                            5 => prefs.haptics = !prefs.haptics,
-                            6 => prefs.animations = !prefs.animations,
-                            _ => prefs.clock_24h = !prefs.clock_24h,
+                            4 => prefs.accent_override = (prefs.accent_override + 1) % 7,
+                            5 => prefs.bg_pattern = (prefs.bg_pattern + 1) % 4,
+                            6 => prefs.ui_sounds = !prefs.ui_sounds,
+                            7 => prefs.haptics = !prefs.haptics,
+                            8 => prefs.animations = !prefs.animations,
+                            9 => prefs.clock_24h = !prefs.clock_24h,
+                            10 => prefs.bold_borders = !prefs.bold_borders,
+                            _ => {
+                                *sub_focus = 0;
+                                *qsub = QuickSub::CoverPrefs;
+                                anim.trigger_slide(1.0, prefs.animations);
+                                return;
+                            }
                         }
                         prefs.save();
                         ui_sound_if(prefs.ui_sounds, 1);
@@ -2787,16 +2845,16 @@ fn handle_themes_tap(
         *sub_focus = (*theme_scroll).min(n.saturating_sub(1));
         return;
     }
-    // 2x4 preference toggles below themes (y: 262..434)
+    // 2x6 preference toggles below themes (y: 260..500)
     let tw = (w - 42.0) / 2.0;
-    for i in 0..8 {
+    for i in 0..12 {
         let col = i % 2;
         let row = i / 2;
         let r = RectF {
             x: 16.0 + (col as f32) * (tw + 10.0),
-            y: 262.0 + (row as f32) * 44.0,
+            y: 260.0 + (row as f32) * 40.0,
             w: tw,
-            h: 38.0,
+            h: 34.0,
         };
         if r.contains(x, y) {
             *sub_focus = n + i;
@@ -2808,10 +2866,21 @@ fn handle_themes_tap(
                 }
                 2 => prefs.ui_scale = (prefs.ui_scale + 1) % 5,
                 3 => prefs.sharp_corners = !prefs.sharp_corners,
-                4 => prefs.ui_sounds = !prefs.ui_sounds,
-                5 => prefs.haptics = !prefs.haptics,
-                6 => prefs.animations = !prefs.animations,
-                _ => prefs.clock_24h = !prefs.clock_24h,
+                4 => prefs.accent_override = (prefs.accent_override + 1) % 7,
+                5 => prefs.bg_pattern = (prefs.bg_pattern + 1) % 4,
+                6 => prefs.ui_sounds = !prefs.ui_sounds,
+                7 => prefs.haptics = !prefs.haptics,
+                8 => prefs.animations = !prefs.animations,
+                9 => prefs.clock_24h = !prefs.clock_24h,
+                10 => prefs.bold_borders = !prefs.bold_borders,
+                _ => {
+                    *sub_focus = 0;
+                    *qsub = QuickSub::CoverPrefs;
+                    anim.trigger_slide(1.0, prefs.animations);
+                    haptic_if(prefs.haptics, 20);
+                    ui_sound_if(prefs.ui_sounds, 1);
+                    return;
+                }
             }
             prefs.save();
             haptic_if(prefs.haptics, 20);
@@ -4202,27 +4271,31 @@ fn draw_themes_view(
         if theme_scroll + 3 < n { th.accent } else { th.muted },
     );
 
-    // 2x4 Personalization Toggles (Font, Text Size, UI Scale, Corners, UI Sounds, Haptics, Animations, Clock)
+    // 2x6 Personalization Toggles (Font, Text, UI Size, Corners, Accent, Pattern, Sounds, Haptics, Anim, Clock, Borders, Outer)
     let tw = (w - 42.0) / 2.0;
     let items = [
         ("Font", prefs.font_style.label(), true),
         ("Text", prefs.text_scale_label(), prefs.text_scale != 1),
         ("UI Size", prefs.ui_scale_label(), prefs.ui_scale != 1),
         ("Corners", if prefs.sharp_corners { "Sharp" } else { "Round" }, prefs.sharp_corners),
+        ("Accent", prefs.accent_override_label(), prefs.accent_override != 0),
+        ("Pattern", prefs.bg_pattern_label(), prefs.bg_pattern != 0),
         ("Sounds", if prefs.ui_sounds { "ON" } else { "OFF" }, prefs.ui_sounds),
         ("Haptics", if prefs.haptics { "ON" } else { "OFF" }, prefs.haptics),
         ("Anim", if prefs.animations { "ON" } else { "OFF" }, prefs.animations),
         ("Clock", if prefs.clock_24h { "24h" } else { "12h" }, prefs.clock_24h),
+        ("Borders", if prefs.bold_borders { "Bold" } else { "Normal" }, prefs.bold_borders),
+        ("Cover", "Outer >", true),
     ];
     for (i, (k, v, on)) in items.iter().enumerate() {
         let col = i % 2;
         let row = i / 2;
         let rx = 16.0 + ox + (col as f32) * (tw + 10.0);
-        let ry = 262.0 + (row as f32) * 44.0;
-        c.fill_rrect(rx, ry, tw, 38.0, th.radius.min(10.0), if *on { th.surface_hi } else { th.surface });
-        c.stroke_rrect(rx, ry, tw, 38.0, th.radius.min(10.0), th.border_w, if *on { th.accent } else { th.border });
-        c.draw_text(fonts, k, rx + 10.0, ry + 24.0, 12.0, true, th.text);
-        c.draw_text_right(fonts, v, rx + tw - 10.0, ry + 24.0, 11.5, true, th.accent);
+        let ry = 260.0 + (row as f32) * 40.0;
+        c.fill_rrect(rx, ry, tw, 34.0, th.radius.min(8.0), if *on { th.surface_hi } else { th.surface });
+        c.stroke_rrect(rx, ry, tw, 34.0, th.radius.min(8.0), th.border_w, if *on { th.accent } else { th.border });
+        c.draw_text(fonts, k, rx + 9.0, ry + 22.0, 11.8, true, th.text);
+        c.draw_text_right(fonts, v, rx + tw - 9.0, ry + 22.0, 11.2, true, th.accent);
     }
 }
 

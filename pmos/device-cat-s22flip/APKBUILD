@@ -3,7 +3,7 @@ maintainer="crisazas <114834266+crisazas@users.noreply.github.com>"
 pkgname=device-cat-s22flip
 pkgdesc="Cat S22 Flip"
 pkgver=1
-pkgrel=12
+pkgrel=13
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -94,6 +94,7 @@ source="
 	cat-s22flip-multitap.initd
 	cat-s22flip-power.sh
 	cat-s22flip-cellular.sh
+	cat-s22flip-alarm.sh
 	cat-s22flip-charger.py
 	cat-s22flip-charger.initd
 	cat-s22flip-sd-mount.sh
@@ -121,9 +122,13 @@ source="
 	apps/cat-s22flip-gallery.desktop
 	apps/cat-s22flip-games.desktop
 	apps/cat-s22flip-j2me.desktop
+	apps/cat-s22flip-maps.desktop
 	apps/cat-s22flip-messages.desktop
+	apps/cat-s22flip-notes.desktop
 	apps/cat-s22flip-notifs.desktop
+	apps/cat-s22flip-recorder.desktop
 	apps/cat-s22flip-retroarch.desktop
+	apps/cat-s22flip-sensors.desktop
 	apps/cat-s22flip-settings.desktop
 	apps/cat-s22flip-terminal.desktop
 	apps/cat-s22flip-torch.desktop
@@ -215,6 +220,8 @@ package() {
 		"$pkgdir"/usr/local/bin/cat-s22flip-power
 	install -Dm755 "$srcdir"/cat-s22flip-cellular.sh \
 		"$pkgdir"/usr/local/bin/cat-s22flip-cellular
+	install -Dm755 "$srcdir"/cat-s22flip-alarm.sh \
+		"$pkgdir"/usr/local/bin/cat-s22flip-alarm
 	install -Dm755 "$srcdir"/cat-s22flip-charger.py \
 		"$pkgdir"/usr/local/bin/cat-s22flip-charger
 	install -Dm755 "$srcdir"/cat-s22flip-charger.initd \

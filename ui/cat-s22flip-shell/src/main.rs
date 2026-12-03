@@ -13,8 +13,12 @@ mod ui_files;
 mod ui_gallery;
 mod ui_games;
 mod ui_j2me;
+mod ui_maps;
 mod ui_messages;
+mod ui_notes;
 mod ui_notifs;
+mod ui_recorder;
+mod ui_sensors;
 mod ui_shell;
 mod ui_terminal;
 mod wayland;
@@ -56,6 +60,10 @@ fn main() {
         "--messages" | "--sms" => ui_messages::run_messages(),
         "--clock" | "--alarm" => ui_clock::run_clock(),
         "--contacts" => ui_contacts::run_contacts(),
+        "--maps" | "--gps" => ui_maps::run_maps(),
+        "--notes" => ui_notes::run_notes(),
+        "--recorder" | "--voice" => ui_recorder::run_recorder(),
+        "--sensors" | "--level" => ui_sensors::run_sensors(),
         _ => ui_shell::run_shell(Tab::Home, false),
     }
 }

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Sensors & Level
+Comment=Live STK8BA58 spirit level, battery, CPU & GPS telemetry
+Exec=/usr/local/bin/cat-s22flip-shell --sensors
+Icon=utilities-system-monitor
+Terminal=false
+Categories=Utility;System;

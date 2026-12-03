@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Voice Recorder
+Comment=Native PipeWire microphone recorder & audio clips
+Exec=/usr/local/bin/cat-s22flip-shell --recorder
+Icon=audio-input-microphone
+Terminal=false
+Categories=AudioVideo;Audio;

@@ -143,6 +143,18 @@ case "${1:-status}" in
 		esac
 		;;
 	sim-reset)
+		if [ ! -d /sys/class/net/wwan0 ] && [ -e /sys/bus/platform/devices/4080000.remoteproc:bam-dmux ]; then
+			echo 4080000.remoteproc:bam-dmux > /sys/bus/platform/drivers/bam-dmux/unbind 2>/dev/null || true
+			echo smsm > /sys/bus/platform/drivers/qcom-smsm/unbind 2>/dev/null || true
+			sleep 0.3
+			echo smsm > /sys/bus/platform/drivers/qcom-smsm/bind 2>/dev/null || true
+			sleep 0.5
+			echo auto > /sys/bus/platform/devices/4080000.remoteproc:bam-dmux/power/control 2>/dev/null || true
+			sleep 0.2
+			echo on > /sys/bus/platform/devices/4080000.remoteproc:bam-dmux/power/control 2>/dev/null || true
+			sleep 0.8
+			echo auto > /sys/bus/platform/devices/4080000.remoteproc:bam-dmux/power/control 2>/dev/null || true
+		fi
 		qmicli -d qrtr://0 --dms-set-operating-mode=online >/dev/null 2>&1 || true
 		qmicli -d qrtr://0 --uim-sim-power-off=1 >/dev/null 2>&1 || true
 		sleep 0.6

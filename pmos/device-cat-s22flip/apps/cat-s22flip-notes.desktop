@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Notes
+Comment=Native notepad & quick memos stored in ~/Notes
+Exec=/usr/local/bin/cat-s22flip-shell --notes
+Icon=accessories-text-editor
+Terminal=false
+Categories=Utility;Office;

@@ -197,6 +197,22 @@ fn draw_cover_face(
         c.draw_matrix_rain(fonts, 1.5);
     }
 
+    // High-priority ringing alarm face on outer cover screen (works with lid closed!)
+    if let Ok(ring) = fs::read_to_string("/tmp/cat-s22flip-alarm-ringing") {
+        let parts: Vec<&str> = ring.trim().split('\t').collect();
+        let hm = parts.first().copied().filter(|s| !s.is_empty()).unwrap_or(&st.time_str);
+        let lbl = parts.get(1).copied().filter(|s| !s.is_empty()).unwrap_or("Alarm");
+        c.clear(th.danger_dim);
+        c.fill_rect(0.0, 0.0, w, 24.0, th.danger);
+        c.draw_text_centered(fonts, "ALARM!", w * 0.5, 17.5, 13.5, true, Rgba(255, 255, 255, 255));
+        c.draw_text_centered(fonts, hm, w * 0.5, 62.0, 34.0, true, Rgba(255, 255, 255, 255));
+        let short_lbl: String = lbl.chars().take(14).collect();
+        c.draw_text_centered(fonts, &short_lbl, w * 0.5, 88.0, 12.5, true, th.accent);
+        c.fill_rect(8.0, 100.0, w - 16.0, 20.0, th.surface);
+        c.draw_text_centered(fonts, "OPEN LID", w * 0.5, 114.0, 10.5, true, th.text);
+        return;
+    }
+
     match prefs.cover_style {
         CoverStyle::Digital => {
             c.fill_rect(0.0, 0.0, w, 4.0, th.accent);

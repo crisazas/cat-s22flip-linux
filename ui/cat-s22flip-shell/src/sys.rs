@@ -437,37 +437,106 @@ pub fn spawn_bar_poller(state: Arc<Mutex<SysState>>) {
     });
 }
 
+pub fn alarm_sync_rtc() {
+    thread::spawn(|| {
+        let _ = Command::new("sudo")
+            .args(["-n", "/usr/local/bin/cat-s22flip-alarm", "sync"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    });
+}
+
+pub fn alarm_preview(mode: String, tone: String) {
+    thread::spawn(move || {
+        let _ = Command::new("sudo")
+            .args(["-n", "/usr/local/bin/cat-s22flip-alarm", "preview", &mode, &tone])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    });
+}
+
+pub fn alarm_stop() {
+    let _ = fs::remove_file("/tmp/cat-s22flip-alarm-ringing");
+    thread::spawn(|| {
+        let _ = Command::new("sudo")
+            .args(["-n", "/usr/local/bin/cat-s22flip-alarm", "stop"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    });
+}
+
+pub fn alarm_snooze(mins: u32) {
+    let _ = fs::remove_file("/tmp/cat-s22flip-alarm-ringing");
+    let ms = mins.to_string();
+    thread::spawn(move || {
+        let _ = Command::new("sudo")
+            .args(["-n", "/usr/local/bin/cat-s22flip-alarm", "snooze", &ms])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    });
+}
+
+/// Returns human-readable hardware PM8916 RTC wake status for the Clock UI.
+pub fn alarm_rtc_status_line() -> String {
+    let wake = fs::read_to_string("/sys/class/rtc/rtc0/wakealarm")
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let armed = !wake.is_empty() && wake != "0";
+    if let Ok(next) = fs::read_to_string("/tmp/cat-s22flip-alarm-next.tsv") {
+        let p: Vec<&str> = next.trim().split('\t').collect();
+        if p.len() >= 5 && armed {
+            return format!("RTC Wake Armed: {} ({})", p[4], p[1]);
+        }
+    }
+    if armed {
+        "RTC Wake Armed (sleep-safe)".into()
+    } else {
+        "RTC Wake: Idle (enable an alarm)".into()
+    }
+}
+
 fn check_background_alarms(last_fired_min: &mut i32) {
+    // Also check for incoming cellular calls so the phone rings & opens Dialer!
+    let calls_raw = run_out("mmcli", &["-m", "any", "--voice-list-calls"]);
+    if calls_raw.contains("ringing-in") {
+        let _ = Command::new("dunstify")
+            .args(["-u", "critical", "-a", "Phone", "Incoming Call", "Press Green Call to Answer"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        haptic(400);
+        ui_sound_if(true, 1);
+        send_shell_ipc("phone");
+        let _ = Command::new("swaymsg")
+            .arg("workspace number 1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+
+    // Delegate scheduled alarm trigger to root RTC alarm engine (handles tones, vibration & closed lid)
+    let _ = Command::new("sudo")
+        .args(["-n", "/usr/local/bin/cat-s22flip-alarm", "check-due"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+
     let (_, _, _, ch, cm) = local_ymd_hm();
     let cur_min = (ch as i32) * 60 + (cm as i32);
-    if cur_min == *last_fired_min {
-        return;
-    }
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into());
-    let path = format!("{}/.config/cat-s22flip/alarms.tsv", home);
-    let Ok(raw) = fs::read_to_string(&path) else {
-        return;
-    };
-    for line in raw.lines() {
-        let p: Vec<&str> = line.split('\t').collect();
-        if p.len() >= 4 && p[2] == "1" {
-            let ah = p[0].parse::<u32>().unwrap_or(99);
-            let am = p[1].parse::<u32>().unwrap_or(99);
-            if ah == ch && am == cm {
-                *last_fired_min = cur_min;
-                let msg = format!("{:02}:{:02} — {}", ah, am, p[3]);
-                let _ = Command::new("dunstify")
-                    .args(["-u", "critical", "-a", "Clock", "Alarm!", &msg])
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn();
-                haptic(400);
-                ui_sound_if(true, 1);
-                launch_detached("/usr/local/bin/cat-s22flip-shell", &["--clock"]);
-                break;
-            }
-        }
+    if cur_min != *last_fired_min && std::path::Path::new("/tmp/cat-s22flip-alarm-ringing").exists() {
+        *last_fired_min = cur_min;
     }
 }
 
@@ -710,20 +779,83 @@ pub fn bt_connect(state: Arc<Mutex<SysState>>, mac: String, name: String) {
 }
 
 pub fn modem_dial(state: Arc<Mutex<SysState>>, number: String) {
-    if number.is_empty() {
-        return;
-    }
     {
         let mut st = state.lock().unwrap();
-        st.modem_summary = format!("Dialing {}...", number);
+        if number.is_empty() {
+            st.modem_summary = "Checking incoming calls...".into();
+        } else {
+            st.modem_summary = format!("Dialing {}...", number);
+        }
     }
     thread::spawn(move || {
+        // If an incoming call is currently ringing, accept it immediately!
+        let list = run_out("mmcli", &["-m", "any", "--voice-list-calls"]);
+        for line in list.lines() {
+            if line.contains("ringing-in") {
+                if let Some(pos) = line.find("/Call/") {
+                    let cid: String = line[pos + 6..]
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect();
+                    if !cid.is_empty() {
+                        let ok = Command::new("mmcli")
+                            .args(["-m", "any", "-o", &cid, "--accept"])
+                            .status()
+                            .map(|s| s.success())
+                            .unwrap_or(false);
+                        if let Ok(mut st) = state.lock() {
+                            st.modem_summary = if ok {
+                                "Call answered".into()
+                            } else {
+                                "Could not answer call".into()
+                            };
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+
+        if number.is_empty() {
+            if let Ok(mut st) = state.lock() {
+                st.modem_summary = "Enter a number to dial".into();
+            }
+            return;
+        }
+
         let arg = format!("number={}", number);
         let out = Command::new("mmcli")
             .args(["-m", "any", "--voice-create-call", &arg])
             .output();
         let msg = match out {
-            Ok(o) if o.status.success() => format!("Calling {}", number),
+            Ok(o) if o.status.success() => {
+                let s = String::from_utf8_lossy(&o.stdout);
+                let cid = s
+                    .find("/Call/")
+                    .map(|p| {
+                        s[p + 6..]
+                            .chars()
+                            .take_while(|c| c.is_ascii_digit())
+                            .collect::<String>()
+                    })
+                    .unwrap_or_default();
+                if !cid.is_empty() {
+                    let start_out = Command::new("mmcli")
+                        .args(["-m", "any", "-o", &cid, "--start"])
+                        .output();
+                    match start_out {
+                        Ok(so) if so.status.success() => format!("Calling {}...", number),
+                        Ok(so) => {
+                            let err = String::from_utf8_lossy(&so.stderr);
+                            let first = err.lines().next().unwrap_or("Start call failed");
+                            format!("Call failed: {}", first)
+                        }
+                        Err(_) => format!("Calling {}...", number),
+                    }
+                } else {
+                    format!("Calling {}...", number)
+                }
+            }
             Ok(o) => {
                 let err = String::from_utf8_lossy(&o.stderr);
                 let first = err.lines().next().unwrap_or("No SIM / modem busy");

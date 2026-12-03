@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Maps & GPS
+Comment=Native OpenStreetMap & hardware GNSS GPS navigation
+Exec=/usr/local/bin/cat-s22flip-shell --maps
+Icon=mark-location
+Terminal=false
+Categories=Utility;Maps;

@@ -100,8 +100,24 @@ fi
 			fi
 		fi
 
+		# Skip suspend if an alarm is currently ringing or about to fire
+		if [ -f /tmp/cat-s22flip-alarm-ringing ]; then
+			sleep 10
+			continue
+		fi
+
+		# Arm hardware PM8916 RTC wakealarm before entering suspend so alarms work with lid closed
+		sudo -n /usr/local/bin/cat-s22flip-alarm sync >/dev/null 2>&1 || true
+
 		# Enter real kernel suspend (blocks until lid open / power key / call / RTC)
 		sudo -n /usr/local/bin/cat-s22flip-power suspend >/dev/null 2>&1 || true
+
+		# Immediately check if PM8916 RTC woke us for a scheduled alarm!
+		sudo -n /usr/local/bin/cat-s22flip-alarm check-due >/dev/null 2>&1 || true
+		if [ -f /tmp/cat-s22flip-alarm-ringing ]; then
+			sleep 10
+			continue
+		fi
 
 		# If we woke up momentarily (e.g. background network/modem event) while
 		# the screen is STILL off, wait 15s and re-suspend cleanly.

@@ -64,7 +64,7 @@ add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat_s22fli
 	50-cat-s22flip-logind.conf 50-cat-s22flip-modem.start \
 	90-cat-s22flip-adreno.sh 90-cat-s22flip-wifi.conf 99-cat-s22flip.rules cat-s22flip-apk.sudoers \
 	cat-s22flip-multitap.py cat-s22flip-multitap.initd \
-	cat-s22flip-power.sh cat-s22flip-cellular.sh cat-s22flip-charger.py cat-s22flip-charger.initd \
+	cat-s22flip-power.sh cat-s22flip-cellular.sh cat-s22flip-alarm.sh cat-s22flip-charger.py cat-s22flip-charger.initd \
 	cat-s22flip-sd-mount.sh cat-s22flip-time.sh \
 	sway/sway.conf sway/sway-cat-s22flip-session sway/sway-cat-s22flip.desktop \
 	sway/dunstrc sway/cat-s22flip-osd.sh sway/cat-s22flip-shot.sh \
@@ -74,7 +74,8 @@ add_sums "$dev_dst" deviceinfo kernel-cmdline.conf sxmo_deviceprofile_cat_s22fli
 	apps/cat-s22flip-apps.desktop apps/cat-s22flip-browser.desktop apps/cat-s22flip-calc.desktop \
 	apps/cat-s22flip-camera.desktop apps/cat-s22flip-clock.desktop apps/cat-s22flip-contacts.desktop apps/cat-s22flip-dialer.desktop apps/cat-s22flip-files.desktop \
 	apps/cat-s22flip-gallery.desktop apps/cat-s22flip-games.desktop apps/cat-s22flip-j2me.desktop \
-	apps/cat-s22flip-messages.desktop apps/cat-s22flip-notifs.desktop apps/cat-s22flip-retroarch.desktop \
+	apps/cat-s22flip-maps.desktop apps/cat-s22flip-messages.desktop apps/cat-s22flip-notes.desktop apps/cat-s22flip-notifs.desktop \
+	apps/cat-s22flip-recorder.desktop apps/cat-s22flip-retroarch.desktop apps/cat-s22flip-sensors.desktop \
 	apps/cat-s22flip-settings.desktop apps/cat-s22flip-terminal.desktop \
 	apps/cat-s22flip-torch.desktop apps/cat-s22flip-ytc.desktop \
 	cat-s22flip-shell cat-s22flip-camcap freej2me_plus-lr.jar

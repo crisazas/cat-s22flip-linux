@@ -74,16 +74,25 @@ pub enum ThemeId {
     GameBoy,
     Solarized,
     Sakura,
+    CatYellow,
+    Gruvbox,
+    Dracula,
+    Nord,
+    Espresso,
+    Sunset,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 15] = [
+    pub const ALL: [ThemeId; 21] = [
         ThemeId::Amber,
+        ThemeId::CatYellow,
         ThemeId::Matrix,
         ThemeId::Retro,
         ThemeId::Arctic,
+        ThemeId::Nord,
         ThemeId::Crimson,
         ThemeId::Synthwave,
+        ThemeId::Dracula,
         ThemeId::Forest,
         ThemeId::Paper,
         ThemeId::Mono,
@@ -92,7 +101,10 @@ impl ThemeId {
         ThemeId::Cyberpunk,
         ThemeId::GameBoy,
         ThemeId::Solarized,
+        ThemeId::Gruvbox,
         ThemeId::Sakura,
+        ThemeId::Espresso,
+        ThemeId::Sunset,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -112,6 +124,12 @@ impl ThemeId {
             ThemeId::GameBoy => "gameboy",
             ThemeId::Solarized => "solarized",
             ThemeId::Sakura => "sakura",
+            ThemeId::CatYellow => "catyellow",
+            ThemeId::Gruvbox => "gruvbox",
+            ThemeId::Dracula => "dracula",
+            ThemeId::Nord => "nord",
+            ThemeId::Espresso => "espresso",
+            ThemeId::Sunset => "sunset",
         }
     }
 
@@ -132,6 +150,12 @@ impl ThemeId {
             ThemeId::GameBoy => "GameBoy DMG",
             ThemeId::Solarized => "Solarized Dark",
             ThemeId::Sakura => "Sunset Sakura",
+            ThemeId::CatYellow => "CAT Industrial",
+            ThemeId::Gruvbox => "Gruvbox Retro",
+            ThemeId::Dracula => "Dracula Night",
+            ThemeId::Nord => "Nordic Frost",
+            ThemeId::Espresso => "Warm Espresso",
+            ThemeId::Sunset => "Desert Sunset",
         }
     }
 
@@ -152,6 +176,12 @@ impl ThemeId {
             ThemeId::GameBoy => "Original 4-shade DMG-01 handheld green",
             ThemeId::Solarized => "Classic developer teal & warm amber",
             ThemeId::Sakura => "Warm plum night & cherry blossom pink",
+            ThemeId::CatYellow => "High-vis CAT safety yellow & gunmetal",
+            ThemeId::Gruvbox => "Warm vintage brown, burnt orange & gold",
+            ThemeId::Dracula => "Midnight violet, neon orchid & mint",
+            ThemeId::Nord => "Calm polar blue-grey & arctic frost",
+            ThemeId::Espresso => "Deep coffee roast & warm caramel cream",
+            ThemeId::Sunset => "Warm dusk violet, terracotta & coral",
         }
     }
 
@@ -159,7 +189,7 @@ impl ThemeId {
         match s.trim().to_ascii_lowercase().as_str() {
             "matrix" => ThemeId::Matrix,
             "retro" | "lcd" | "classic" => ThemeId::Retro,
-            "arctic" | "ice" | "nord" => ThemeId::Arctic,
+            "arctic" | "ice" => ThemeId::Arctic,
             "crimson" | "red" | "stealth" => ThemeId::Crimson,
             "synthwave" | "vapor" | "cyber" => ThemeId::Synthwave,
             "forest" | "emerald" | "pine" => ThemeId::Forest,
@@ -171,6 +201,12 @@ impl ThemeId {
             "gameboy" | "dmg" => ThemeId::GameBoy,
             "solarized" => ThemeId::Solarized,
             "sakura" | "pink" => ThemeId::Sakura,
+            "catyellow" | "cat" | "industrial" => ThemeId::CatYellow,
+            "gruvbox" => ThemeId::Gruvbox,
+            "dracula" => ThemeId::Dracula,
+            "nord" | "nordic" => ThemeId::Nord,
+            "espresso" | "coffee" => ThemeId::Espresso,
+            "sunset" | "desert" => ThemeId::Sunset,
             _ => ThemeId::Amber,
         }
     }
@@ -260,7 +296,13 @@ impl CoverTheme {
             CoverTheme::Fixed(ThemeId::Cyberpunk) => CoverTheme::Fixed(ThemeId::GameBoy),
             CoverTheme::Fixed(ThemeId::GameBoy) => CoverTheme::Fixed(ThemeId::Solarized),
             CoverTheme::Fixed(ThemeId::Solarized) => CoverTheme::Fixed(ThemeId::Sakura),
-            CoverTheme::Fixed(ThemeId::Sakura) => CoverTheme::Follow,
+            CoverTheme::Fixed(ThemeId::Sakura) => CoverTheme::Fixed(ThemeId::CatYellow),
+            CoverTheme::Fixed(ThemeId::CatYellow) => CoverTheme::Fixed(ThemeId::Gruvbox),
+            CoverTheme::Fixed(ThemeId::Gruvbox) => CoverTheme::Fixed(ThemeId::Dracula),
+            CoverTheme::Fixed(ThemeId::Dracula) => CoverTheme::Fixed(ThemeId::Nord),
+            CoverTheme::Fixed(ThemeId::Nord) => CoverTheme::Fixed(ThemeId::Espresso),
+            CoverTheme::Fixed(ThemeId::Espresso) => CoverTheme::Fixed(ThemeId::Sunset),
+            CoverTheme::Fixed(ThemeId::Sunset) => CoverTheme::Follow,
         }
     }
 
@@ -687,6 +729,156 @@ impl Theme {
                 is_light: false,
                 matrix_rain: false,
             },
+            ThemeId::CatYellow => Self {
+                id,
+                bg: Rgba(14, 15, 16, 255),
+                bar_bg: Rgba(18, 19, 20, 255),
+                surface: Rgba(28, 30, 33, 255),
+                surface_hi: Rgba(42, 45, 50, 255),
+                border: Rgba(74, 72, 54, 255),
+                accent: Rgba(255, 205, 17, 255),
+                accent_dim: Rgba(74, 60, 12, 255),
+                accent_fg: Rgba(14, 14, 14, 255),
+                ok: Rgba(74, 222, 128, 255),
+                ok_dim: Rgba(20, 56, 36, 255),
+                info: Rgba(96, 180, 255, 255),
+                info_dim: Rgba(22, 48, 76, 255),
+                purple: Rgba(192, 148, 255, 255),
+                danger: Rgba(248, 86, 86, 255),
+                danger_dim: Rgba(72, 22, 22, 255),
+                text: Rgba(248, 248, 244, 255),
+                muted: Rgba(168, 168, 156, 255),
+                radius: 8.0,
+                radius_sm: 5.0,
+                border_w: 2.0,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::Gruvbox => Self {
+                id,
+                bg: Rgba(29, 32, 33, 255),
+                bar_bg: Rgba(36, 34, 32, 255),
+                surface: Rgba(40, 40, 40, 255),
+                surface_hi: Rgba(60, 56, 54, 255),
+                border: Rgba(92, 82, 74, 255),
+                accent: Rgba(254, 128, 25, 255),
+                accent_dim: Rgba(80, 44, 18, 255),
+                accent_fg: Rgba(24, 20, 18, 255),
+                ok: Rgba(184, 187, 38, 255),
+                ok_dim: Rgba(56, 58, 20, 255),
+                info: Rgba(131, 165, 152, 255),
+                info_dim: Rgba(40, 56, 52, 255),
+                purple: Rgba(211, 134, 155, 255),
+                danger: Rgba(251, 73, 52, 255),
+                danger_dim: Rgba(82, 26, 20, 255),
+                text: Rgba(235, 219, 178, 255),
+                muted: Rgba(168, 153, 132, 255),
+                radius: 10.0,
+                radius_sm: 6.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::Dracula => Self {
+                id,
+                bg: Rgba(24, 25, 36, 255),
+                bar_bg: Rgba(30, 31, 44, 255),
+                surface: Rgba(40, 42, 54, 255),
+                surface_hi: Rgba(56, 59, 78, 255),
+                border: Rgba(88, 92, 126, 255),
+                accent: Rgba(189, 147, 249, 255),
+                accent_dim: Rgba(64, 48, 92, 255),
+                accent_fg: Rgba(20, 20, 30, 255),
+                ok: Rgba(80, 250, 123, 255),
+                ok_dim: Rgba(24, 72, 42, 255),
+                info: Rgba(139, 233, 253, 255),
+                info_dim: Rgba(32, 66, 82, 255),
+                purple: Rgba(255, 121, 198, 255),
+                danger: Rgba(255, 85, 85, 255),
+                danger_dim: Rgba(80, 26, 30, 255),
+                text: Rgba(248, 248, 242, 255),
+                muted: Rgba(158, 166, 200, 255),
+                radius: 14.0,
+                radius_sm: 8.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::Nord => Self {
+                id,
+                bg: Rgba(36, 42, 54, 255),
+                bar_bg: Rgba(40, 46, 59, 255),
+                surface: Rgba(46, 52, 64, 255),
+                surface_hi: Rgba(59, 66, 82, 255),
+                border: Rgba(76, 86, 106, 255),
+                accent: Rgba(136, 192, 208, 255),
+                accent_dim: Rgba(44, 68, 80, 255),
+                accent_fg: Rgba(24, 30, 40, 255),
+                ok: Rgba(163, 190, 140, 255),
+                ok_dim: Rgba(48, 64, 48, 255),
+                info: Rgba(129, 161, 193, 255),
+                info_dim: Rgba(44, 58, 76, 255),
+                purple: Rgba(180, 142, 173, 255),
+                danger: Rgba(191, 97, 106, 255),
+                danger_dim: Rgba(74, 38, 44, 255),
+                text: Rgba(236, 239, 244, 255),
+                muted: Rgba(168, 178, 196, 255),
+                radius: 12.0,
+                radius_sm: 7.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::Espresso => Self {
+                id,
+                bg: Rgba(24, 18, 15, 255),
+                bar_bg: Rgba(30, 22, 18, 255),
+                surface: Rgba(42, 31, 25, 255),
+                surface_hi: Rgba(58, 43, 35, 255),
+                border: Rgba(96, 74, 60, 255),
+                accent: Rgba(236, 177, 118, 255),
+                accent_dim: Rgba(78, 52, 32, 255),
+                accent_fg: Rgba(24, 16, 12, 255),
+                ok: Rgba(148, 206, 132, 255),
+                ok_dim: Rgba(42, 62, 38, 255),
+                info: Rgba(158, 196, 214, 255),
+                info_dim: Rgba(42, 58, 66, 255),
+                purple: Rgba(210, 156, 188, 255),
+                danger: Rgba(232, 104, 92, 255),
+                danger_dim: Rgba(76, 32, 28, 255),
+                text: Rgba(248, 238, 226, 255),
+                muted: Rgba(182, 158, 138, 255),
+                radius: 14.0,
+                radius_sm: 8.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
+            ThemeId::Sunset => Self {
+                id,
+                bg: Rgba(26, 16, 28, 255),
+                bar_bg: Rgba(32, 20, 34, 255),
+                surface: Rgba(46, 28, 46, 255),
+                surface_hi: Rgba(66, 38, 60, 255),
+                border: Rgba(114, 64, 88, 255),
+                accent: Rgba(255, 128, 92, 255),
+                accent_dim: Rgba(92, 42, 36, 255),
+                accent_fg: Rgba(24, 12, 18, 255),
+                ok: Rgba(126, 224, 168, 255),
+                ok_dim: Rgba(32, 66, 48, 255),
+                info: Rgba(255, 198, 108, 255),
+                info_dim: Rgba(86, 62, 32, 255),
+                purple: Rgba(224, 136, 255, 255),
+                danger: Rgba(255, 76, 104, 255),
+                danger_dim: Rgba(88, 24, 38, 255),
+                text: Rgba(255, 242, 238, 255),
+                muted: Rgba(202, 158, 168, 255),
+                radius: 15.0,
+                radius_sm: 8.0,
+                border_w: 1.5,
+                is_light: false,
+                matrix_rain: false,
+            },
         }
     }
 }
@@ -698,8 +890,8 @@ pub struct Prefs {
     pub animations: bool,
     pub haptics: bool,
     pub large_text: bool,
-    pub text_scale: u8,     // 0=Small, 1=Normal, 2=Large, 3=XL
-    pub ui_scale: u8,       // 0=Compact, 1=Normal, 2=Large
+    pub text_scale: u8,     // 0=Small, 1=Normal, 2=Large, 3=XL, 4=XXL
+    pub ui_scale: u8,       // 0=Compact, 1=Normal, 2=Large, 3=XL, 4=XXL
     pub font_style: FontStyle,
     pub ui_sounds: bool,
     pub sharp_corners: bool,
@@ -711,6 +903,9 @@ pub struct Prefs {
     pub cover_secs: u32,
     pub cover_cam_preview: bool,
     pub perf_mode: bool,
+    pub accent_override: u8, // 0=Theme, 1=Gold, 2=Cyan, 3=Mint, 4=Red, 5=Violet, 6=Coral
+    pub bg_pattern: u8,      // 0=Solid, 1=Grid, 2=Dots, 3=Scanlines
+    pub bold_borders: bool,
 }
 
 impl Default for Prefs {
@@ -734,6 +929,9 @@ impl Default for Prefs {
             cover_secs: 8,
             cover_cam_preview: false,
             perf_mode: false,
+            accent_override: 0,
+            bg_pattern: 0,
+            bold_borders: false,
         }
     }
 }
@@ -813,6 +1011,27 @@ impl Prefs {
         }
     }
 
+    pub fn accent_override_label(&self) -> &'static str {
+        match self.accent_override % 7 {
+            1 => "Gold",
+            2 => "Cyan",
+            3 => "Mint",
+            4 => "Crimson",
+            5 => "Violet",
+            6 => "Coral",
+            _ => "Theme",
+        }
+    }
+
+    pub fn bg_pattern_label(&self) -> &'static str {
+        match self.bg_pattern % 4 {
+            1 => "Grid",
+            2 => "Dots",
+            3 => "Scanline",
+            _ => "Solid",
+        }
+    }
+
     pub fn load() -> Self {
         let mut p = Self::default();
         let Ok(raw) = fs::read_to_string(Self::path()) else {
@@ -863,6 +1082,17 @@ impl Prefs {
                         p.cover_cam_preview = v.trim() == "1" || v.trim() == "true"
                     }
                     "perf_mode" => p.perf_mode = v.trim() == "1" || v.trim() == "true",
+                    "accent_override" => {
+                        if let Ok(n) = v.trim().parse::<u8>() {
+                            p.accent_override = n % 7;
+                        }
+                    }
+                    "bg_pattern" => {
+                        if let Ok(n) = v.trim().parse::<u8>() {
+                            p.bg_pattern = n % 4;
+                        }
+                    }
+                    "bold_borders" => p.bold_borders = v.trim() == "1" || v.trim() == "true",
                     _ => {}
                 }
             }
@@ -981,7 +1211,7 @@ impl Prefs {
             let _ = fs::create_dir_all(dir);
         }
         let body = format!(
-            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\ntext_scale={}\nui_scale={}\nfont_style={}\nui_sounds={}\nsharp_corners={}\nrotation={}\nauto_rotate={}\nsound_profile={}\ncover_theme={}\ncover_style={}\ncover_secs={}\ncover_cam_preview={}\nperf_mode={}\n",
+            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\ntext_scale={}\nui_scale={}\nfont_style={}\nui_sounds={}\nsharp_corners={}\nrotation={}\nauto_rotate={}\nsound_profile={}\ncover_theme={}\ncover_style={}\ncover_secs={}\ncover_cam_preview={}\nperf_mode={}\naccent_override={}\nbg_pattern={}\nbold_borders={}\n",
             self.theme.as_str(),
             if self.clock_24h { 1 } else { 0 },
             if self.animations { 1 } else { 0 },
@@ -1000,6 +1230,9 @@ impl Prefs {
             self.cover_secs,
             if self.cover_cam_preview { 1 } else { 0 },
             if self.perf_mode { 1 } else { 0 },
+            self.accent_override % 7,
+            self.bg_pattern % 4,
+            if self.bold_borders { 1 } else { 0 },
         );
         let _ = fs::write(path, body);
         crate::gfx::set_global_scale(self.text_mult(), self.ui_icon_mult());
@@ -1011,6 +1244,42 @@ impl Prefs {
         if self.sharp_corners {
             t.radius = 3.0;
             t.radius_sm = 2.0;
+        }
+        if self.bold_borders {
+            t.border_w = (t.border_w + 0.8).min(3.0);
+        }
+        match self.accent_override % 7 {
+            1 => {
+                t.accent = Rgba(255, 200, 36, 255);
+                t.accent_dim = Rgba(74, 56, 16, 255);
+                t.accent_fg = Rgba(16, 16, 16, 255);
+            }
+            2 => {
+                t.accent = Rgba(56, 224, 255, 255);
+                t.accent_dim = Rgba(18, 66, 82, 255);
+                t.accent_fg = Rgba(12, 18, 24, 255);
+            }
+            3 => {
+                t.accent = Rgba(74, 232, 152, 255);
+                t.accent_dim = Rgba(20, 68, 44, 255);
+                t.accent_fg = Rgba(12, 22, 16, 255);
+            }
+            4 => {
+                t.accent = Rgba(255, 86, 108, 255);
+                t.accent_dim = Rgba(80, 24, 34, 255);
+                t.accent_fg = Rgba(255, 248, 248, 255);
+            }
+            5 => {
+                t.accent = Rgba(192, 138, 255, 255);
+                t.accent_dim = Rgba(58, 38, 86, 255);
+                t.accent_fg = Rgba(18, 14, 28, 255);
+            }
+            6 => {
+                t.accent = Rgba(255, 136, 94, 255);
+                t.accent_dim = Rgba(84, 42, 28, 255);
+                t.accent_fg = Rgba(20, 14, 12, 255);
+            }
+            _ => {}
         }
         t
     }

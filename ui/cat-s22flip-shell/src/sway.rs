@@ -586,8 +586,12 @@ pub fn handle_hardware_button(btn: &str) {
             }
             hide_osk();
             haptic_if(prefs.haptics, 22);
-            send_shell_ipc("phone");
-            sway_cmd("workspace number 1");
+            if on_home_ws && cur_tab == "phone" {
+                send_shell_ipc("phone-call");
+            } else {
+                send_shell_ipc("phone");
+                sway_cmd("workspace number 1");
+            }
         }
         "system" => {
             hide_osk();
@@ -637,6 +641,14 @@ pub fn handle_hardware_button(btn: &str) {
                     send_app_ipc("clock", "back");
                 } else if low.starts_with("cat-s22flip-contacts") {
                     send_app_ipc("contacts", "back");
+                } else if low.starts_with("cat-s22flip-maps") {
+                    send_app_ipc("maps", "back");
+                } else if low.starts_with("cat-s22flip-notes") {
+                    send_app_ipc("notes", "back");
+                } else if low.starts_with("cat-s22flip-recorder") {
+                    send_app_ipc("recorder", "back");
+                } else if low.starts_with("cat-s22flip-sensors") {
+                    send_app_ipc("sensors", "back");
                 } else if low.starts_with("cat-s22flip-apps") {
                     send_app_ipc("apps", "back");
                 } else if low.starts_with("cat-s22flip-camera")
