@@ -356,6 +356,7 @@ fn merge_installed_apps_into_home(apps: &mut Vec<HomeApp>, removed: &[String]) {
                 || a.exec == sa.exec
                 || a.name.eq_ignore_ascii_case(&sa.name)
                 || sa.id.starts_with("cat-s22flip-")
+                || sa.id.starts_with("sys:cat-s22flip-")
         });
         if !dup {
             apps.push(sa);
@@ -449,10 +450,12 @@ fn scan_system_apps_for_home() -> Vec<HomeApp> {
                 .and_then(|n| n.to_str())
                 .unwrap_or("")
                 .to_ascii_lowercase();
-            if fname == "cat-s22flip-torch.desktop"
+            if fname.starts_with("cat-s22flip-")
                 || fname == "chromium.desktop"
                 || fname == "org.kde.falkon.desktop"
                 || fname == "com.libretro.retroarch.desktop"
+                || fname == "foot-server.desktop"
+                || fname == "footclient.desktop"
                 || fname.starts_with("conky")
                 || fname.starts_with("gcr-")
                 || fname.starts_with("geoclue-")

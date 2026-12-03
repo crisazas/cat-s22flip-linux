@@ -538,6 +538,7 @@ pub fn handle_hardware_button(btn: &str) {
             set_input_mode_req("abc");
             haptic_if(prefs.haptics, 20);
             send_shell_ipc("home");
+            sway_cmd("fullscreen disable");
             sway_cmd("workspace number 1");
         }
         "quick" => {
@@ -556,6 +557,7 @@ pub fn handle_hardware_button(btn: &str) {
                 }
             } else {
                 send_shell_ipc("quick-shade");
+                sway_cmd("fullscreen disable");
                 sway_cmd("workspace number 1");
             }
         }
@@ -575,6 +577,7 @@ pub fn handle_hardware_button(btn: &str) {
                 }
             } else {
                 send_shell_ipc("tasks");
+                sway_cmd("fullscreen disable");
                 sway_cmd("workspace number 1");
             }
         }
@@ -594,6 +597,7 @@ pub fn handle_hardware_button(btn: &str) {
                 send_shell_ipc("phone-call");
             } else {
                 send_shell_ipc("phone");
+                sway_cmd("fullscreen disable");
                 sway_cmd("workspace number 1");
             }
         }
@@ -602,6 +606,7 @@ pub fn handle_hardware_button(btn: &str) {
             set_input_mode_req("abc");
             haptic_if(prefs.haptics, 75);
             send_shell_ipc("system");
+            sway_cmd("fullscreen disable");
             sway_cmd("workspace number 1");
         }
         "notifs" => {
@@ -702,6 +707,7 @@ pub fn handle_hardware_button(btn: &str) {
                     .output();
                 haptic_if(prefs.haptics, 22);
                 send_shell_ipc("home");
+                sway_cmd("fullscreen disable");
                 sway_cmd("workspace number 1");
             }
         }

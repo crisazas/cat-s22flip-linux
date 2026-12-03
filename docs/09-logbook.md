@@ -1039,3 +1039,7 @@ Pending (post-Phase 6 / Phase 7): live SIM card cellular call/data + `q6voiced` 
     - `vbmeta-disabled-cat-s22flip.img` (`64 KB`, `sha256: f6435d87696240a6a2990bc3612ddb5e711c526e477ece4a552059306e1d2f34`)
     - `boot-test-variants-v0.2.0-alpha.1.img` (`17 MB`, `sha256: 2e880dcbbb0c15edfbab5d578f56ed9f976a9c5af453cb15571092149d86e540`)
 - **Pending (Post-Release):** Investigate Qualcomm `aboot`/`sbl1` blank-screen hold on reboot while USB VBUS is attached (occurs even on `fastboot reboot` before the Cat logo; briefly unplugging USB resumes boot cleanly).
+- **Post-Release Hotfix (`device-cat-s22flip 1-r23`, refreshed on `v0.2.0-alpha.1`):**
+  - Fixed duplicate `YouTube (ytc)` / `Web Browser` icons on Home (`ui_shell.rs`: desktop IDs are prefixed `sys:cat-s22flip-*`, so `scan_system_apps_for_home()` now skips all `cat-s22flip-*.desktop` + `foot-server`/`footclient` entries already built into `default_home_apps()`).
+  - Fixed fullscreen SDL2 apps (`yt_ui` / `RetroArch`) trapping navigation keys: added `--inhibited` to all hardware keybinds in `sway.conf` (validated via `WLR_BACKENDS=headless sway -C`), added `fullscreen disable` before `workspace number 1` in `sway.rs`, and added a single-instance `pgrep -x yt_ui` focus guard in `cat-s22flip-ytc.sh` so two concurrent GLES2+`libmpv` instances can never lock up Adreno 308.
+  - Rebuilt pristine `r23` `cat-s22flip-pmos-v0.2.0-alpha.1.img.xz` (`sha256: dfc1b83401d22afebff37c3fbe360474460e8dfcc8f847ae97ed0497fc7fed89`, `xz -t OK`) and updated `v0.2.0-alpha.1` assets + `SHA256SUMS` on GitHub.

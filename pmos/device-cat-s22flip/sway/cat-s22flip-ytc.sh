@@ -12,6 +12,12 @@ export YTC_MAXHEIGHT=480
 export YTC_CONFIG=/usr/local/lib/ytc/config/clients.json
 export YTC_LANGDIR=/usr/local/lib/ytc/data
 
+# Single-instance guard: never spawn a second concurrent GLES2+libmpv yt_ui
+if pgrep -x yt_ui >/dev/null 2>&1; then
+	swaymsg '[app_id="(?i).*(yt_ui|ytc).*"] focus' >/dev/null 2>&1 || true
+	exit 0
+fi
+
 printf 'dial\n' > /run/cat-s22flip-mode-req 2>/dev/null || true
 
 mkdir -p "$HOME/.local/share/ytc"
