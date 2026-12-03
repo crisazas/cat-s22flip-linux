@@ -575,6 +575,15 @@ pub fn handle_hardware_button(btn: &str) {
             }
         }
         "phone" => {
+            if let Some(w) = focused.as_ref() {
+                if w.app_id.eq_ignore_ascii_case("cat-s22flip-j2me")
+                    && std::path::Path::new("/tmp/cat-s22flip-j2me.ingame").exists()
+                {
+                    haptic_if(prefs.haptics, 12);
+                    send_app_ipc("j2me", "softleft");
+                    return;
+                }
+            }
             hide_osk();
             haptic_if(prefs.haptics, 22);
             send_shell_ipc("phone");
@@ -662,6 +671,14 @@ pub fn handle_hardware_button(btn: &str) {
         "power-tap" => {
             if !sway_dsi_powered_on() {
                 launch_detached("/usr/local/bin/cat-s22flip-lid-open", &[]);
+            } else if focused
+                .as_ref()
+                .map(|w| w.app_id.eq_ignore_ascii_case("cat-s22flip-j2me"))
+                .unwrap_or(false)
+                && std::path::Path::new("/tmp/cat-s22flip-j2me.ingame").exists()
+            {
+                haptic_if(prefs.haptics, 12);
+                send_app_ipc("j2me", "softright");
             } else {
                 // Flip-phone red Hang-up button: hang up call + return Home (never blank screen!)
                 let _ = Command::new("mmcli")

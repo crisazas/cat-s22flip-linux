@@ -27,6 +27,12 @@
 	qcom,msm-id = <QCOM_ID_QM215 0>;
 	qcom,board-id = <0x1000b 0x04>;
 
+	aliases {
+		mmc0 = &sdhc_1;
+		mmc1 = &sdhc_2;
+		serial0 = &blsp1_uart1;
+	};
+
 	chosen {
 	};
 
@@ -195,6 +201,27 @@
 		vin-supply = <&vph_pwr>;
 	};
 
+	/*
+	 * Bit-banged I2C on BLSP1_I2C4 pins (GPIO14=SDA, GPIO15=SCL).
+	 * The hardware QUP4 block (0x78b8000) is XPU-locked to Hexagon ADSP
+	 * (probing 0x78b8000 triggers an immediate TrustZone reset), while
+	 * TLMM GPIO14/15 remain accessible with external PCB I2C pull-ups.
+	 */
+	i2c_sensors: i2c-sensors {
+		compatible = "i2c-gpio";
+		sda-gpios = <&tlmm 14 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 15 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		/* Sensortek STK8BA50/58 3-axis accelerometer (sensor_def_qcomdev.conf: addr=0x18) */
+		accelerometer@18 {
+			compatible = "sensortek,stk8ba58", "sensortek,stk8ba50";
+			reg = <0x18>;
+		};
+	};
+
 	reserved-memory {
 		qseecom_mem: qseecom@84a00000 {
 			reg = <0x0 0x84a00000 0x0 0x1900000>;
@@ -236,12 +263,7 @@
 	compatible = "qcom,qm215-rpmpd";
 };
 
-/*
- * NOTE: blsp1_i2c4 (0x78b8000) hosts the Sensortek STK8BA50/58 accelerometer
- * (0x18) and ALS/PS (0x48) per factory sensor_def_qcomdev.conf, but is disabled
- * in factory Linux DT and TZ/XPU-locked to Hexagon ADSP (sensors.qti). Probing
- * blsp1_i2c4 from Linux APPS hangs the SoC bus during module probe.
- */
+/* blsp1_i2c4 (0x78b8000) is XPU-locked to ADSP; pins GPIO14/15 are driven via i2c_sensors (i2c-gpio) above. */
 
 &blsp1_i2c3 {
 	status = "okay";
@@ -1059,7 +1081,7 @@
 
 		pm8937_l14: l14 {
 			regulator-min-microvolt = <1800000>;
-			regulator-max-microvolt = <3300000>;
+			regulator-max-microvolt = <3050000>;
 		};
 
 		pm8937_l15: l15 {
@@ -1224,7 +1246,8 @@
 };
 
 &sdhc_2 {
-	cd-gpios = <&tlmm 67 GPIO_ACTIVE_LOW>;
+	/* Factory DTBO overlay (board-id 0x1000b 0x04, out/dt/ovl/27.dts): cd-gpios = <tlmm 67 0> (ACTIVE_HIGH) */
+	cd-gpios = <&tlmm 67 GPIO_ACTIVE_HIGH>;
 	vmmc-supply = <&pm8937_l11>;
 	vqmmc-supply = <&pm8937_l12>;
 	pinctrl-0 = <&sdc2_default &sdc2_cd_default>;

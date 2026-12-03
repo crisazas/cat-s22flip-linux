@@ -1,2 +1,2 @@
-# Allow native Rust shell to manage apk packages, power/suspend, performance profiles, date/timezone, and microSD cleanly.
-cat ALL=(root) NOPASSWD: /sbin/apk, /usr/sbin/apk, /usr/bin/apk, /usr/local/bin/cat-s22flip-perf, /usr/local/bin/cat-s22flip-power, /usr/local/bin/cat-s22flip-time, /usr/local/bin/cat-s22flip-sd-mount
+# Allow native Rust shell to manage apk packages, power/suspend, performance profiles, date/timezone, cellular/SIM, and microSD cleanly.
+cat ALL=(root) NOPASSWD: /sbin/apk, /usr/sbin/apk, /usr/bin/apk, /usr/local/bin/cat-s22flip-perf, /usr/local/bin/cat-s22flip-power, /usr/local/bin/cat-s22flip-time, /usr/local/bin/cat-s22flip-sd-mount, /usr/local/bin/cat-s22flip-cellular

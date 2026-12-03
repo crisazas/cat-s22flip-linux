@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -1306,18 +1307,33 @@ pub fn set_manual_datetime(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> Result<S
 }
 
 /// Detect the real mounted external microSD mountpoint from `/proc/mounts` (never empty `/media/cdrom`).
+/// Supports both single-partition (`/media/sdcard`) and multi-partition (`/media/sdcard/<LABEL>`).
 pub fn find_mounted_sd_dir() -> Option<std::path::PathBuf> {
     if let Ok(mounts) = fs::read_to_string("/proc/mounts") {
+        let mut any_under_base = false;
+        let mut fallback: Option<std::path::PathBuf> = None;
         for line in mounts.lines() {
             let mut parts = line.split_whitespace();
             let dev = parts.next().unwrap_or("");
             let mp = parts.next().unwrap_or("");
-            if dev.starts_with("/dev/mmcblk1") && !mp.is_empty() {
-                let p = std::path::PathBuf::from(mp.replace("\\040", " "));
+            if !dev.starts_with("/dev/mmcblk") || mp.is_empty() {
+                continue;
+            }
+            let decoded = mp.replace("\\040", " ");
+            if decoded == "/media/sdcard" || decoded.starts_with("/media/sdcard/") {
+                any_under_base = true;
+            } else if decoded.starts_with("/media/sdcard-") && fallback.is_none() {
+                let p = std::path::PathBuf::from(&decoded);
                 if p.is_dir() {
-                    return Some(p);
+                    fallback = Some(p);
                 }
             }
+        }
+        if any_under_base && Path::new("/media/sdcard").is_dir() {
+            return Some(std::path::PathBuf::from("/media/sdcard"));
+        }
+        if fallback.is_some() {
+            return fallback;
         }
     }
     None
@@ -1331,4 +1347,197 @@ pub fn scan_mount_sd() {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
+}
+
+// =========================================================================
+// Cellular & SIM Network Management (via cat-s22flip-cellular root helper)
+// =========================================================================
+
+#[derive(Clone, Debug)]
+pub struct CellStatus {
+    pub mode: String,
+    pub imei: String,
+    pub sim: String,
+    pub reg: String,
+    pub tech: String,
+    pub oper: String,
+    pub dbm: i32,
+    pub pct: i32,
+    pub data: String,
+    pub apn: String,
+    pub pref: String,
+    pub mm: String,
+}
+
+impl Default for CellStatus {
+    fn default() -> Self {
+        Self {
+            mode: "unknown".into(),
+            imei: "--".into(),
+            sim: "checking".into(),
+            reg: "unknown".into(),
+            tech: "None".into(),
+            oper: "No Signal".into(),
+            dbm: 0,
+            pct: 0,
+            data: "off".into(),
+            apn: "internet.itelcel.com".into(),
+            pref: "auto".into(),
+            mm: "no-modem".into(),
+        }
+    }
+}
+
+pub fn run_cellular_helper(args: &[&str]) -> Result<String, String> {
+    let mut cmd = Command::new("sudo");
+    cmd.arg("-n").arg("/usr/local/bin/cat-s22flip-cellular").args(args);
+    match cmd.output() {
+        Ok(o) => {
+            let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            if o.status.success() {
+                Ok(if out.is_empty() { "OK".into() } else { out })
+            } else {
+                Err(if err.is_empty() { out } else { err })
+            }
+        }
+        Err(e) => Err(format!("cellular helper error: {}", e)),
+    }
+}
+
+pub fn get_cellular_status() -> CellStatus {
+    let mut cs = CellStatus::default();
+    let Ok(raw) = run_cellular_helper(&["status"]) else {
+        return cs;
+    };
+    for line in raw.lines() {
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let v = v.trim();
+        match k.trim() {
+            "mode" => cs.mode = v.into(),
+            "imei" => cs.imei = v.into(),
+            "sim" => cs.sim = v.into(),
+            "reg" => cs.reg = v.into(),
+            "tech" => cs.tech = v.into(),
+            "oper" => cs.oper = v.into(),
+            "dbm" => cs.dbm = v.parse().unwrap_or(0),
+            "pct" => cs.pct = v.parse().unwrap_or(0),
+            "data" => cs.data = v.into(),
+            "apn" => cs.apn = v.into(),
+            "pref" => cs.pref = v.into(),
+            "mm" => cs.mm = v.into(),
+            _ => {}
+        }
+    }
+    cs
+}
+
+// =========================================================================
+// Hardware STK8BA58 I2C Accelerometer Auto-Rotation (IIO sysfs)
+// =========================================================================
+
+fn find_accel_iio_dir() -> Option<std::path::PathBuf> {
+    let rd = fs::read_dir("/sys/bus/iio/devices").ok()?;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if let Ok(name) = fs::read_to_string(p.join("name")) {
+            let low = name.trim().to_ascii_lowercase();
+            if low.contains("stk8") || low.contains("accel") {
+                if p.join("in_accel_x_raw").exists() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[allow(dead_code)]
+pub fn read_accel_xyz() -> Option<(i32, i32, i32)> {
+    let dir = find_accel_iio_dir()?;
+    let rx = fs::read_to_string(dir.join("in_accel_x_raw")).ok()?.trim().parse::<i32>().ok()?;
+    let ry = fs::read_to_string(dir.join("in_accel_y_raw")).ok()?.trim().parse::<i32>().ok()?;
+    let rz = fs::read_to_string(dir.join("in_accel_z_raw")).ok()?.trim().parse::<i32>().ok()?;
+    Some((rx, ry, rz))
+}
+
+/// Compute target rotation (0=0°, 1=90°, 2=180°, 3=270°) from STK8BA58 raw gravity vector.
+/// Returns None when lying flat or in deadzone (prevents jitter).
+fn accel_to_rotation(x: i32, y: i32, z: i32) -> Option<u8> {
+    let ax = x.abs();
+    let ay = y.abs();
+    let az = z.abs();
+    // Ignore when phone lies mostly flat on a table
+    if az > 185 && ax < 145 && ay < 145 {
+        return None;
+    }
+    // Require strong tilt (~0.62g on ~240 LSB/g scale) and clear axis dominance
+    if ay >= 150 && ay * 2 >= ax * 3 {
+        if y < 0 { Some(0) } else { Some(2) }
+    } else if ax >= 150 && ax * 2 >= ay * 3 {
+        if x > 0 { Some(1) } else { Some(3) }
+    } else {
+        None
+    }
+}
+
+/// Start background hardware auto-rotation daemon powered by STK8BA58 IIO accelerometer.
+/// Only rotates when `prefs.auto_rotate == true` and the screen is awake.
+pub fn spawn_auto_rotate_watcher() {
+    thread::spawn(|| {
+        let Some(iio_dir) = find_accel_iio_dir() else {
+            return;
+        };
+        let px = iio_dir.join("in_accel_x_raw");
+        let py = iio_dir.join("in_accel_y_raw");
+        let pz = iio_dir.join("in_accel_z_raw");
+        let mut current_rot: u8 = crate::theme::Prefs::load().rotation;
+        let mut pending_rot: Option<u8> = None;
+        let mut pending_hits: u8 = 0;
+
+        loop {
+            thread::sleep(Duration::from_millis(550));
+            // Do nothing while screen is off/blanked (zero battery/bus wake)
+            if Path::new("/tmp/cat-s22flip-screen-off").exists() {
+                pending_rot = None;
+                pending_hits = 0;
+                continue;
+            }
+            let prefs = crate::theme::Prefs::load();
+            if !prefs.auto_rotate {
+                current_rot = prefs.rotation;
+                pending_rot = None;
+                pending_hits = 0;
+                continue;
+            }
+            let rx = fs::read_to_string(&px).ok().and_then(|s| s.trim().parse::<i32>().ok());
+            let ry = fs::read_to_string(&py).ok().and_then(|s| s.trim().parse::<i32>().ok());
+            let rz = fs::read_to_string(&pz).ok().and_then(|s| s.trim().parse::<i32>().ok());
+            let (Some(x), Some(y), Some(z)) = (rx, ry, rz) else {
+                continue;
+            };
+            if let Some(target) = accel_to_rotation(x, y, z) {
+                if target == current_rot {
+                    pending_rot = None;
+                    pending_hits = 0;
+                } else if pending_rot == Some(target) {
+                    pending_hits = pending_hits.saturating_add(1);
+                    if pending_hits >= 2 {
+                        current_rot = target;
+                        pending_rot = None;
+                        pending_hits = 0;
+                        let mut p = crate::theme::Prefs::load();
+                        if p.auto_rotate && p.rotation != target {
+                            p.rotation = target;
+                            p.save();
+                            apply_rotation(target);
+                        }
+                    }
+                } else {
+                    pending_rot = Some(target);
+                    pending_hits = 1;
+                }
+            }
+        }
+    });
 }

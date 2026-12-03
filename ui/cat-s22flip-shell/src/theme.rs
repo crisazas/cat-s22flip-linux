@@ -727,7 +727,7 @@ impl Default for Prefs {
             ui_sounds: false,
             sharp_corners: false,
             rotation: 0,
-            auto_rotate: false,
+            auto_rotate: true,
             sound_profile: 0,
             cover_theme: CoverTheme::Follow,
             cover_style: CoverStyle::Digital,

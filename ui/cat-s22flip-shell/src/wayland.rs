@@ -610,6 +610,18 @@ impl WaylandWindow {
         }
     }
 
+    pub fn set_fullscreen(&self, on: bool) {
+        if let Some(xt) = &self._xdg_toplevel {
+            if on {
+                xt.set_fullscreen(None);
+            } else {
+                xt.unset_fullscreen();
+            }
+            self.surface.commit();
+            let _ = self.conn.flush();
+        }
+    }
+
     pub fn present(&mut self, canvas: &Canvas) {
         let shm = self.state.shm.as_ref().expect("wl_shm missing");
         let slot_opt = &mut self.slots[self.cur_slot];

@@ -47,6 +47,7 @@ scp_cmd \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-apk.sudoers" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-multitap.py" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-power.sh" \
+	"$root/pmos/device-cat-s22flip/cat-s22flip-cellular.sh" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-charger.py" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-charger.initd" \
 	"$root/pmos/device-cat-s22flip/cat-s22flip-sd-mount.sh" \
@@ -78,6 +79,7 @@ install -m 0644 /tmp/90-cat-s22flip-wifi.conf /etc/NetworkManager/conf.d/90-cat-
 install -m 0440 /tmp/cat-s22flip-apk.sudoers /etc/sudoers.d/cat-s22flip-apk
 install -m 0755 /tmp/cat-s22flip-multitap.py /usr/local/bin/cat-s22flip-multitap
 install -m 0755 /tmp/cat-s22flip-power.sh /usr/local/bin/cat-s22flip-power
+install -m 0755 /tmp/cat-s22flip-cellular.sh /usr/local/bin/cat-s22flip-cellular
 install -m 0755 /tmp/cat-s22flip-charger.py /usr/local/bin/cat-s22flip-charger
 install -m 0755 /tmp/cat-s22flip-charger.initd /etc/init.d/cat-s22flip-charger
 install -m 0755 /tmp/cat-s22flip-sd-mount.sh /usr/local/bin/cat-s22flip-sd-mount
@@ -91,7 +93,7 @@ rm -f /tmp/cat-s22flip-shell /tmp/cat-s22flip-camcap /tmp/sway.conf /tmp/sway-ca
 	/tmp/cat-s22flip-bt-share.sh /tmp/cat-s22flip-browser.sh /tmp/cat-s22flip-retroarch.sh \
 	/tmp/cat-s22flip-usb-share.py /tmp/cat-s22flip-ytc.sh \
 	/tmp/90-cat-s22flip-adreno.sh /tmp/90-cat-s22flip-wifi.conf /tmp/cat-s22flip-apk.sudoers \
-	/tmp/cat-s22flip-multitap.py /tmp/cat-s22flip-power.sh /tmp/cat-s22flip-charger.py /tmp/cat-s22flip-charger.initd \
+	/tmp/cat-s22flip-multitap.py /tmp/cat-s22flip-power.sh /tmp/cat-s22flip-cellular.sh /tmp/cat-s22flip-charger.py /tmp/cat-s22flip-charger.initd \
 	/tmp/cat-s22flip-sd-mount.sh /tmp/cat-s22flip-time.sh \
 	/tmp/cat-s22flip-lid-close /tmp/cat-s22flip-lid-open \
 	/tmp/99-cat-s22flip.rules /tmp/cat-s22flip-*.desktop /tmp/cat-s22flip-*.pid /tmp/cat-s22flip-*.ipc /tmp/cat-s22flip-*.tab

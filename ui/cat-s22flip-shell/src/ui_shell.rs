@@ -8,14 +8,15 @@ use crate::sway::{
 };
 use crate::sys::{
     apply_rotation, apply_sound_profile, bt_connect, bt_scan_start, bt_toggle,
-    close_all_apps, detect_timezone_geoip, get_ntp_auto, get_timezone, haptic_if, hide_osk,
-    is_shell_window_alive, kill_pid, launch_detached, list_running_apps, local_time_date_fmt,
-    local_ymd_hm, modem_dial, modem_hangup, poll_fast, power_action, read_pid, send_shell_ipc,
-    set_audio_port, set_brightness, set_input_mode_req, set_manual_datetime, set_ntp_auto,
-    set_perf_mode, set_timezone, set_volume, spawn_background_poller, sync_ntp_now,
+    close_all_apps, detect_timezone_geoip, get_cellular_status, get_ntp_auto, get_timezone,
+    haptic_if, hide_osk, is_shell_window_alive, kill_pid, launch_detached, list_running_apps,
+    local_time_date_fmt, local_ymd_hm, modem_dial, modem_hangup, poll_fast, power_action,
+    read_pid, run_cellular_helper, send_shell_ipc, set_audio_port, set_brightness,
+    set_input_mode_req, set_manual_datetime, set_ntp_auto, set_perf_mode, set_timezone,
+    set_volume, spawn_auto_rotate_watcher, spawn_background_poller, sync_ntp_now,
     take_screenshot_delayed, take_shell_ipc, toggle_kbd_bl, toggle_osk, toggle_torch,
     toggle_usb_share, ui_sound_if, usb_share_active, wifi_connect, wifi_scan, wifi_toggle,
-    write_pid, SysState, TIMEZONES,
+    write_pid, CellStatus, SysState, TIMEZONES,
 };
 use crate::theme::{CoverStyle, Prefs, Theme, ThemeId};
 use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
@@ -70,6 +71,53 @@ enum QuickSub {
     Themes,
     CoverPrefs,
     TimeRegion,
+    Cellular,
+}
+
+const APN_PRESETS: [&str; 5] = [
+    "internet.itelcel.com",
+    "web.iusacellgsm.mx",
+    "internet.movistar.mx",
+    "fast.t-mobile.com",
+    "internet",
+];
+
+#[derive(Clone)]
+struct CellUiState {
+    cs: CellStatus,
+    apn_idx: usize,
+    pin_buf: String,
+    editing_pin: bool,
+    msg: String,
+}
+
+impl CellUiState {
+    fn refresh() -> Self {
+        let cs = get_cellular_status();
+        let apn_idx = APN_PRESETS.iter().position(|&a| a == cs.apn).unwrap_or(0);
+        Self {
+            cs,
+            apn_idx,
+            pin_buf: String::new(),
+            editing_pin: false,
+            msg: String::new(),
+        }
+    }
+}
+
+fn cycle_rotation_mode(prefs: &mut Prefs) {
+    if prefs.auto_rotate {
+        prefs.auto_rotate = false;
+        prefs.rotation = 0;
+    } else if prefs.rotation < 3 {
+        prefs.rotation += 1;
+    } else {
+        prefs.auto_rotate = true;
+    }
+    prefs.save();
+    if !prefs.auto_rotate {
+        apply_rotation(prefs.rotation);
+    }
 }
 
 #[derive(Clone)]
@@ -332,12 +380,20 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
     apply_rotation(prefs.rotation);
     apply_sound_profile(prefs.sound_profile);
     prefs.sync_dunst_theme();
+    spawn_auto_rotate_watcher();
 
     let mut dial_num = String::new();
     let mut wifi_pass = String::new();
     let mut wifi_scroll: usize = 0;
     let mut theme_scroll: usize = 0;
     let mut time_ui = TimeUiState::refresh();
+    let mut cell_ui = CellUiState {
+        cs: CellStatus::default(),
+        apn_idx: 0,
+        pin_buf: String::new(),
+        editing_pin: false,
+        msg: String::new(),
+    };
     let mut dragging: Option<&'static str> = None;
     let mut power_confirm: Option<&'static str> = None;
     let mut last_tick = Instant::now() - Duration::from_secs(10);
@@ -562,20 +618,44 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                         &mut anim,
                                     );
                                 }
+                                QuickSub::Cellular => {
+                                    handle_cellular_tap(
+                                        x,
+                                        y,
+                                        w,
+                                        &prefs,
+                                        &mut tab,
+                                        &mut qsub,
+                                        &mut cell_ui,
+                                        &mut anim,
+                                    );
+                                }
                             }
                             dirty = true;
                         }
                         Tab::Phone => {
-                            handle_dialer_tap(
-                                x,
-                                y,
-                                w,
-                                body_h,
-                                &state,
-                                &mut dial_num,
-                                &prefs,
-                                &mut anim,
-                            );
+                            let mod_r = RectF { x: 16.0, y: 12.0, w: w - 204.0, h: 32.0 };
+                            if mod_r.contains(x, y) {
+                                haptic_if(prefs.haptics, 22);
+                                anim.trigger_flash(mod_r, prefs.animations);
+                                cell_ui = CellUiState::refresh();
+                                sub_focus = 0;
+                                tab = Tab::Quick;
+                                qsub = QuickSub::Cellular;
+                                anim.trigger_slide(1.0, prefs.animations);
+                                sync_input_mode(tab, &qsub);
+                            } else {
+                                handle_dialer_tap(
+                                    x,
+                                    y,
+                                    w,
+                                    body_h,
+                                    &state,
+                                    &mut dial_num,
+                                    &prefs,
+                                    &mut anim,
+                                );
+                            }
                             dirty = true;
                         }
                         Tab::System => {
@@ -591,9 +671,11 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                 &mut theme_scroll,
                                 &mut task_focus,
                                 &mut time_ui,
+                                &mut cell_ui,
                                 &prefs,
                                 &mut anim,
                             );
+                            sync_input_mode(tab, &qsub);
                             dirty = true;
                         }
                         Tab::Tasks => {
@@ -788,6 +870,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                 &mut wifi_scroll,
                                 &mut theme_scroll,
                                 &mut time_ui,
+                                &mut cell_ui,
                                 &mut prefs,
                                 &mut anim,
                             );
@@ -820,6 +903,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                                 &mut task_focus,
                                 &mut tasks,
                                 &mut time_ui,
+                                &mut cell_ui,
                                 &mut power_confirm,
                                 &prefs,
                                 &mut anim,
@@ -861,7 +945,7 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                             qsub = QuickSub::Main;
                             anim.trigger_slide(-1.0, prefs.animations);
                         }
-                        QuickSub::TimeRegion => {
+                        QuickSub::TimeRegion | QuickSub::Cellular => {
                             tab = Tab::System;
                             qsub = QuickSub::Main;
                             anim.trigger_slide(-1.0, prefs.animations);
@@ -1086,6 +1170,15 @@ pub fn run_shell(initial_tab: Tab, open_themes: bool) {
                         w,
                         ox,
                     ),
+                    QuickSub::Cellular => draw_cellular_view(
+                        &mut canvas,
+                        &mut fonts,
+                        &th,
+                        &cell_ui,
+                        sub_focus,
+                        w,
+                        ox,
+                    ),
                 },
                 Tab::Phone => draw_dialer(
                     &mut canvas,
@@ -1175,7 +1268,7 @@ fn sync_input_mode(tab: Tab, qsub: &QuickSub) {
         Tab::Tasks => "tasks",
     };
     let _ = std::fs::write("/tmp/cat-s22flip-shell.tab", format!("{}\n", tab_name));
-    if tab == Tab::Phone {
+    if tab == Tab::Phone || matches!(qsub, QuickSub::Cellular) {
         set_input_mode_req("dial");
     } else if matches!(qsub, QuickSub::WifiPass(_)) {
         set_input_mode_req("abc");
@@ -1382,6 +1475,17 @@ fn current_focus_rect(
                     }
                 }
             }
+            QuickSub::Cellular => {
+                let cw = (w - 42.0) * 0.5;
+                match sub_focus.min(5) {
+                    0 => Some(RectF { x: 16.0, y: 204.0, w: cw, h: 44.0 }),
+                    1 => Some(RectF { x: 26.0 + cw, y: 204.0, w: cw, h: 44.0 }),
+                    2 => Some(RectF { x: 16.0, y: 256.0, w: w - 32.0, h: 44.0 }),
+                    3 => Some(RectF { x: 16.0, y: 308.0, w: w - 32.0, h: 44.0 }),
+                    4 => Some(RectF { x: 16.0, y: 360.0, w: w - 32.0, h: 44.0 }),
+                    _ => Some(RectF { x: 16.0, y: 412.0, w: w - 32.0, h: 44.0 }),
+                }
+            }
         },
         Tab::Phone => dial_focus.map(|i| {
             if i == 15 {
@@ -1393,16 +1497,17 @@ fn current_focus_rect(
             }
         }),
         Tab::System => {
-            let y = match sys_focus.min(6) {
-                0 => 188.0,
-                1 => 233.0,
-                2 => 278.0,
-                3 => 323.0,
-                4 => 370.0,
-                5 => 415.0,
-                _ => 460.0,
-            };
-            Some(RectF { x: 16.0, y, w: w - 32.0, h: 40.0 })
+            let cw = (w - 42.0) * 0.5;
+            match sys_focus.min(7) {
+                0 => Some(RectF { x: 16.0, y: 188.0, w: cw, h: 40.0 }),
+                1 => Some(RectF { x: 26.0 + cw, y: 188.0, w: cw, h: 40.0 }),
+                2 => Some(RectF { x: 16.0, y: 233.0, w: w - 32.0, h: 40.0 }),
+                3 => Some(RectF { x: 16.0, y: 278.0, w: w - 32.0, h: 40.0 }),
+                4 => Some(RectF { x: 16.0, y: 323.0, w: w - 32.0, h: 40.0 }),
+                5 => Some(RectF { x: 16.0, y: 370.0, w: w - 32.0, h: 40.0 }),
+                6 => Some(RectF { x: 16.0, y: 415.0, w: w - 32.0, h: 40.0 }),
+                _ => Some(RectF { x: 16.0, y: 460.0, w: w - 32.0, h: 40.0 }),
+            }
         }
         Tab::Tasks => {
             let vis = task_count.min(6);
@@ -1636,9 +1741,7 @@ fn handle_quick_tap(
         haptic_if(prefs.haptics, 24);
         ui_sound_if(prefs.ui_sounds, 1);
         anim.trigger_flash(r_rot, prefs.animations);
-        prefs.rotation = (prefs.rotation + 1) % 4;
-        prefs.save();
-        apply_rotation(prefs.rotation);
+        cycle_rotation_mode(prefs);
     } else if r_prof.contains(x, y) {
         *quick_focus = 9;
         haptic_if(prefs.haptics, 24);
@@ -1688,6 +1791,7 @@ fn handle_quick_key(
     wifi_scroll: &mut usize,
     theme_scroll: &mut usize,
     time_ui: &mut TimeUiState,
+    cell_ui: &mut CellUiState,
     prefs: &mut Prefs,
     anim: &mut UiAnim,
 ) {
@@ -1849,9 +1953,7 @@ fn handle_quick_key(
                         set_perf_mode(prefs.perf_mode);
                     }
                     8 => {
-                        prefs.rotation = (prefs.rotation + 1) % 4;
-                        prefs.save();
-                        apply_rotation(prefs.rotation);
+                        cycle_rotation_mode(prefs);
                     }
                     9 => {
                         prefs.sound_profile = (prefs.sound_profile + 1) % 3;
@@ -2328,6 +2430,151 @@ fn handle_quick_key(
                     }
                 }
                 _ => {}
+            }
+        }
+        QuickSub::Cellular => match act {
+            KeyAction::Back => {
+                if cell_ui.editing_pin && !cell_ui.pin_buf.is_empty() {
+                    cell_ui.pin_buf.pop();
+                } else {
+                    cell_ui.editing_pin = false;
+                    *tab = Tab::System;
+                    *qsub = QuickSub::Main;
+                    anim.trigger_slide(-1.0, prefs.animations);
+                    haptic_if(prefs.haptics, 18);
+                    ui_sound_if(prefs.ui_sounds, 2);
+                }
+            }
+            KeyAction::Up => {
+                *sub_focus = match *sub_focus {
+                    0 | 1 => 5,
+                    2 => 0,
+                    i => i - 1,
+                };
+                cell_ui.editing_pin = *sub_focus == 5;
+                haptic_if(prefs.haptics, 12);
+                ui_sound_if(prefs.ui_sounds, 0);
+            }
+            KeyAction::Down => {
+                *sub_focus = match *sub_focus {
+                    0 | 1 => 2,
+                    5 => 0,
+                    i => i + 1,
+                };
+                cell_ui.editing_pin = *sub_focus == 5;
+                haptic_if(prefs.haptics, 12);
+                ui_sound_if(prefs.ui_sounds, 0);
+            }
+            KeyAction::Left | KeyAction::Right => {
+                if *sub_focus <= 1 {
+                    *sub_focus = 1 - *sub_focus;
+                    haptic_if(prefs.haptics, 12);
+                    ui_sound_if(prefs.ui_sounds, 0);
+                } else if *sub_focus == 2 || *sub_focus == 3 {
+                    haptic_if(prefs.haptics, 22);
+                    ui_sound_if(prefs.ui_sounds, 1);
+                    trigger_cellular_action(*sub_focus, cell_ui);
+                }
+            }
+            KeyAction::Backspace => {
+                if !cell_ui.pin_buf.is_empty() {
+                    cell_ui.pin_buf.pop();
+                    haptic_if(prefs.haptics, 14);
+                }
+            }
+            KeyAction::Char(c) if c.is_ascii_digit() => {
+                *sub_focus = 5;
+                cell_ui.editing_pin = true;
+                if cell_ui.pin_buf.len() < 8 {
+                    cell_ui.pin_buf.push(c);
+                    haptic_if(prefs.haptics, 14);
+                }
+            }
+            KeyAction::Enter => {
+                haptic_if(prefs.haptics, 24);
+                ui_sound_if(prefs.ui_sounds, 1);
+                trigger_cellular_action(*sub_focus, cell_ui);
+            }
+            _ => {}
+        },
+    }
+}
+
+fn trigger_cellular_action(idx: usize, cell_ui: &mut CellUiState) {
+    match idx {
+        0 => {
+            let next = if cell_ui.cs.mode == "online" { "off" } else { "on" };
+            match run_cellular_helper(&["radio", next]) {
+                Ok(m) => {
+                    cell_ui.cs = get_cellular_status();
+                    cell_ui.msg = m;
+                }
+                Err(e) => cell_ui.msg = e,
+            }
+        }
+        1 => {
+            let next = if cell_ui.cs.data == "connected" { "off" } else { "on" };
+            match run_cellular_helper(&["data", next]) {
+                Ok(m) => {
+                    cell_ui.cs = get_cellular_status();
+                    cell_ui.msg = m;
+                }
+                Err(e) => cell_ui.msg = e,
+            }
+        }
+        2 => {
+            let next = match cell_ui.cs.pref.as_str() {
+                "auto" => "lte",
+                "lte" => "3g",
+                "3g" => "2g",
+                _ => "auto",
+            };
+            match run_cellular_helper(&["mode", next]) {
+                Ok(m) => {
+                    cell_ui.cs = get_cellular_status();
+                    cell_ui.msg = m;
+                }
+                Err(e) => cell_ui.msg = e,
+            }
+        }
+        3 => {
+            cell_ui.apn_idx = (cell_ui.apn_idx + 1) % APN_PRESETS.len();
+            let apn = APN_PRESETS[cell_ui.apn_idx];
+            match run_cellular_helper(&["apn", apn]) {
+                Ok(m) => {
+                    cell_ui.cs = get_cellular_status();
+                    cell_ui.msg = m;
+                }
+                Err(e) => cell_ui.msg = e,
+            }
+        }
+        4 => {
+            match run_cellular_helper(&["sim-reset"]) {
+                Ok(m) => {
+                    cell_ui.cs = get_cellular_status();
+                    cell_ui.msg = m;
+                }
+                Err(e) => cell_ui.msg = e,
+            }
+        }
+        _ => {
+            if cell_ui.pin_buf.is_empty() {
+                cell_ui.editing_pin = true;
+                cell_ui.msg = "Type 4-8 digit SIM PIN on keypad, then press OK".into();
+            } else {
+                let pin = cell_ui.pin_buf.clone();
+                match run_cellular_helper(&["pin", &pin]) {
+                    Ok(m) => {
+                        cell_ui.pin_buf.clear();
+                        cell_ui.editing_pin = false;
+                        cell_ui.cs = get_cellular_status();
+                        cell_ui.msg = m;
+                    }
+                    Err(e) => {
+                        cell_ui.pin_buf.clear();
+                        cell_ui.msg = e;
+                    }
+                }
             }
         }
     }
@@ -2936,6 +3183,54 @@ fn handle_time_region_tap(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn handle_cellular_tap(
+    x: f32,
+    y: f32,
+    w: f32,
+    prefs: &Prefs,
+    tab: &mut Tab,
+    qsub: &mut QuickSub,
+    cell_ui: &mut CellUiState,
+    anim: &mut UiAnim,
+) {
+    if y <= 52.0 {
+        if x < 110.0 {
+            cell_ui.editing_pin = false;
+            *tab = Tab::System;
+            *qsub = QuickSub::Main;
+            anim.trigger_slide(-1.0, prefs.animations);
+            haptic_if(prefs.haptics, 18);
+            ui_sound_if(prefs.ui_sounds, 2);
+            return;
+        } else if x > w - 110.0 {
+            haptic_if(prefs.haptics, 20);
+            ui_sound_if(prefs.ui_sounds, 1);
+            cell_ui.cs = get_cellular_status();
+            cell_ui.msg = "Status refreshed".into();
+            return;
+        }
+    }
+    let cw = (w - 42.0) * 0.5;
+    let rects = [
+        RectF { x: 16.0, y: 204.0, w: cw, h: 44.0 },
+        RectF { x: 26.0 + cw, y: 204.0, w: cw, h: 44.0 },
+        RectF { x: 16.0, y: 256.0, w: w - 32.0, h: 44.0 },
+        RectF { x: 16.0, y: 308.0, w: w - 32.0, h: 44.0 },
+        RectF { x: 16.0, y: 360.0, w: w - 32.0, h: 44.0 },
+        RectF { x: 16.0, y: 412.0, w: w - 32.0, h: 44.0 },
+    ];
+    for (idx, r) in rects.iter().enumerate() {
+        if r.contains(x, y) {
+            haptic_if(prefs.haptics, 24);
+            ui_sound_if(prefs.ui_sounds, 1);
+            anim.trigger_flash(*r, prefs.animations);
+            trigger_cellular_action(idx, cell_ui);
+            return;
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn handle_system_tap(
     x: f32,
     y: f32,
@@ -2948,10 +3243,13 @@ fn handle_system_tap(
     theme_scroll: &mut usize,
     task_focus: &mut usize,
     time_ui: &mut TimeUiState,
+    cell_ui: &mut CellUiState,
     prefs: &Prefs,
     anim: &mut UiAnim,
 ) {
-    let r_usb = RectF { x: 16.0, y: 188.0, w: w - 32.0, h: 40.0 };
+    let cw = (w - 42.0) * 0.5;
+    let r_usb = RectF { x: 16.0, y: 188.0, w: cw, h: 40.0 };
+    let r_cell = RectF { x: 26.0 + cw, y: 188.0, w: cw, h: 40.0 };
     let r_time = RectF { x: 16.0, y: 233.0, w: w - 32.0, h: 40.0 };
     let r_themes = RectF { x: 16.0, y: 278.0, w: w - 32.0, h: 40.0 };
     let r_tasks = RectF { x: 16.0, y: 323.0, w: w - 32.0, h: 40.0 };
@@ -2964,6 +3262,15 @@ fn handle_system_tap(
         ui_sound_if(prefs.ui_sounds, 1);
         anim.trigger_flash(r_usb, prefs.animations);
         toggle_usb_share();
+    } else if r_cell.contains(x, y) {
+        haptic_if(prefs.haptics, 22);
+        ui_sound_if(prefs.ui_sounds, 1);
+        anim.trigger_flash(r_cell, prefs.animations);
+        *cell_ui = CellUiState::refresh();
+        *sub_focus = 0;
+        *tab = Tab::Quick;
+        *qsub = QuickSub::Cellular;
+        anim.trigger_slide(1.0, prefs.animations);
     } else if r_time.contains(x, y) {
         haptic_if(prefs.haptics, 22);
         ui_sound_if(prefs.ui_sounds, 1);
@@ -3018,6 +3325,7 @@ fn handle_system_key(
     task_focus: &mut usize,
     tasks: &mut Vec<SwayWindow>,
     time_ui: &mut TimeUiState,
+    cell_ui: &mut CellUiState,
     power_confirm: &mut Option<&'static str>,
     prefs: &Prefs,
     anim: &mut UiAnim,
@@ -3031,16 +3339,32 @@ fn handle_system_key(
             ui_sound_if(prefs.ui_sounds, 2);
         }
         KeyAction::Up => {
-            *sys_focus = (*sys_focus + 6) % 7;
+            *sys_focus = match *sys_focus {
+                0 | 1 => 7,
+                2 => 0,
+                i => i - 1,
+            };
             *power_confirm = None;
             haptic_if(prefs.haptics, 12);
             ui_sound_if(prefs.ui_sounds, 0);
         }
         KeyAction::Down => {
-            *sys_focus = (*sys_focus + 1) % 7;
+            *sys_focus = match *sys_focus {
+                0 | 1 => 2,
+                7 => 0,
+                i => i + 1,
+            };
             *power_confirm = None;
             haptic_if(prefs.haptics, 12);
             ui_sound_if(prefs.ui_sounds, 0);
+        }
+        KeyAction::Left | KeyAction::Right => {
+            if *sys_focus <= 1 {
+                *sys_focus = 1 - *sys_focus;
+                *power_confirm = None;
+                haptic_if(prefs.haptics, 12);
+                ui_sound_if(prefs.ui_sounds, 0);
+            }
         }
         KeyAction::Enter => match *sys_focus {
             0 => {
@@ -3049,6 +3373,15 @@ fn handle_system_key(
                 toggle_usb_share();
             }
             1 => {
+                *cell_ui = CellUiState::refresh();
+                *sub_focus = 0;
+                *tab = Tab::Quick;
+                *qsub = QuickSub::Cellular;
+                anim.trigger_slide(1.0, prefs.animations);
+                haptic_if(prefs.haptics, 22);
+                ui_sound_if(prefs.ui_sounds, 1);
+            }
+            2 => {
                 *time_ui = TimeUiState::refresh();
                 *sub_focus = 0;
                 *tab = Tab::Quick;
@@ -3057,7 +3390,7 @@ fn handle_system_key(
                 haptic_if(prefs.haptics, 22);
                 ui_sound_if(prefs.ui_sounds, 1);
             }
-            2 => {
+            3 => {
                 *tab = Tab::Quick;
                 *sub_focus = ThemeId::ALL
                     .iter()
@@ -3069,7 +3402,7 @@ fn handle_system_key(
                 haptic_if(prefs.haptics, 22);
                 ui_sound_if(prefs.ui_sounds, 1);
             }
-            3 => {
+            4 => {
                 *tasks = fetch_tasks();
                 *task_focus = 0;
                 *tab = Tab::Tasks;
@@ -3077,8 +3410,8 @@ fn handle_system_key(
                 haptic_if(prefs.haptics, 22);
                 ui_sound_if(prefs.ui_sounds, 1);
             }
-            4 => trigger_power("suspend", power_confirm, prefs),
-            5 => trigger_power("reboot", power_confirm, prefs),
+            5 => trigger_power("suspend", power_confirm, prefs),
+            6 => trigger_power("reboot", power_confirm, prefs),
             _ => trigger_power("poweroff", power_confirm, prefs),
         },
         _ => {}
@@ -3627,22 +3960,60 @@ fn draw_quick_main(
         th.muted,
     );
 
-    // Screen Rotation (0° / 90° L / 180° / 270° R)
-    let rot_on = prefs.rotation != 0;
-    c.fill_rrect(r_rot.x + ox, r_rot.y, r_rot.w, r_rot.h, th.radius, if rot_on { th.info_dim } else { th.surface });
-    c.stroke_rrect(r_rot.x + ox, r_rot.y, r_rot.w, r_rot.h, th.radius, th.border_w, if rot_on { th.info } else { th.border });
+    // Screen Rotation (Auto STK8BA58 / 0° / 90° L / 180° / 270° R)
+    let rot_on = prefs.auto_rotate || prefs.rotation != 0;
+    let rot_lbl = if prefs.auto_rotate {
+        format!("Auto ({})", prefs.rotation_label())
+    } else {
+        format!("Rotate: {}", prefs.rotation_label())
+    };
+    c.fill_rrect(
+        r_rot.x + ox,
+        r_rot.y,
+        r_rot.w,
+        r_rot.h,
+        th.radius,
+        if prefs.auto_rotate {
+            th.ok_dim
+        } else if rot_on {
+            th.info_dim
+        } else {
+            th.surface
+        },
+    );
+    c.stroke_rrect(
+        r_rot.x + ox,
+        r_rot.y,
+        r_rot.w,
+        r_rot.h,
+        th.radius,
+        th.border_w,
+        if prefs.auto_rotate {
+            th.ok
+        } else if rot_on {
+            th.info
+        } else {
+            th.border
+        },
+    );
     c.draw_text_centered(
         fonts,
-        &format!("Rotate: {}", prefs.rotation_label()),
+        &rot_lbl,
         r_rot.x + ox + r_rot.w * 0.5,
         r_rot.y + 24.0,
         13.0 * ts,
         true,
-        if rot_on { th.info } else { th.text },
+        if prefs.auto_rotate {
+            th.ok
+        } else if rot_on {
+            th.info
+        } else {
+            th.text
+        },
     );
     c.draw_text_centered(
         fonts,
-        "0/90/180/270°",
+        if prefs.auto_rotate { "STK8BA58 Accel" } else { "Auto/0/90/180/270°" },
         r_rot.x + ox + r_rot.w * 0.5,
         r_rot.y + 42.0,
         11.0,
@@ -4253,6 +4624,155 @@ fn draw_time_region_view(
     }
 }
 
+fn draw_cellular_view(
+    c: &mut Canvas,
+    fonts: &mut FontCache,
+    th: &Theme,
+    cu: &CellUiState,
+    _focus: usize,
+    w: f32,
+    ox: f32,
+) {
+    c.fill_rrect(16.0 + ox, 10.0, 84.0, 38.0, th.radius.min(10.0), th.surface_hi);
+    c.draw_text_centered(fonts, "< Back", 58.0 + ox, 34.0, 14.0, true, th.text);
+    c.draw_text_centered(fonts, "SIM & Cellular", w * 0.5 + ox, 35.0, 17.5, true, th.accent);
+
+    c.fill_rrect(w - 104.0 + ox, 10.0, 88.0, 38.0, th.radius.min(10.0), th.surface_hi);
+    c.stroke_rrect(w - 104.0 + ox, 10.0, 88.0, 38.0, th.radius.min(10.0), 1.0, th.info);
+    c.draw_text_centered(fonts, "Refresh", w - 60.0 + ox, 34.0, 13.0, true, th.info);
+
+    let cs = &cu.cs;
+
+    // Telemetry card (y: 54..196)
+    c.fill_rrect(16.0 + ox, 54.0, w - 32.0, 142.0, th.radius, th.surface);
+    c.stroke_rrect(16.0 + ox, 54.0, w - 32.0, 142.0, th.radius, th.border_w, th.border);
+
+    let (sim_label, sim_col) = match cs.sim.as_str() {
+        "ready" => ("SIM Ready", th.ok),
+        "pin-required" => ("SIM PIN Locked", th.accent),
+        "puk-blocked" => ("SIM PUK Blocked", th.danger),
+        "no-atr" => ("SIM No ATR (Check tray)", th.danger),
+        "absent" => ("No SIM Detected", th.danger),
+        "power-down" => ("SIM Powered Off", th.muted),
+        other => (other, th.muted),
+    };
+
+    let sig_str = if cs.dbm != 0 {
+        format!("{} {} ({} dBm)", cs.oper, cs.tech, cs.dbm)
+    } else {
+        format!("{} ({})", cs.oper, cs.reg)
+    };
+    let mode_imei = format!(
+        "{}  |  IMEI {}",
+        cs.mode.to_uppercase(),
+        if cs.imei.len() > 8 {
+            format!("..{}", &cs.imei[cs.imei.len() - 6..])
+        } else {
+            cs.imei.clone()
+        }
+    );
+    let data_apn = format!("{}  |  {}", cs.data.to_uppercase(), truncate(&cs.apn, 22));
+    let reg_str = format!("{}  |  MM: {}", cs.reg, cs.mm);
+
+    let rows: [(&str, String, Rgba); 5] = [
+        ("SIM Card", sim_label.to_string(), sim_col),
+        ("Network", sig_str, if cs.dbm != 0 { th.ok } else { th.text }),
+        ("Service", reg_str, if cs.reg == "registered" { th.ok } else { th.muted }),
+        ("Radio", mode_imei, if cs.mode == "online" { th.info } else { th.muted }),
+        ("Data/APN", data_apn, if cs.data == "connected" { th.ok } else { th.text }),
+    ];
+    for (i, (k, v, col)) in rows.iter().enumerate() {
+        let ry = 76.0 + (i as f32) * 26.0;
+        c.draw_text(fonts, k, 28.0 + ox, ry, 12.2, true, th.muted);
+        c.draw_text_right(fonts, v, w - 28.0 + ox, ry, 12.2, true, *col);
+    }
+
+    let cw = (w - 42.0) * 0.5;
+    let radio_on = cs.mode == "online";
+    let data_on = cs.data == "connected";
+
+    // 0: Radio ON/OFF
+    c.fill_rrect(16.0 + ox, 204.0, cw, 44.0, th.radius_sm, if radio_on { th.ok_dim } else { th.surface_hi });
+    c.stroke_rrect(16.0 + ox, 204.0, cw, 44.0, th.radius_sm, th.border_w, if radio_on { th.ok } else { th.border });
+    c.draw_text_centered(
+        fonts,
+        if radio_on { "Radio: ON" } else { "Radio: OFF" },
+        16.0 + cw * 0.5 + ox,
+        231.0,
+        14.0,
+        true,
+        if radio_on { th.ok } else { th.text },
+    );
+
+    // 1: Mobile Data ON/OFF
+    c.fill_rrect(26.0 + cw + ox, 204.0, cw, 44.0, th.radius_sm, if data_on { th.info_dim } else { th.surface_hi });
+    c.stroke_rrect(26.0 + cw + ox, 204.0, cw, 44.0, th.radius_sm, th.border_w, if data_on { th.info } else { th.border });
+    c.draw_text_centered(
+        fonts,
+        if data_on { "Data: ON" } else { "Data: OFF" },
+        26.0 + cw * 1.5 + ox,
+        231.0,
+        14.0,
+        true,
+        if data_on { th.info } else { th.text },
+    );
+
+    // 2: Preferred Network Mode
+    let pref_lbl = match cs.pref.as_str() {
+        "lte" => "4G LTE Only",
+        "3g" => "3G UMTS Only",
+        "2g" => "2G GSM Only",
+        _ => "Auto (4G/3G/2G)",
+    };
+    c.fill_rrect(16.0 + ox, 256.0, w - 32.0, 44.0, th.radius_sm, th.surface_hi);
+    c.stroke_rrect(16.0 + ox, 256.0, w - 32.0, 44.0, th.radius_sm, th.border_w, th.border);
+    c.draw_text(fonts, "Preferred Network", 28.0 + ox, 283.0, 14.0, true, th.text);
+    c.draw_text_right(fonts, &format!("{} >", pref_lbl), w - 28.0 + ox, 283.0, 13.5, true, th.accent);
+
+    // 3: APN Preset
+    c.fill_rrect(16.0 + ox, 308.0, w - 32.0, 44.0, th.radius_sm, th.surface_hi);
+    c.stroke_rrect(16.0 + ox, 308.0, w - 32.0, 44.0, th.radius_sm, th.border_w, th.border);
+    c.draw_text(fonts, "APN", 28.0 + ox, 335.0, 14.0, true, th.text);
+    c.draw_text_right(fonts, &format!("{} >", truncate(&cs.apn, 24)), w - 28.0 + ox, 335.0, 13.2, true, th.info);
+
+    // 4: Reset SIM & Modem
+    c.fill_rrect(16.0 + ox, 360.0, w - 32.0, 44.0, th.radius_sm, th.accent_dim);
+    c.stroke_rrect(16.0 + ox, 360.0, w - 32.0, 44.0, th.radius_sm, th.border_w, th.accent);
+    c.draw_text_centered(fonts, "Re-detect SIM & Reset Modem", w * 0.5 + ox, 387.0, 14.2, true, th.accent);
+
+    // 5: SIM PIN Unlock (keypad input)
+    let pin_lbl = if !cu.pin_buf.is_empty() {
+        format!("Unlock SIM PIN: {}  [OK to send]", "*".repeat(cu.pin_buf.len()))
+    } else if cu.editing_pin {
+        "Type SIM PIN (0-9), then press OK".into()
+    } else {
+        "Unlock SIM PIN (type 0-9 on keypad)".into()
+    };
+    c.fill_rrect(16.0 + ox, 412.0, w - 32.0, 44.0, th.radius_sm, th.surface_hi);
+    c.stroke_rrect(
+        16.0 + ox,
+        412.0,
+        w - 32.0,
+        44.0,
+        th.radius_sm,
+        th.border_w,
+        if !cu.pin_buf.is_empty() || cu.editing_pin { th.ok } else { th.border },
+    );
+    c.draw_text_centered(
+        fonts,
+        &pin_lbl,
+        w * 0.5 + ox,
+        439.0,
+        13.5,
+        true,
+        if !cu.pin_buf.is_empty() { th.ok } else { th.text },
+    );
+
+    if !cu.msg.is_empty() {
+        c.draw_text_centered(fonts, &truncate(&cu.msg, 46), w * 0.5 + ox, 480.0, 12.2, true, th.accent);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_system(
     c: &mut Canvas,
@@ -4268,7 +4788,7 @@ fn draw_system(
 ) {
     c.draw_text(fonts, "Cat S22 Flip System", 18.0 + ox, 26.0, 18.5, true, th.accent);
 
-    // Hardware telemetry card (compact so all 7 action rows fit cleanly)
+    // Hardware telemetry card (compact so all action rows fit cleanly)
     c.fill_rrect(16.0 + ox, 34.0, w - 32.0, 146.0, th.radius, th.surface);
     c.stroke_rrect(16.0 + ox, 34.0, w - 32.0, 146.0, th.radius, th.border_w, th.border);
 
@@ -4286,7 +4806,7 @@ fn draw_system(
         ),
         ("Uptime", st.uptime_str.clone()),
         ("Wi-Fi / USB", format!("{}  |  {}", st.ip_wlan, st.ip_usb)),
-        ("Credits", "Linux/MSM, pmOS, Sway, RetroArch, J2ME, Rust".into()),
+        ("Credits", "MSM, pmOS, Sway, J2ME, Rust".into()),
     ];
     for (i, (k, v)) in rows.iter().enumerate() {
         let ry = 54.0 + (i as f32) * 22.8;
@@ -4294,12 +4814,32 @@ fn draw_system(
         c.draw_text_right(fonts, v, w - 28.0 + ox, ry, 12.0, true, th.text);
     }
 
-    // 0: USB File Share (PC Cable Transfer via http://172.16.42.1:8080)
+    // Row 0 split: [0: USB Share] | [1: SIM & Cellular]
+    let cw = (w - 42.0) * 0.5;
     let usb_on = usb_share_active();
-    c.fill_rrect(16.0 + ox, 188.0, w - 32.0, 40.0, th.radius, if usb_on { th.ok_dim } else { th.surface_hi });
-    c.stroke_rrect(16.0 + ox, 188.0, w - 32.0, 40.0, th.radius, th.border_w, if usb_on { th.ok } else { th.border });
-    c.draw_text(fonts, if usb_on { "USB Share ON" } else { "USB File Share (PC)" }, 28.0 + ox, 213.0, 14.0, true, if usb_on { th.ok } else { th.text });
-    c.draw_text_right(fonts, if usb_on { "http://172.16.42.1:8080" } else { "OFF >" }, w - 28.0 + ox, 213.0, 12.0, true, if usb_on { th.text } else { th.muted });
+    c.fill_rrect(16.0 + ox, 188.0, cw, 40.0, th.radius, if usb_on { th.ok_dim } else { th.surface_hi });
+    c.stroke_rrect(16.0 + ox, 188.0, cw, 40.0, th.radius, th.border_w, if usb_on { th.ok } else { th.border });
+    c.draw_text_centered(
+        fonts,
+        if usb_on { "USB Share: ON" } else { "USB Share" },
+        16.0 + cw * 0.5 + ox,
+        213.0,
+        13.5,
+        true,
+        if usb_on { th.ok } else { th.text },
+    );
+
+    c.fill_rrect(26.0 + cw + ox, 188.0, cw, 40.0, th.radius, th.info_dim);
+    c.stroke_rrect(26.0 + cw + ox, 188.0, cw, 40.0, th.radius, th.border_w, th.info);
+    c.draw_text_centered(
+        fonts,
+        "SIM & Cellular >",
+        26.0 + cw * 1.5 + ox,
+        213.0,
+        13.5,
+        true,
+        th.info,
+    );
 
     // 1: Date, Time & Region
     c.fill_rrect(16.0 + ox, 233.0, w - 32.0, 40.0, th.radius, th.surface_hi);
@@ -4308,11 +4848,11 @@ fn draw_system(
     let short_tz = tu.tz.split('/').next_back().unwrap_or(&tu.tz).replace('_', " ");
     c.draw_text_right(fonts, &format!("{} >", short_tz), w - 28.0 + ox, 258.0, 12.2, true, th.ok);
 
-    // 2: Appearance & Themes
+    // 3: Appearance & Themes
     c.fill_rrect(16.0 + ox, 278.0, w - 32.0, 40.0, th.radius, th.surface_hi);
     c.stroke_rrect(16.0 + ox, 278.0, w - 32.0, 40.0, th.radius, th.border_w, th.accent);
     c.draw_icon_themed("palette", 36.0 + ox, 298.0, 19.0, th.accent, th.surface_hi, th.info);
-    c.draw_text(fonts, "Appearance & Themes", 56.0 + ox, 303.0, 14.0, true, th.text);
+    c.draw_text(fonts, "Themes", 56.0 + ox, 303.0, 14.0, true, th.text);
     c.draw_text_right(fonts, &format!("{} >", prefs.theme.label()), w - 28.0 + ox, 303.0, 12.2, true, th.accent);
 
     // 3: Running Apps (Multitask)

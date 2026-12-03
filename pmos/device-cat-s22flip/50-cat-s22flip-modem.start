@@ -14,7 +14,9 @@
 	i=0
 	while [ "$i" -lt 30 ]; do
 		if qmicli -d qrtr://0 --dms-get-ids >/dev/null 2>&1; then
+			qmicli -d qrtr://0 --dms-set-operating-mode=online >/dev/null 2>&1 || true
 			qmicli -d qrtr://0 --dpm-open-port=hw-data-ep-type=bam-dmux,hw-data-ep-iface-number=1,hw-data-rx-id=1,hw-data-tx-id=1 >/dev/null 2>&1 || true
+			[ -x /usr/libexec/msm-modem-uim-selection ] && /usr/libexec/msm-modem-uim-selection >/dev/null 2>&1 || true
 			sleep 1
 			rc-service polkit start >/dev/null 2>&1 || true
 			rc-service modemmanager restart >/dev/null 2>&1 || true

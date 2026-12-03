@@ -28,6 +28,21 @@ use crate::theme::{Prefs, Theme};
 use crate::wayland::{InputEvent, KeyAction, WaylandWindow, WindowMode};
 
 const FREEJ2ME_JAR: &str = "/usr/local/share/freej2me/freej2me_plus-lr.jar";
+const J2ME_INGAME_FLAG: &str = "/tmp/cat-s22flip-j2me.ingame";
+
+fn enter_game_mode(win: &WaylandWindow) {
+    let _ = fs::write(J2ME_INGAME_FLAG, "1\n");
+    set_input_mode_req("game");
+    win.set_fullscreen(true);
+    sway_cmd("[app_id=cat-s22flip-j2me] fullscreen enable");
+}
+
+fn leave_game_mode(win: &WaylandWindow) {
+    let _ = fs::remove_file(J2ME_INGAME_FLAG);
+    win.set_fullscreen(false);
+    sway_cmd("[app_id=cat-s22flip-j2me] fullscreen disable");
+    set_input_mode_req("abc");
+}
 
 const RESOLUTIONS: [(u32, u32); 4] = [(240, 320), (176, 220), (128, 160), (360, 640)];
 const PHONE_TYPES: [(u32, &str); 3] = [(0, "Standard"), (6, "Nokia"), (2, "Motorola")];
@@ -335,10 +350,10 @@ fn map_j2me_key(act: KeyAction) -> Option<u8> {
         KeyAction::Down => Some(1),
         KeyAction::Left => Some(2),
         KeyAction::Right => Some(3),
-        KeyAction::Enter => Some(7),      // Fire / OK
-        KeyAction::SoftLeft => Some(9),   // Left Soft Key
-        KeyAction::SoftRight | KeyAction::Tab => Some(8), // Right Soft Key
-        KeyAction::Backspace => Some(19), // CLR
+        KeyAction::Enter => Some(7),                          // Fire / OK
+        KeyAction::SoftLeft | KeyAction::Call => Some(9),     // Left Soft Key (NOKIA_SOFT1)
+        KeyAction::SoftRight | KeyAction::Tab => Some(8),     // Right Soft Key (NOKIA_SOFT2)
+        KeyAction::Backspace => Some(19),                     // Physical C / Clear (CLR)
         KeyAction::Char('0') => Some(6),
         KeyAction::Char('1') => Some(10),
         KeyAction::Char('2') => Some(14),
@@ -357,12 +372,26 @@ fn map_j2me_key(act: KeyAction) -> Option<u8> {
 
 fn scan_jar_games() -> Vec<JarGame> {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/home/cat".into()));
-    let dirs = [
+    let mut dirs = vec![
         home.join("Storage/Games/J2ME"),
         home.join("Games/J2ME"),
         home.join("Downloads"),
         home.clone(),
+        PathBuf::from("/media/sdcard/J2ME"),
+        PathBuf::from("/media/sdcard/Games/J2ME"),
+        PathBuf::from("/media/sdcard"),
     ];
+    if let Ok(sd_rd) = fs::read_dir("/media/sdcard") {
+        for e in sd_rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                dirs.push(p.join("J2ME"));
+                dirs.push(p.join("j2me"));
+                dirs.push(p.join("Games/J2ME"));
+                dirs.push(p);
+            }
+        }
+    }
     let _ = fs::create_dir_all(home.join("Games/J2ME"));
     if home.join("Storage").is_dir() {
         let _ = fs::create_dir_all(home.join("Storage/Games/J2ME"));
@@ -426,7 +455,7 @@ pub fn run_j2me(initial_jar: Option<String>) {
     let mut sound_on = true;
     let mut status_msg = String::new();
     let mut session: Option<J2meSession> = None;
-    let mut soft_touch_key: Option<u8> = None;
+    let mut ipc_release_key: Option<(u8, Instant)> = None;
     let mut pointer_down = false;
     let mut dirty = true;
     let mut last_pref_check = Instant::now();
@@ -445,7 +474,7 @@ pub fn run_j2me(initial_jar: Option<String>) {
                 prefs.haptics,
             ) {
                 Ok(sess) => {
-                    set_input_mode_req("dial");
+                    enter_game_mode(&win);
                     session = Some(sess);
                 }
                 Err(e) => status_msg = e,
@@ -462,8 +491,18 @@ pub fn run_j2me(initial_jar: Option<String>) {
 
         let w = win.state.width as f32;
         let h = win.state.height as f32;
-        let softbar_h = 44.0f32;
-        let vp_h = (h - softbar_h).max(160.0);
+        // True fullscreen viewport (no bottom L-Soft/OK/R-Soft/Exit bar; top bar hidden by Sway fullscreen)
+        let vp_h = h.max(160.0);
+
+        // Auto-release timed IPC softkeys (Green Call = L-Soft, Red Hang-up = R-Soft)
+        if let Some((k, until)) = ipc_release_key {
+            if Instant::now() >= until {
+                if let Some(sess) = &session {
+                    sess.send_key(k, false);
+                }
+                ipc_release_key = None;
+            }
+        }
 
         // Compute active game display rect for touch pointer translation
         let calc_vp = |fw: u32, fh: u32| -> (i32, i32, i32, i32) {
@@ -476,15 +515,37 @@ pub fn run_j2me(initial_jar: Option<String>) {
         };
 
         if let Some(cmd) = take_app_ipc("j2me") {
-            if cmd == "back" {
-                if session.is_some() {
-                    session = None;
-                    set_input_mode_req("abc");
-                    games = scan_jar_games();
-                    dirty = true;
-                } else {
-                    sway_cmd("workspace number 1");
+            match cmd.as_str() {
+                "back" => {
+                    if session.is_some() {
+                        session = None;
+                        ipc_release_key = None;
+                        leave_game_mode(&win);
+                        games = scan_jar_games();
+                        dirty = true;
+                    } else {
+                        sway_cmd("workspace number 1");
+                    }
                 }
+                "softleft" => {
+                    if let Some(sess) = &session {
+                        if let Some((prev_k, _)) = ipc_release_key.take() {
+                            sess.send_key(prev_k, false);
+                        }
+                        sess.send_key(9, true); // NOKIA_SOFT1 (L-Soft)
+                        ipc_release_key = Some((9, Instant::now() + Duration::from_millis(90)));
+                    }
+                }
+                "softright" => {
+                    if let Some(sess) = &session {
+                        if let Some((prev_k, _)) = ipc_release_key.take() {
+                            sess.send_key(prev_k, false);
+                        }
+                        sess.send_key(8, true); // NOKIA_SOFT2 (R-Soft)
+                        ipc_release_key = Some((8, Instant::now() + Duration::from_millis(90)));
+                    }
+                }
+                _ => {}
             }
         }
 
@@ -499,7 +560,8 @@ pub fn run_j2me(initial_jar: Option<String>) {
                     status_msg = format!("{} exited", sess.game_name);
                 }
                 session = None;
-                set_input_mode_req("abc");
+                ipc_release_key = None;
+                leave_game_mode(&win);
                 dirty = true;
             }
         }
@@ -509,15 +571,16 @@ pub fn run_j2me(initial_jar: Option<String>) {
                 InputEvent::Close => win.state.closed = true,
                 InputEvent::FocusGained => {
                     if session.is_some() {
-                        set_input_mode_req("dial");
+                        enter_game_mode(&win);
                     } else {
-                        set_input_mode_req("abc");
+                        leave_game_mode(&win);
                         games = scan_jar_games();
                     }
                     dirty = true;
                 }
                 InputEvent::FocusLost => {
                     if session.is_some() {
+                        let _ = fs::remove_file(J2ME_INGAME_FLAG);
                         set_input_mode_req("abc");
                     }
                 }
@@ -526,10 +589,13 @@ pub fn run_j2me(initial_jar: Option<String>) {
                         match act {
                             KeyAction::Back => {
                                 session = None;
-                                set_input_mode_req("abc");
+                                ipc_release_key = None;
+                                leave_game_mode(&win);
                                 dirty = true;
                             }
                             KeyAction::Home => {
+                                let _ = fs::remove_file(J2ME_INGAME_FLAG);
+                                sway_cmd("fullscreen disable");
                                 set_input_mode_req("abc");
                                 sway_cmd("workspace number 1");
                             }
@@ -636,7 +702,7 @@ pub fn run_j2me(initial_jar: Option<String>) {
                                             prefs.haptics,
                                         ) {
                                             Ok(sess) => {
-                                                set_input_mode_req("dial");
+                                                enter_game_mode(&win);
                                                 session = Some(sess);
                                             }
                                             Err(e) => status_msg = e,
@@ -661,27 +727,13 @@ pub fn run_j2me(initial_jar: Option<String>) {
                 }
                 InputEvent::TouchDown(x, y) => {
                     if let Some(sess) = &session {
-                        if y >= vp_h {
-                            let bw = w / 4.0;
-                            if x < bw {
-                                sess.send_key(9, true);
-                                soft_touch_key = Some(9);
-                            } else if x < bw * 2.0 {
-                                sess.send_key(7, true);
-                                soft_touch_key = Some(7);
-                            } else if x < bw * 3.0 {
-                                sess.send_key(8, true);
-                                soft_touch_key = Some(8);
-                            }
-                        } else {
-                            let (fw, fh) = sess.frame.lock().map(|f| (f.w, f.h)).unwrap_or((240, 320));
-                            let (dx, dy, dw, dh) = calc_vp(fw, fh);
-                            if dw > 0 && dh > 0 {
-                                let jx = (((x - dx as f32) / dw as f32) * fw as f32).clamp(0.0, (fw - 1) as f32) as u16;
-                                let jy = (((y - dy as f32) / dh as f32) * fh as f32).clamp(0.0, (fh - 1) as f32) as u16;
-                                sess.send_pointer(5, jx, jy);
-                                pointer_down = true;
-                            }
+                        let (fw, fh) = sess.frame.lock().map(|f| (f.w, f.h)).unwrap_or((240, 320));
+                        let (dx, dy, dw, dh) = calc_vp(fw, fh);
+                        if dw > 0 && dh > 0 {
+                            let jx = (((x - dx as f32) / dw as f32) * fw as f32).clamp(0.0, (fw - 1) as f32) as u16;
+                            let jy = (((y - dy as f32) / dh as f32) * fh as f32).clamp(0.0, (fh - 1) as f32) as u16;
+                            sess.send_pointer(5, jx, jy);
+                            pointer_down = true;
                         }
                     }
                 }
@@ -700,9 +752,6 @@ pub fn run_j2me(initial_jar: Option<String>) {
                 }
                 InputEvent::TouchUp(x, y) => {
                     if let Some(sess) = &session {
-                        if let Some(k) = soft_touch_key.take() {
-                            sess.send_key(k, false);
-                        }
                         if pointer_down {
                             pointer_down = false;
                             let (fw, fh) = sess.frame.lock().map(|f| (f.w, f.h)).unwrap_or((240, 320));
@@ -712,13 +761,6 @@ pub fn run_j2me(initial_jar: Option<String>) {
                                 let jy = (((y - dy as f32) / dh as f32) * fh as f32).clamp(0.0, (fh - 1) as f32) as u16;
                                 sess.send_pointer(4, jx, jy);
                             }
-                        } else if y >= vp_h && x >= w * 0.75 {
-                            // Menu / Exit button on softkey bar
-                            haptic_if(prefs.haptics, 20);
-                            session = None;
-                            set_input_mode_req("abc");
-                            games = scan_jar_games();
-                            dirty = true;
                         }
                     } else {
                         haptic_if(prefs.haptics, 14);
@@ -767,7 +809,7 @@ pub fn run_j2me(initial_jar: Option<String>) {
                                     prefs.haptics,
                                 ) {
                                     Ok(sess) => {
-                                        set_input_mode_req("dial");
+                                        enter_game_mode(&win);
                                         session = Some(sess);
                                     }
                                     Err(e) => status_msg = e,
@@ -821,23 +863,6 @@ pub fn run_j2me(initial_jar: Option<String>) {
                         );
                     }
                 }
-                // Compact bottom softkey strip (L-Soft | OK | R-Soft | Exit)
-                canvas.fill_rect(0.0, vp_h, w, softbar_h, th.bar_bg);
-                canvas.fill_rect(0.0, vp_h, w, 1.0, th.border);
-                let bw = (w - 16.0) / 4.0;
-                for (i, (lbl, col)) in [
-                    ("L-Soft", th.text),
-                    ("OK", th.accent),
-                    ("R-Soft", th.text),
-                    ("Exit", th.danger),
-                ]
-                .iter()
-                .enumerate()
-                {
-                    let bx = 8.0 + (i as f32) * bw + 3.0;
-                    canvas.fill_rrect(bx, vp_h + 6.0, bw - 6.0, 32.0, th.radius_sm, th.surface_hi);
-                    canvas.draw_text_centered(&mut fonts, lbl, bx + (bw - 6.0) * 0.5, vp_h + 27.0, 12.5, true, *col);
-                }
             } else {
                 draw_j2me_library(
                     &mut canvas,
@@ -858,7 +883,7 @@ pub fn run_j2me(initial_jar: Option<String>) {
         }
     }
 
-    set_input_mode_req("abc");
+    leave_game_mode(&win);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -950,7 +975,7 @@ fn draw_j2me_library(
     c.fill_rect(0.0, h - 46.0, w, 1.0, th.border);
     c.draw_text_centered(
         fonts,
-        "TASEmulators/freej2me-plus (GPL-3.0) | Physical 0-9, *, #, D-pad",
+        "Call: L-Soft | Hang-up: R-Soft | C: Clear | 0-9 * #",
         w * 0.5,
         h - 26.0,
         11.0,
@@ -959,7 +984,7 @@ fn draw_j2me_library(
     );
     c.draw_text_centered(
         fonts,
-        "D-Pad: Config & Games  |  OK: Toggle / Play  |  Back: Exit",
+        "D-Pad: Config & Games  |  OK: Play  |  Back: Exit",
         w * 0.5,
         h - 10.0,
         11.0,

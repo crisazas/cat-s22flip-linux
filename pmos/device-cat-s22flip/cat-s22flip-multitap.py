@@ -250,6 +250,7 @@ def run():
 
     mode_idx = 0  # start in 'abc'
     dial_mode = False
+    game_mode = False
     write_mode(MODES[mode_idx])
     for req_path in (MODE_REQ_FILE, INJECT_REQ_FILE):
         try:
@@ -281,7 +282,7 @@ def run():
             tap_key(ufd, KEY_BACKSPACE)
 
     def poll_mode_req():
-        nonlocal mode_idx, dial_mode
+        nonlocal mode_idx, dial_mode, game_mode
         try:
             with open(MODE_REQ_FILE, "r+") as f:
                 req = f.read().strip()
@@ -291,17 +292,25 @@ def run():
                 f.truncate()
         except OSError:
             return
-        if req == "dial":
-            if not dial_mode:
+        if req == "game":
+            if not game_mode:
                 reset_multitap()
+                dial_mode = False
+                game_mode = True
+                write_mode("123")
+        elif req == "dial":
+            if not dial_mode or game_mode:
+                reset_multitap()
+                game_mode = False
                 dial_mode = True
                 write_mode("123")
         elif req in MODES:
             # Never wipe an active multitap sequence or clobber user's '#' mode
             # when an app re-asserts 'abc' while already in normal text mode!
-            if dial_mode:
+            if dial_mode or game_mode:
                 reset_multitap()
                 dial_mode = False
+                game_mode = False
                 mode_idx = MODES.index(req)
                 write_mode(MODES[mode_idx])
             elif req != "abc" and MODES[mode_idx] != req:
@@ -380,6 +389,13 @@ def run():
                     continue
                 # Ignore kernel autorepeat for multitap/mode keys
                 if value == 2 and (code in MULTITAP_LOWER or code == KEY_NUMERIC_POUND):
+                    continue
+
+                # Raw 1:1 game passthrough (FreeJ2ME): full press + hold + release for
+                # 0-9, *, #, C (BACKSPACE), D-pad, and OK without multitap or Shift glitches.
+                if game_mode:
+                    emit_event(ufd, EV_KEY, code, value)
+                    emit_syn(ufd)
                     continue
 
                 now = time.monotonic()
