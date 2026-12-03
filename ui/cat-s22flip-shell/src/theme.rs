@@ -906,9 +906,11 @@ pub struct Prefs {
     pub accent_override: u8, // 0=Theme, 1=Gold, 2=Cyan, 3=Mint, 4=Red, 5=Violet, 6=Coral
     pub bg_pattern: u8,      // 0=Solid, 1=Grid, 2=Dots, 3=Scanlines
     pub bold_borders: bool,
-    pub home_grid: u8,       // 0=3x4, 1=3x3, 2=2x2, 3=1x1, 4=4x4
-    pub icon_shape: u8,      // 0=Circle, 1=Squircle, 2=Square, 3=Hexagon, 4=Minimal
-    pub icon_style: u8,      // 0=Glow, 1=Solid, 2=Outline, 3=Mono, 4=Glass
+    pub home_grid: u8,          // 0=3x4, 1=3x3, 2=2x2, 3=1x1, 4=4x4
+    pub icon_shape: u8,         // 0=Circle, 1=Squircle, 2=Square, 3=Hexagon, 4=Minimal
+    pub icon_style: u8,         // 0=Glow, 1=Solid, 2=Outline, 3=Mono, 4=Glass
+    pub home_scroll_horiz: bool, // false=Vertical scroll, true=Horizontal swipe
+    pub anim_style: u8,         // 0=Smooth, 1=Snappy, 2=Spring, 3=Gentle, 4=Minimal, 5=Off
 }
 
 impl Default for Prefs {
@@ -938,6 +940,8 @@ impl Default for Prefs {
             home_grid: 0,
             icon_shape: 0,
             icon_style: 0,
+            home_scroll_horiz: false,
+            anim_style: 0,
         }
     }
 }
@@ -1078,6 +1082,26 @@ impl Prefs {
         }
     }
 
+    pub fn anim_style_label(&self) -> &'static str {
+        if !self.animations || self.anim_style == 5 {
+            return "Off";
+        }
+        match self.anim_style % 6 {
+            1 => "Snappy",
+            2 => "Spring",
+            3 => "Gentle",
+            4 => "Minimal",
+            _ => "Smooth",
+        }
+    }
+
+    pub fn cycle_anim_style(&mut self) {
+        let cur = if !self.animations { 5 } else { self.anim_style % 6 };
+        let next = (cur + 1) % 6;
+        self.anim_style = next;
+        self.animations = next != 5;
+    }
+
     pub fn load() -> Self {
         let mut p = Self::default();
         let Ok(raw) = fs::read_to_string(Self::path()) else {
@@ -1152,6 +1176,15 @@ impl Prefs {
                     "icon_style" => {
                         if let Ok(n) = v.trim().parse::<u8>() {
                             p.icon_style = n % 5;
+                        }
+                    }
+                    "home_scroll_horiz" => {
+                        p.home_scroll_horiz = v.trim() == "1" || v.trim() == "true"
+                    }
+                    "anim_style" => {
+                        if let Ok(n) = v.trim().parse::<u8>() {
+                            p.anim_style = n % 6;
+                            p.animations = p.anim_style != 5;
                         }
                     }
                     _ => {}
@@ -1276,7 +1309,7 @@ impl Prefs {
             let _ = fs::create_dir_all(dir);
         }
         let body = format!(
-            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\ntext_scale={}\nui_scale={}\nfont_style={}\nui_sounds={}\nsharp_corners={}\nrotation={}\nauto_rotate={}\nsound_profile={}\ncover_theme={}\ncover_style={}\ncover_secs={}\ncover_cam_preview={}\nperf_mode={}\naccent_override={}\nbg_pattern={}\nbold_borders={}\nhome_grid={}\nicon_shape={}\nicon_style={}\n",
+            "theme={}\nclock_24h={}\nanimations={}\nhaptics={}\nlarge_text={}\ntext_scale={}\nui_scale={}\nfont_style={}\nui_sounds={}\nsharp_corners={}\nrotation={}\nauto_rotate={}\nsound_profile={}\ncover_theme={}\ncover_style={}\ncover_secs={}\ncover_cam_preview={}\nperf_mode={}\naccent_override={}\nbg_pattern={}\nbold_borders={}\nhome_grid={}\nicon_shape={}\nicon_style={}\nhome_scroll_horiz={}\nanim_style={}\n",
             self.theme.as_str(),
             if self.clock_24h { 1 } else { 0 },
             if self.animations { 1 } else { 0 },
@@ -1301,6 +1334,8 @@ impl Prefs {
             self.home_grid % 5,
             self.icon_shape % 5,
             self.icon_style % 5,
+            if self.home_scroll_horiz { 1 } else { 0 },
+            if self.animations { self.anim_style % 6 } else { 5 },
         );
         let _ = fs::write(path, body);
         crate::gfx::set_global_scale(self.text_mult(), self.ui_icon_mult());

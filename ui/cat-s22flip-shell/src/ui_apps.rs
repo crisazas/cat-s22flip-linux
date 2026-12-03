@@ -331,8 +331,12 @@ fn launch_desktop_exec(exec: &str) {
             "--notes" => sway_launch_or_focus("cat-s22flip-notes", bin, &["--notes"]),
             "--recorder" | "--voice" => sway_launch_or_focus("cat-s22flip-recorder", bin, &["--recorder"]),
             "--sensors" | "--level" => sway_launch_or_focus("cat-s22flip-sensors", bin, &["--sensors"]),
-            "--settings" | "--quick" => {
-                send_shell_ipc("quick");
+            "--settings" => {
+                send_shell_ipc("settings");
+                sway_cmd("workspace number 1");
+            }
+            "--quick" => {
+                send_shell_ipc("quick-shade");
                 sway_cmd("workspace number 1");
             }
             "--dialer" | "--phone" => {

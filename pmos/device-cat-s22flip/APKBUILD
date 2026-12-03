@@ -3,7 +3,7 @@ maintainer="crisazas <114834266+crisazas@users.noreply.github.com>"
 pkgname=device-cat-s22flip
 pkgdesc="Cat S22 Flip"
 pkgver=1
-pkgrel=14
+pkgrel=15
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -115,6 +115,7 @@ source="
 	cat-s22flip-multitap.initd
 	cat-s22flip-power.sh
 	cat-s22flip-cellular.sh
+	cat-s22flip-voice-audio.py
 	cat-s22flip-alarm.sh
 	cat-s22flip-charger.py
 	cat-s22flip-charger.initd
@@ -241,6 +242,8 @@ package() {
 		"$pkgdir"/usr/local/bin/cat-s22flip-power
 	install -Dm755 "$srcdir"/cat-s22flip-cellular.sh \
 		"$pkgdir"/usr/local/bin/cat-s22flip-cellular
+	install -Dm755 "$srcdir"/cat-s22flip-voice-audio.py \
+		"$pkgdir"/usr/local/bin/cat-s22flip-voice-audio
 	install -Dm755 "$srcdir"/cat-s22flip-alarm.sh \
 		"$pkgdir"/usr/local/bin/cat-s22flip-alarm
 	install -Dm755 "$srcdir"/cat-s22flip-charger.py \

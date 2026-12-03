@@ -87,6 +87,7 @@ pub struct SysState {
     pub cell_oper: String,
     pub cell_pct: i32,
     pub cell_sim: String,
+    pub cell_data_on: bool,
     pub active_call: Option<ActiveCall>,
     pub cpu_temp_c: i32,
     pub ram_used_mb: u64,
@@ -127,6 +128,7 @@ impl Default for SysState {
             cell_oper: String::new(),
             cell_pct: 0,
             cell_sim: "checking".into(),
+            cell_data_on: false,
             active_call: None,
             cpu_temp_c: 0,
             ram_used_mb: 0,
@@ -359,10 +361,11 @@ pub fn spawn_background_poller(state: Arc<Mutex<SysState>>) {
             format!("4G Modem: {}", modem_state)
         };
 
-        // IPs
+        // IPs + Mobile Data state
         let ip_out = run_out("ip", &["-4", "-o", "addr", "show"]);
         let mut ip_wlan = "-".to_string();
         let mut ip_usb = "-".to_string();
+        let mut cell_data_on = false;
         for line in ip_out.lines() {
             let parts: Vec<&str> = line.split_whitespace().collect();
             if parts.len() >= 4 {
@@ -372,6 +375,8 @@ pub fn spawn_background_poller(state: Arc<Mutex<SysState>>) {
                     ip_wlan = addr.to_string();
                 } else if iface.starts_with("usb") {
                     ip_usb = addr.to_string();
+                } else if iface.starts_with("wwan") && !addr.is_empty() && addr != "-" {
+                    cell_data_on = true;
                 }
             }
         }
@@ -390,6 +395,7 @@ pub fn spawn_background_poller(state: Arc<Mutex<SysState>>) {
             st.cell_oper = cs_qmi.oper;
             st.cell_pct = cs_qmi.pct;
             st.cell_sim = cs_qmi.sim;
+            st.cell_data_on = cell_data_on;
             st.ip_wlan = ip_wlan;
             st.ip_usb = ip_usb;
         }
@@ -399,8 +405,16 @@ pub fn spawn_background_poller(state: Arc<Mutex<SysState>>) {
 }
 
 /// Lightweight poller for the top status bar (avoids duplicate bluetoothctl/mmcli forks).
-/// Also polls QMI cellular signal/tech every ~15s and checks enabled background alarms.
+/// Also polls active calls (~1.5s) for the return-to-call banner, QMI signal/tech (~15s), and alarms.
 pub fn spawn_bar_poller(state: Arc<Mutex<SysState>>) {
+    let call_state = Arc::clone(&state);
+    thread::spawn(move || loop {
+        let cur = poll_active_call();
+        if let Ok(mut st) = call_state.lock() {
+            st.active_call = cur;
+        }
+        thread::sleep(Duration::from_millis(1500));
+    });
     thread::spawn(move || {
         let mut tick: u32 = 0;
         let mut last_alarm_fired_min: i32 = -1;
@@ -598,11 +612,87 @@ pub fn poll_active_call() -> Option<ActiveCall> {
     None
 }
 
+static VOICE_AUDIO_STATE: Mutex<(Option<u32>, bool, bool)> =
+    Mutex::new((None, false, false));
+
+/// Open/route/close Qualcomm QDSP6 CS-Voice (`hw:0,3`) hostless downlink & uplink
+/// for live cellular calls via `/usr/local/bin/cat-s22flip-voice-audio` (libasound).
+/// Routes voice directly to Earpiece (`PRI_MI2S_RX` + `EAR_S`) or Speaker (`QUIN_MI2S_RX`)
+/// and internal mic (`TERT_MI2S_TX` + `AMIC1`).
+pub fn voice_audio_sync(active: bool, speaker: bool) {
+    let Ok(mut guard) = VOICE_AUDIO_STATE.lock() else {
+        return;
+    };
+    if !active {
+        if guard.1 {
+            if let Some(p) = guard.0.take() {
+                kill_pid(p);
+            }
+            guard.1 = false;
+            guard.2 = false;
+        }
+        return;
+    }
+
+    let need_start = !guard.1 || guard.0.is_none();
+    let route_changed = guard.2 != speaker;
+    guard.1 = true;
+    guard.2 = speaker;
+
+    if need_start {
+        if Path::new("/dev/snd/pcmC0D3p").exists() {
+            let mode = if speaker { "speaker" } else { "earpiece" };
+            guard.0 = Command::new("/usr/local/bin/cat-s22flip-voice-audio")
+                .arg(mode)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()
+                .map(|c| c.id());
+        }
+    } else if route_changed {
+        if let Some(pid) = guard.0 {
+            let sig = if speaker { "-USR2" } else { "-USR1" };
+            let _ = Command::new("kill")
+                .args([sig, &pid.to_string()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+}
+
+pub fn toggle_mobile_data(state: Arc<Mutex<SysState>>) {
+    let want_on = {
+        let mut st = state.lock().unwrap();
+        let next = !st.cell_data_on;
+        st.cell_data_on = next;
+        next
+    };
+    thread::spawn(move || {
+        let arg = if want_on { "on" } else { "off" };
+        let _ = Command::new("sudo")
+            .args(["-n", "/usr/local/bin/cat-s22flip-cellular", "data", arg])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        let ip_out = run_out("ip", &["-4", "-o", "addr", "show", "wwan0"]);
+        let live = ip_out.contains("inet ");
+        if let Ok(mut st) = state.lock() {
+            st.cell_data_on = live;
+        }
+    });
+}
+
 pub fn call_answer(state: Arc<Mutex<SysState>>, cid: String) {
     thread::spawn(move || {
         let _ = Command::new("mmcli")
             .args(["-m", "any", "-o", &cid, "--accept"])
             .status();
+        voice_audio_sync(true, false);
         let cur = poll_active_call();
         if let Ok(mut st) = state.lock() {
             st.active_call = cur;
@@ -1122,10 +1212,28 @@ pub fn modem_dial(state: Arc<Mutex<SysState>>, number: String) {
 }
 
 pub fn modem_hangup(state: Arc<Mutex<SysState>>) {
+    voice_audio_sync(false, false);
     thread::spawn(move || {
         let _ = Command::new("mmcli")
             .args(["-m", "any", "--voice-hangup-all"])
             .status();
+        // Clean up terminated call objects so ModemManager call list stays tidy
+        let list = run_out("mmcli", &["-m", "any", "--voice-list-calls"]);
+        for line in list.lines() {
+            if line.to_ascii_lowercase().contains("terminated") {
+                if let Some(pos) = line.find("/Call/") {
+                    let cid: String = line[pos + 6..]
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect();
+                    if !cid.is_empty() {
+                        let _ = Command::new("mmcli")
+                            .args(["-m", "any", &format!("--voice-delete-call={}", cid)])
+                            .status();
+                    }
+                }
+            }
+        }
         if let Ok(mut st) = state.lock() {
             st.modem_summary = "Call ended".into();
             st.active_call = None;
@@ -1255,10 +1363,6 @@ pub fn list_bt_paired() -> Vec<(String, String)> {
 
 pub fn bt_share_file(mac: &str, path: &str) {
     launch_detached("/usr/local/bin/cat-s22flip-bt-share", &[mac, path]);
-}
-
-pub fn take_screenshot_delayed() {
-    launch_detached("/usr/local/bin/cat-s22flip-shot", &["--delay"]);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

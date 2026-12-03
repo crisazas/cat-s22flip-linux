@@ -35,6 +35,15 @@ pub fn notif_is_paused() -> bool {
     run_dunstctl(&["is-paused"]).trim().eq_ignore_ascii_case("true")
 }
 
+pub fn notif_toggle_dnd() {
+    let _ = run_dunstctl(&["set-paused", "toggle"]);
+}
+
+pub fn notif_clear_all() {
+    let _ = run_dunstctl(&["close-all"]);
+    let _ = run_dunstctl(&["history-clear"]);
+}
+
 fn get_uptime_us() -> i64 {
     std::fs::read_to_string("/proc/uptime")
         .ok()

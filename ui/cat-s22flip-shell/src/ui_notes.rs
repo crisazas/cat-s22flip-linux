@@ -78,7 +78,7 @@ fn load_notes() -> Vec<NoteItem> {
     items
 }
 
-fn wrap_lines(text: &str, max_chars: usize) -> Vec<String> {
+fn wrap_lines_measured(fonts: &mut FontCache, text: &str, max_w: f32, px: f32) -> Vec<String> {
     let mut out = Vec::new();
     for raw in text.split('\n') {
         if raw.is_empty() {
@@ -87,15 +87,16 @@ fn wrap_lines(text: &str, max_chars: usize) -> Vec<String> {
         }
         let mut cur = String::new();
         for ch in raw.chars() {
-            cur.push(ch);
-            if cur.chars().count() >= max_chars {
+            let mut trial = cur.clone();
+            trial.push(ch);
+            if !cur.is_empty() && fonts.measure(&trial, px, false) > max_w {
                 out.push(cur);
-                cur = String::new();
+                cur = ch.to_string();
+            } else {
+                cur = trial;
             }
         }
-        if !cur.is_empty() {
-            out.push(cur);
-        }
+        out.push(cur);
     }
     if out.is_empty() {
         out.push(String::new());
@@ -117,6 +118,7 @@ pub fn run_notes() {
     let mut sel: usize = 0;
     let mut scroll: usize = 0;
     let mut editing: Option<(PathBuf, String)> = None;
+    let mut edit_bar_focus: Option<usize> = None; // None=text typing, Some(0..3)=Save/Newline/OSK/Delete
     let mut status = String::new();
     let mut dirty = true;
     let mut last_tick = Instant::now();
@@ -130,6 +132,7 @@ pub fn run_notes() {
         if let Some(cmd) = take_app_ipc("notes") {
             if cmd == "back" {
                 if let Some((path, body)) = editing.take() {
+                    edit_bar_focus = None;
                     if !body.trim().is_empty() {
                         let _ = fs::write(&path, &body);
                     }
@@ -161,6 +164,7 @@ pub fn run_notes() {
                 InputEvent::FocusGained => {
                     prefs = Prefs::load();
                     fonts.reload_if_changed(prefs.font_style);
+                    set_input_mode_req("abc");
                     if editing.is_none() {
                         notes = load_notes();
                     }
@@ -176,6 +180,7 @@ pub fn run_notes() {
                                 let p = path.clone();
                                 let b = body.clone();
                                 editing = None;
+                                edit_bar_focus = None;
                                 if !b.trim().is_empty() {
                                     let _ = fs::write(&p, &b);
                                     status = "Saved".into();
@@ -192,20 +197,70 @@ pub fn run_notes() {
                                 hide_osk();
                                 sway_cmd("workspace number 1");
                             }
+                            KeyAction::Down => {
+                                edit_bar_focus = match edit_bar_focus {
+                                    None => Some(0),
+                                    Some(_) => None,
+                                };
+                            }
+                            KeyAction::Up => {
+                                edit_bar_focus = match edit_bar_focus {
+                                    Some(_) => None,
+                                    None => Some(0),
+                                };
+                            }
+                            KeyAction::Left => {
+                                if let Some(f) = edit_bar_focus {
+                                    edit_bar_focus = Some((f + 3) % 4);
+                                }
+                            }
+                            KeyAction::Right => {
+                                if let Some(f) = edit_bar_focus {
+                                    edit_bar_focus = Some((f + 1) % 4);
+                                }
+                            }
                             KeyAction::Backspace => {
                                 body.pop();
+                                status.clear();
                             }
                             KeyAction::Enter => {
-                                body.push('\n');
+                                match edit_bar_focus {
+                                    Some(0) => {
+                                        let _ = fs::write(path, body.as_bytes());
+                                        status = "Saved!".into();
+                                    }
+                                    Some(1) => {
+                                        body.push('\n');
+                                        edit_bar_focus = None;
+                                    }
+                                    Some(2) => {
+                                        toggle_osk();
+                                    }
+                                    Some(3) => {
+                                        let p = path.clone();
+                                        editing = None;
+                                        edit_bar_focus = None;
+                                        let _ = fs::remove_file(&p);
+                                        hide_osk();
+                                        notes = load_notes();
+                                        status = "Deleted".into();
+                                    }
+                                    None => {
+                                        body.push('\n');
+                                    }
+                                    _ => {}
+                                }
                             }
                             KeyAction::Char(c) => {
+                                edit_bar_focus = None;
                                 if body.len() < 4000 {
                                     body.push(c);
+                                    status.clear();
                                 }
                             }
                             KeyAction::SoftLeft => {
                                 let _ = fs::write(path, body.as_bytes());
-                                status = "Note saved!".into();
+                                status = "Saved!".into();
                             }
                             KeyAction::SoftRight => {
                                 toggle_osk();
@@ -239,26 +294,37 @@ pub fn run_notes() {
                         KeyAction::Enter => {
                             if let Some(n) = notes.get(sel) {
                                 editing = Some((n.path.clone(), n.body.clone()));
+                                edit_bar_focus = None;
                                 set_input_mode_req("abc");
                                 status.clear();
                             } else {
                                 let (y, mo, d, hh, mm) = local_ymd_hm();
-                                let p = notes_dir().join(format!("note_{:04}{:02}{:02}_{:02}{:02}.txt", y, mo, d, hh, mm));
+                                let secs = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|dt| dt.as_secs() % 60)
+                                    .unwrap_or(0);
+                                let p = notes_dir().join(format!(
+                                    "note_{:04}{:02}{:02}_{:02}{:02}{:02}.txt",
+                                    y, mo, d, hh, mm, secs
+                                ));
                                 editing = Some((p, String::new()));
+                                edit_bar_focus = None;
                                 set_input_mode_req("abc");
+                                status.clear();
                             }
                         }
                         KeyAction::SoftLeft | KeyAction::Char('+') | KeyAction::Char('*') => {
                             let (y, mo, d, hh, mm) = local_ymd_hm();
                             let secs = std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
-                                .map(|d| d.as_secs() % 60)
+                                .map(|dt| dt.as_secs() % 60)
                                 .unwrap_or(0);
                             let p = notes_dir().join(format!(
                                 "note_{:04}{:02}{:02}_{:02}{:02}{:02}.txt",
                                 y, mo, d, hh, mm, secs
                             ));
                             editing = Some((p, String::new()));
+                            edit_bar_focus = None;
                             set_input_mode_req("abc");
                             status.clear();
                         }
@@ -282,6 +348,7 @@ pub fn run_notes() {
                                 let p = path.clone();
                                 let b = body.clone();
                                 editing = None;
+                                edit_bar_focus = None;
                                 if !b.trim().is_empty() {
                                     let _ = fs::write(&p, &b);
                                 }
@@ -292,19 +359,26 @@ pub fn run_notes() {
                                 status = "Saved!".into();
                             }
                         } else if y > h - 58.0 {
-                            if x < w * 0.34 {
+                            let bw = (w - 42.0) / 4.0;
+                            if x < 12.0 + bw {
                                 let _ = fs::write(path, body.as_bytes());
                                 status = "Saved!".into();
-                            } else if x < w * 0.67 {
+                            } else if x < 18.0 + bw * 2.0 {
+                                body.push('\n');
+                            } else if x < 24.0 + bw * 3.0 {
                                 toggle_osk();
                             } else {
                                 let p = path.clone();
                                 editing = None;
+                                edit_bar_focus = None;
                                 let _ = fs::remove_file(&p);
                                 hide_osk();
                                 notes = load_notes();
                                 status = "Deleted".into();
                             }
+                        } else {
+                            edit_bar_focus = None;
+                            set_input_mode_req("abc");
                         }
                         dirty = true;
                         continue;
@@ -317,13 +391,14 @@ pub fn run_notes() {
                             let (yr, mo, d, hh, mm) = local_ymd_hm();
                             let secs = std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
-                                .map(|d| d.as_secs() % 60)
+                                .map(|dt| dt.as_secs() % 60)
                                 .unwrap_or(0);
                             let p = notes_dir().join(format!(
                                 "note_{:04}{:02}{:02}_{:02}{:02}{:02}.txt",
                                 yr, mo, d, hh, mm, secs
                             ));
                             editing = Some((p, String::new()));
+                            edit_bar_focus = None;
                             set_input_mode_req("abc");
                             status.clear();
                         }
@@ -334,6 +409,7 @@ pub fn run_notes() {
                         if let Some(n) = notes.get(idx) {
                             sel = idx;
                             editing = Some((n.path.clone(), n.body.clone()));
+                            edit_bar_focus = None;
                             set_input_mode_req("abc");
                             status.clear();
                             dirty = true;
@@ -346,6 +422,7 @@ pub fn run_notes() {
 
         if dirty {
             let th = prefs.theme_colors();
+            let ts = prefs.text_mult();
             canvas.resize(win.state.width, win.state.height);
             canvas.clear(th.bg);
 
@@ -367,7 +444,7 @@ pub fn run_notes() {
                 if editing.is_some() { "Edit Note" } else { "Notes" },
                 w * 0.5,
                 32.0,
-                17.5,
+                16.5,
                 true,
                 th.accent,
             );
@@ -377,39 +454,69 @@ pub fn run_notes() {
                 if editing.is_some() { "Save" } else { "+ New" },
                 w - 49.0,
                 31.0,
-                13.0,
+                12.5,
                 true,
                 th.accent_fg,
             );
 
             if let Some((_, ref body)) = editing {
-                canvas.fill_rrect(12.0, 62.0, w - 24.0, h - 130.0, th.radius, th.surface);
-                canvas.stroke_rrect(12.0, 62.0, w - 24.0, h - 130.0, th.radius, 1.5, th.accent);
-                let lines = wrap_lines(body, 34);
-                let visible = ((h - 156.0) / 22.0) as usize;
+                let box_h = h - 132.0;
+                canvas.fill_rrect(12.0, 60.0, w - 24.0, box_h, th.radius, th.surface);
+                canvas.stroke_rrect(
+                    12.0,
+                    60.0,
+                    w - 24.0,
+                    box_h,
+                    th.radius,
+                    if edit_bar_focus.is_none() { 2.0 } else { 1.2 },
+                    if edit_bar_focus.is_none() { th.accent } else { th.border },
+                );
+                let text_px = 13.5;
+                let line_h = (20.0 * ts).clamp(20.0, 32.0);
+                let lines = wrap_lines_measured(&mut fonts, body, w - 52.0, text_px);
+                let visible = ((box_h - 32.0) / line_h).max(1.0) as usize;
                 let start = lines.len().saturating_sub(visible);
                 for (i, ln) in lines.iter().skip(start).enumerate() {
-                    let y = 88.0 + (i as f32) * 22.0;
+                    let y = 60.0 + line_h + (i as f32) * line_h;
                     let disp = if start + i + 1 == lines.len() {
                         format!("{}|", ln)
                     } else {
                         ln.clone()
                     };
-                    canvas.draw_text(&mut fonts, &disp, 22.0, y, 14.0, false, th.text);
+                    canvas.draw_text(&mut fonts, &disp, 22.0, y, text_px, false, th.text);
+                }
+                if !status.is_empty() {
+                    canvas.fill_rrect(w - 114.0, 68.0, 94.0, 24.0, 6.0, th.ok_dim);
+                    canvas.draw_text_centered(&mut fonts, &status, w - 67.0, 84.0, 11.0, true, th.ok);
                 }
 
-                // Bottom action bar
-                let bw = (w - 36.0) / 3.0;
+                // 4-button bottom bar: Save | Newline | OSK | Delete (D-Pad & touch)
+                let bw = (w - 42.0) / 4.0;
                 let by = h - 54.0;
-                canvas.fill_rrect(12.0, by, bw, 42.0, th.radius_sm, th.ok);
-                canvas.draw_text_centered(&mut fonts, "Save", 12.0 + bw * 0.5, by + 26.0, 14.0, true, Rgba(10, 14, 20, 255));
-                canvas.fill_rrect(18.0 + bw, by, bw, 42.0, th.radius_sm, th.surface_hi);
-                canvas.draw_text_centered(&mut fonts, "Keyboard", 18.0 + bw * 1.5, by + 26.0, 14.0, true, th.accent);
-                canvas.fill_rrect(24.0 + bw * 2.0, by, bw, 42.0, th.radius_sm, th.danger_dim);
-                canvas.draw_text_centered(&mut fonts, "Delete", 24.0 + bw * 2.5, by + 26.0, 14.0, true, th.danger);
+                let btns = [
+                    ("Save", th.ok, Rgba(10, 14, 20, 255)),
+                    ("Enter", th.surface_hi, th.text),
+                    ("OSK", th.info_dim, th.info),
+                    ("Delete", th.danger_dim, th.danger),
+                ];
+                for (i, (lbl, bg, fg)) in btns.iter().enumerate() {
+                    let bx = 12.0 + (i as f32) * (bw + 6.0);
+                    let foc = edit_bar_focus == Some(i);
+                    canvas.fill_rrect(bx, by, bw, 42.0, th.radius_sm, *bg);
+                    canvas.stroke_rrect(
+                        bx,
+                        by,
+                        bw,
+                        42.0,
+                        th.radius_sm,
+                        if foc { 2.5 } else { 1.0 },
+                        if foc { th.accent } else { th.border },
+                    );
+                    canvas.draw_text_centered(&mut fonts, lbl, bx + bw * 0.5, by + 26.0, 12.5, true, *fg);
+                }
             } else if notes.is_empty() {
-                canvas.draw_text_centered(&mut fonts, "No notes yet", w * 0.5, h * 0.44, 18.0, true, th.text);
-                canvas.draw_text_centered(&mut fonts, "Press OK or tap + New to write", w * 0.5, h * 0.51, 13.0, false, th.muted);
+                canvas.draw_text_centered(&mut fonts, "No notes yet", w * 0.5, h * 0.44, 17.0, true, th.text);
+                canvas.draw_text_centered(&mut fonts, "Press OK or tap + New to write", w * 0.5, h * 0.51, 12.5, false, th.muted);
             } else {
                 for (vi, n) in notes.iter().skip(scroll).take(7).enumerate() {
                     let idx = scroll + vi;
@@ -425,14 +532,14 @@ pub fn run_notes() {
                         if is_sel { 2.5 } else { 1.0 },
                         if is_sel { th.accent } else { th.border },
                     );
-                    let t: String = n.title.chars().take(32).collect();
-                    canvas.draw_text(&mut fonts, &t, 24.0, ry + 26.0, 15.0, true, if is_sel { th.accent } else { th.text });
+                    let t: String = n.title.chars().take(28).collect();
+                    canvas.draw_text(&mut fonts, &t, 24.0, ry + 26.0, 14.5, true, if is_sel { th.accent } else { th.text });
                     let p: String = if n.preview.is_empty() {
                         format!("{} chars", n.body.len())
                     } else {
-                        n.preview.chars().take(38).collect()
+                        n.preview.chars().take(34).collect()
                     };
-                    canvas.draw_text(&mut fonts, &p, 24.0, ry + 48.0, 11.5, false, th.muted);
+                    canvas.draw_text(&mut fonts, &p, 24.0, ry + 48.0, 11.2, false, th.muted);
                 }
             }
 

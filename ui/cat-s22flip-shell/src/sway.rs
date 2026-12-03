@@ -551,7 +551,7 @@ pub fn handle_hardware_button(btn: &str) {
                     send_shell_ipc("home");
                 }
             } else {
-                send_shell_ipc("quick");
+                send_shell_ipc("quick-shade");
                 sway_cmd("workspace number 1");
             }
         }

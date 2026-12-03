@@ -78,21 +78,27 @@ step_vol_down() {
 
 spawn_vol_repeater() {
 	# $1=flag_file $2=token $3=up|down
+	# Cap to 22 steps (~1.4s) and stop at 0%/100% so a missed key-release can NEVER spin forever!
 	flag="$1"
 	tok="$2"
 	dir="$3"
 	(
-		sleep 0.18
-		while [ -f "$flag" ] && [ "$(cat "$flag" 2>/dev/null)" = "$tok" ]; do
+		sleep 0.20
+		i=0
+		while [ "$i" -lt 22 ] && [ -f "$flag" ] && [ "$(cat "$flag" 2>/dev/null)" = "$tok" ]; do
 			[ -f "$VOL_CHORD_FLAG" ] && exit 0
 			date +%s > "$VOL_RPT_FLAG"
 			if [ "$dir" = "up" ]; then
 				step_vol_up 7
+				[ "$(get_vol_pct)" -ge 100 ] 2>/dev/null && break
 			else
 				step_vol_down 7
+				[ "$(get_vol_pct)" -le 0 ] 2>/dev/null && break
 			fi
-			sleep 0.055
+			i=$((i + 1))
+			sleep 0.06
 		done
+		rm -f "$flag"
 	) </dev/null >/dev/null 2>&1 &
 }
 

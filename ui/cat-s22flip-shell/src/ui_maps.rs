@@ -423,6 +423,145 @@ fn extract_json_str(json: &str, key: &str) -> Option<String> {
     Some(rest[..end].to_string())
 }
 
+fn parse_json_f64(json: &str, key: &str) -> Option<f64> {
+    let pat = format!("\"{}\":", key);
+    let start = json.find(&pat)? + pat.len();
+    let rest = json[start..].trim_start();
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit() && c != '.' && c != '-' && c != '+')
+        .unwrap_or(rest.len());
+    rest[..end].parse::<f64>().ok()
+}
+
+/// High-accuracy indoor/urban geolocation via BeaconDB (open Mozilla-compatible Wi-Fi + Cell DB),
+/// falling back to IP geolocation only if BeaconDB has no match.
+fn geolocate_network() -> Option<(f64, f64, String)> {
+    // 1. Collect current 3GPP Cell Tower from ModemManager
+    let mut cell_json = String::new();
+    if let Ok(o) = Command::new("mmcli")
+        .args(["-m", "any", "--location-get"])
+        .stdin(Stdio::null())
+        .output()
+    {
+        if o.status.success() {
+            let s = String::from_utf8_lossy(&o.stdout);
+            let mut mcc: Option<u32> = None;
+            let mut mnc: Option<u32> = None;
+            let mut lac: Option<u32> = None;
+            let mut tac: Option<u32> = None;
+            let mut cid: Option<u64> = None;
+            for line in s.lines() {
+                let l = line.trim();
+                if let Some((_, v)) = l.split_once("operator mcc:") {
+                    mcc = v.trim().parse().ok();
+                } else if let Some((_, v)) = l.split_once("operator mnc:") {
+                    mnc = v.trim().parse().ok();
+                } else if let Some((_, v)) = l.split_once("location area code:") {
+                    lac = u32::from_str_radix(v.trim(), 16).ok();
+                } else if let Some((_, v)) = l.split_once("tracking area code:") {
+                    tac = u32::from_str_radix(v.trim(), 16).ok();
+                } else if let Some((_, v)) = l.split_once("cell id:") {
+                    cid = u64::from_str_radix(v.trim(), 16).ok();
+                }
+            }
+            if let (Some(mcc), Some(mnc), Some(cid)) = (mcc, mnc, cid) {
+                let (radio, area) = if let Some(t) = tac.filter(|&v| v > 0) {
+                    ("lte", t)
+                } else {
+                    ("wcdma", lac.unwrap_or(0))
+                };
+                if cid > 0 {
+                    cell_json = format!(
+                        "{{\"radioType\":\"{}\",\"mobileCountryCode\":{},\"mobileNetworkCode\":{},\"locationAreaCode\":{},\"cellId\":{}}}",
+                        radio, mcc, mnc, area, cid
+                    );
+                }
+            }
+        }
+    }
+
+    // 2. Collect nearby Wi-Fi BSSIDs + RSSI from NetworkManager
+    let mut wifi_entries: Vec<String> = Vec::new();
+    if let Ok(o) = Command::new("nmcli")
+        .args(["-t", "-f", "BSSID,SIGNAL", "dev", "wifi", "list"])
+        .stdin(Stdio::null())
+        .output()
+    {
+        if o.status.success() {
+            let s = String::from_utf8_lossy(&o.stdout);
+            for line in s.lines().take(12) {
+                // nmcli escapes ':' in BSSID as '\:'
+                let unesc = line.replace("\\:", ":");
+                if let Some((mac, sig_s)) = unesc.rsplit_once(':') {
+                    if mac.len() == 17 && mac.matches(':').count() == 5 {
+                        let sig: i32 = sig_s.trim().parse().unwrap_or(50);
+                        let dbm = -100 + (sig.clamp(0, 100) / 2);
+                        wifi_entries.push(format!(
+                            "{{\"macAddress\":\"{}\",\"signalStrength\":{}}}",
+                            mac.to_ascii_lowercase(),
+                            dbm
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Query BeaconDB if we have at least a Cell tower or 2 Wi-Fi APs
+    if !cell_json.is_empty() || wifi_entries.len() >= 2 {
+        let mut parts = Vec::new();
+        if !cell_json.is_empty() {
+            parts.push(format!("\"cellTowers\":[{}]", cell_json));
+        }
+        if !wifi_entries.is_empty() {
+            parts.push(format!("\"wifiAccessPoints\":[{}]", wifi_entries.join(",")));
+        }
+        let body = format!("{{{}}}", parts.join(","));
+        if let Ok(o) = Command::new("curl")
+            .args([
+                "-fsSL",
+                "-m",
+                "6",
+                "-A",
+                "CatS22FlipMaps/1.0",
+                "-H",
+                "Content-Type: application/json",
+                "-d",
+                &body,
+                "https://api.beacondb.net/v1/geolocate",
+            ])
+            .stdin(Stdio::null())
+            .output()
+        {
+            if o.status.success() {
+                let s = String::from_utf8_lossy(&o.stdout);
+                if let (Some(la), Some(lo)) = (parse_json_f64(&s, "lat"), parse_json_f64(&s, "lng")) {
+                    let acc = parse_json_f64(&s, "accuracy").unwrap_or(100.0);
+                    return Some((la, lo, format!("Cell/Wi-Fi ~{:.0}m", acc)));
+                }
+            }
+        }
+    }
+
+    // 4. Fallback to IP geolocation
+    if let Ok(o) = Command::new("curl")
+        .args(["-fsSL", "-m", "5", "http://ip-api.com/line/?fields=status,lat,lon,city"])
+        .stdin(Stdio::null())
+        .output()
+    {
+        if o.status.success() {
+            let s = String::from_utf8_lossy(&o.stdout);
+            let lines: Vec<&str> = s.lines().collect();
+            if lines.len() >= 4 && lines[0] == "success" {
+                if let (Ok(la), Ok(lo)) = (lines[1].parse::<f64>(), lines[2].parse::<f64>()) {
+                    return Some((la, lo, format!("IP: {}", lines[3])));
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn run_maps() {
     claim_single_instance("/tmp/cat-s22flip-maps.pid");
     let mut win = WaylandWindow::connect(WindowMode::App {
@@ -432,37 +571,27 @@ pub fn run_maps() {
     let mut prefs = Prefs::load();
     let mut fonts = FontCache::load_style(prefs.font_style);
     let mut canvas = Canvas::new(win.state.width, win.state.height);
+    // Use raw dial keypad mode while browsing map so '*' zooms out and '#' zooms in immediately!
+    set_input_mode_req("dial");
 
     let (mut lat, mut lon, mut zoom) = load_last_pos();
     let mut follow_gps = true;
     let mut tiles = TileManager::new();
     let gps = Arc::new(Mutex::new(GpsState {
-        status: "Starting GNSS hardware...".into(),
+        status: "Locating (GNSS + Cell/Wi-Fi)...".into(),
         ..Default::default()
     }));
     let stop_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
     spawn_gps_poller(Arc::clone(&gps), Arc::clone(&stop_flag));
 
-    // Optional initial IP-based approximate center if we have no saved position yet
+    // Fast Cell+Wi-Fi BeaconDB geolocation (works indoors within ~50m while GNSS locks)
     let ip_center: Arc<Mutex<Option<(f64, f64, String)>>> = Arc::new(Mutex::new(None));
     {
         let ip_c = Arc::clone(&ip_center);
         thread::spawn(move || {
-            if let Ok(o) = Command::new("curl")
-                .args(["-fsSL", "-m", "5", "http://ip-api.com/line/?fields=status,lat,lon,city"])
-                .stdin(Stdio::null())
-                .output()
-            {
-                if o.status.success() {
-                    let s = String::from_utf8_lossy(&o.stdout);
-                    let lines: Vec<&str> = s.lines().collect();
-                    if lines.len() >= 4 && lines[0] == "success" {
-                        if let (Ok(la), Ok(lo)) = (lines[1].parse::<f64>(), lines[2].parse::<f64>()) {
-                            if let Ok(mut c) = ip_c.lock() {
-                                *c = Some((la, lo, lines[3].to_string()));
-                            }
-                        }
-                    }
+            if let Some(res) = geolocate_network() {
+                if let Ok(mut c) = ip_c.lock() {
+                    *c = Some(res);
                 }
             }
         });
@@ -488,8 +617,10 @@ pub fn run_maps() {
                 if search_mode {
                     search_mode = false;
                     hide_osk();
+                    set_input_mode_req("dial");
                     dirty = true;
                 } else {
+                    set_input_mode_req("abc");
                     sway_cmd("workspace number 1");
                 }
             }
@@ -510,21 +641,9 @@ pub fn run_maps() {
                 if !ip_applied {
                     let ip_c = Arc::clone(&ip_center);
                     thread::spawn(move || {
-                        if let Ok(o) = Command::new("curl")
-                            .args(["-fsSL", "-m", "5", "http://ip-api.com/line/?fields=status,lat,lon,city"])
-                            .stdin(Stdio::null())
-                            .output()
-                        {
-                            if o.status.success() {
-                                let s = String::from_utf8_lossy(&o.stdout);
-                                let lines: Vec<&str> = s.lines().collect();
-                                if lines.len() >= 4 && lines[0] == "success" {
-                                    if let (Ok(la), Ok(lo)) = (lines[1].parse::<f64>(), lines[2].parse::<f64>()) {
-                                        if let Ok(mut c) = ip_c.lock() {
-                                            *c = Some((la, lo, lines[3].to_string()));
-                                        }
-                                    }
-                                }
+                        if let Some(res) = geolocate_network() {
+                            if let Ok(mut c) = ip_c.lock() {
+                                *c = Some(res);
                             }
                         }
                     });
@@ -545,18 +664,22 @@ pub fn run_maps() {
                     if (g.lat - lat).abs() > 0.00002 || (g.lon - lon).abs() > 0.00002 {
                         lat = g.lat;
                         lon = g.lon;
-                        if zoom < 14 {
+                        if zoom < 15 {
                             zoom = 15;
                         }
                         save_last_pos(lat, lon, zoom);
                     }
                 } else if !g.has_fix && !ip_applied {
                     if let Ok(mut c) = ip_center.lock() {
-                        if let Some((la, lo, city)) = c.take() {
+                        if let Some((la, lo, src)) = c.take() {
                             ip_applied = true;
                             lat = la;
                             lon = lo;
-                            banner_msg = format!("Approx: {} (waiting GPS fix)", city);
+                            if zoom < 15 {
+                                zoom = 15;
+                            }
+                            banner_msg = format!("Located: {}", src);
+                            tiles.clear_failed();
                             save_last_pos(lat, lon, zoom);
                         }
                     }
@@ -574,6 +697,7 @@ pub fn run_maps() {
                 InputEvent::FocusGained => {
                     prefs = Prefs::load();
                     fonts.reload_if_changed(prefs.font_style);
+                    set_input_mode_req(if search_mode { "abc" } else { "dial" });
                     dirty = true;
                 }
                 InputEvent::Key(act) => {
@@ -585,6 +709,7 @@ pub fn run_maps() {
                             KeyAction::Back => {
                                 search_mode = false;
                                 hide_osk();
+                                set_input_mode_req("dial");
                             }
                             KeyAction::Backspace => {
                                 search_query.pop();
@@ -598,6 +723,7 @@ pub fn run_maps() {
                                 let q = search_query.clone();
                                 search_mode = false;
                                 hide_osk();
+                                set_input_mode_req("dial");
                                 if let Some((la, lo, name)) = geocode_nominatim(&q) {
                                     lat = la;
                                     lon = lo;
@@ -618,9 +744,10 @@ pub fn run_maps() {
                     let pan_tiles = 0.45;
                     match act {
                         KeyAction::Home | KeyAction::Back => {
+                            set_input_mode_req("abc");
                             sway_cmd("workspace number 1");
                         }
-                        KeyAction::Up => {
+                        KeyAction::Up | KeyAction::Char('2') => {
                             let (tx, ty) = lat_lon_to_tile_f(lat, lon, zoom);
                             let (nla, nlo) = tile_f_to_lat_lon(tx, ty - pan_tiles, zoom);
                             lat = nla;
@@ -628,7 +755,7 @@ pub fn run_maps() {
                             follow_gps = false;
                             save_last_pos(lat, lon, zoom);
                         }
-                        KeyAction::Down => {
+                        KeyAction::Down | KeyAction::Char('8') => {
                             let (tx, ty) = lat_lon_to_tile_f(lat, lon, zoom);
                             let (nla, nlo) = tile_f_to_lat_lon(tx, ty + pan_tiles, zoom);
                             lat = nla;
@@ -636,7 +763,7 @@ pub fn run_maps() {
                             follow_gps = false;
                             save_last_pos(lat, lon, zoom);
                         }
-                        KeyAction::Left => {
+                        KeyAction::Left | KeyAction::Char('4') => {
                             let (tx, ty) = lat_lon_to_tile_f(lat, lon, zoom);
                             let (nla, nlo) = tile_f_to_lat_lon(tx - pan_tiles, ty, zoom);
                             lat = nla;
@@ -644,7 +771,7 @@ pub fn run_maps() {
                             follow_gps = false;
                             save_last_pos(lat, lon, zoom);
                         }
-                        KeyAction::Right => {
+                        KeyAction::Right | KeyAction::Char('6') => {
                             let (tx, ty) = lat_lon_to_tile_f(lat, lon, zoom);
                             let (nla, nlo) = tile_f_to_lat_lon(tx + pan_tiles, ty, zoom);
                             lat = nla;
@@ -652,7 +779,7 @@ pub fn run_maps() {
                             follow_gps = false;
                             save_last_pos(lat, lon, zoom);
                         }
-                        KeyAction::Char('+') | KeyAction::Char('#') | KeyAction::Char('3') => {
+                        KeyAction::Char('+') | KeyAction::Char('=') | KeyAction::Char('#') | KeyAction::Char('3') => {
                             zoom = (zoom + 1).min(18);
                             tiles.clear_failed();
                             save_last_pos(lat, lon, zoom);
@@ -664,19 +791,30 @@ pub fn run_maps() {
                         }
                         KeyAction::Enter | KeyAction::Char('5') => {
                             follow_gps = true;
-                            if let Ok(g) = gps.lock() {
-                                if g.has_fix {
+                            let has_gnss = gps.lock().map(|g| g.has_fix).unwrap_or(false);
+                            if has_gnss {
+                                if let Ok(g) = gps.lock() {
                                     lat = g.lat;
                                     lon = g.lon;
                                     zoom = zoom.max(15);
                                     banner_msg = "Centered on live GPS".into();
-                                } else {
-                                    banner_msg = "GPS searching (move near window/outdoors)".into();
+                                    save_last_pos(lat, lon, zoom);
                                 }
+                            } else {
+                                banner_msg = "Locating via Cell/Wi-Fi + GPS...".into();
+                                ip_applied = false;
+                                let ip_c = Arc::clone(&ip_center);
+                                thread::spawn(move || {
+                                    if let Some(res) = geolocate_network() {
+                                        if let Ok(mut c) = ip_c.lock() {
+                                            *c = Some(res);
+                                        }
+                                    }
+                                });
                             }
                             tiles.clear_failed();
                         }
-                        KeyAction::SoftLeft | KeyAction::Char('s') | KeyAction::Char('S') => {
+                        KeyAction::SoftLeft | KeyAction::Char('0') | KeyAction::Char('s') | KeyAction::Char('S') => {
                             search_mode = true;
                             set_input_mode_req("abc");
                         }
@@ -734,6 +872,7 @@ pub fn run_maps() {
                                 let q = search_query.clone();
                                 search_mode = false;
                                 hide_osk();
+                                set_input_mode_req("dial");
                                 if let Some((la, lo, name)) = geocode_nominatim(&q) {
                                     lat = la;
                                     lon = lo;
@@ -750,6 +889,7 @@ pub fn run_maps() {
                         } else if y < 100.0 || y > 340.0 {
                             search_mode = false;
                             hide_osk();
+                            set_input_mode_req("dial");
                         }
                         dirty = true;
                         continue;
@@ -758,6 +898,7 @@ pub fn run_maps() {
                     // Header bar
                     if y < 50.0 {
                         if x < 92.0 {
+                            set_input_mode_req("abc");
                             sway_cmd("workspace number 1");
                         } else if x > w - 92.0 {
                             search_mode = true;
@@ -785,12 +926,26 @@ pub fn run_maps() {
                                 }
                                 2 => {
                                     follow_gps = true;
-                                    if let Ok(g) = gps.lock() {
-                                        if g.has_fix {
+                                    let has_gnss = gps.lock().map(|g| g.has_fix).unwrap_or(false);
+                                    if has_gnss {
+                                        if let Ok(g) = gps.lock() {
                                             lat = g.lat;
                                             lon = g.lon;
                                             zoom = zoom.max(15);
+                                            banner_msg = "Centered on live GPS".into();
+                                            save_last_pos(lat, lon, zoom);
                                         }
+                                    } else {
+                                        banner_msg = "Locating via Cell/Wi-Fi + GPS...".into();
+                                        ip_applied = false;
+                                        let ip_c = Arc::clone(&ip_center);
+                                        thread::spawn(move || {
+                                            if let Some(res) = geolocate_network() {
+                                                if let Ok(mut c) = ip_c.lock() {
+                                                    *c = Some(res);
+                                                }
+                                            }
+                                        });
                                     }
                                     tiles.clear_failed();
                                 }

@@ -31,6 +31,8 @@ pub fn run_bar() {
     let mut notif_dnd = false;
     let mut missing_ticks: u32 = 0;
     let mut empty_ws_ticks: u32 = 0;
+    let mut touch_down_y: f32 = 0.0;
+    let mut pulled_down = false;
 
     loop {
         let events = win.poll_events(200);
@@ -38,25 +40,43 @@ pub fn run_bar() {
             break;
         }
         for ev in events {
-            if let InputEvent::TouchUp(x, _y) = ev {
-                if is_sway() {
-                    if x < 115.0 {
-                        handle_hardware_button("home");
-                    } else if x < 260.0 {
-                        handle_hardware_button("notifs");
-                    } else {
-                        handle_hardware_button("quick");
-                    }
-                } else {
-                    haptic_if(prefs.haptics, 22);
-                    if x < 115.0 {
-                        launch_detached("/usr/local/bin/cat-s22flip-shell", &["--home"]);
-                    } else if x < 260.0 {
-                        launch_detached("/usr/local/bin/cat-s22flip-shell", &["--notifs"]);
-                    } else {
-                        launch_detached("/usr/local/bin/cat-s22flip-shell", &["--settings"]);
+            match ev {
+                InputEvent::TouchDown(_x, y) => {
+                    touch_down_y = y;
+                    pulled_down = false;
+                }
+                InputEvent::TouchMove(_x, y) => {
+                    if y - touch_down_y >= 12.0 {
+                        pulled_down = true;
                     }
                 }
+                InputEvent::TouchUp(x, _y) => {
+                    let in_call = state.lock().map(|s| s.active_call.is_some()).unwrap_or(false);
+                    if !pulled_down && in_call && x >= 100.0 && x < 310.0 {
+                        // Tap green IN-CALL banner -> jump straight back to Active Call controls!
+                        haptic_if(prefs.haptics, 22);
+                        crate::sys::send_shell_ipc("phone");
+                        if is_sway() {
+                            sway_cmd("workspace number 1");
+                        }
+                    } else if is_sway() {
+                        if !pulled_down && x < 100.0 {
+                            handle_hardware_button("home");
+                        } else {
+                            // Pulling down or tapping the top bar opens the full Quick Settings + Alerts shade!
+                            handle_hardware_button("quick");
+                        }
+                    } else {
+                        haptic_if(prefs.haptics, 22);
+                        if !pulled_down && x < 100.0 {
+                            launch_detached("/usr/local/bin/cat-s22flip-shell", &["--home"]);
+                        } else {
+                            launch_detached("/usr/local/bin/cat-s22flip-shell", &["--settings"]);
+                        }
+                    }
+                    pulled_down = false;
+                }
+                _ => {}
             }
         }
 
@@ -153,9 +173,27 @@ fn draw_bar(
     }
     c.draw_text_centered(fonts, mode_lbl, pill_x + 21.0, 22.5, 12.0, true, pill_fg);
 
-    // Torch badge if ON, else Notification Center badge pill
+    // Active Call return-to-call banner takes priority so user can never lose an ongoing call!
     let bx_pill = pill_x + 48.0;
-    if st.torch_on {
+    if let Some(ref call) = st.active_call {
+        let lbl = if call.state == "ringing-in" {
+            "RINGING (Tap)".to_string()
+        } else {
+            let short_n: String = call.number.chars().take(10).collect();
+            format!("CALL {}", short_n)
+        };
+        let cw = (fonts.measure(&lbl, 11.5, true) + 16.0).clamp(84.0, 146.0);
+        c.fill_rrect(bx_pill, 6.0, cw, 24.0, 6.0, th.ok);
+        c.draw_text_centered(
+            fonts,
+            &lbl,
+            bx_pill + cw * 0.5,
+            22.5,
+            11.5,
+            true,
+            Rgba(10, 14, 20, 255),
+        );
+    } else if st.torch_on {
         c.fill_rrect(bx_pill, 7.0, 54.0, 22.0, 5.0, th.accent);
         c.draw_text_centered(fonts, "TORCH", bx_pill + 27.0, 22.5, 11.0, true, th.accent_fg);
     } else if notif_dnd {
